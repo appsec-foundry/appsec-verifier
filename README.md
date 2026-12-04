@@ -189,6 +189,8 @@ pipx inject appsec-verifier 'anthropic>=0.87,<1'
 
 The proof browser uses the installed Google Chrome and starts it without network access, which needs Linux with `unshare` (util-linux) and unprivileged user namespaces. Elsewhere XSS findings cannot be confirmed. For the CLI profiles, install the CLI and log in (`claude`, `codex login`, `copilot login`).
 
+In a checkout, `make install` replaces your pipx installation with the latest `main` from GitHub, using Python 3.12; `appsec-verifier update` then follows `main`. It does not install the checkout itself.
+
 `pipx install` and `appsec-verifier update` take the newest dependency versions allowed ([details](docs/cli.md#update)). To install from a checkout with every package pinned and hash-checked in [`requirements.lock`](requirements.lock), including the proof browser and the `anthropic` SDK:
 
 ```sh
