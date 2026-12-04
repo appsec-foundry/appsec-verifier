@@ -17,7 +17,7 @@ import httpx
 import yaml
 
 from ..version_info import resource_root
-from .hosts import HostReply, HostUnavailable, check_model_name, png_base64
+from .hosts import STOP_FAILURES, HostReply, HostUnavailable, check_model_name, png_base64
 from .steps import STEP_SCHEMA, strict_json
 
 ENDPOINT = "https://api.openai.com/v1/responses"
@@ -157,8 +157,11 @@ class OpenAIHost:
             content = [part for item in response.get("output") or [] if isinstance(item, dict)
                        and item.get("type") == "message" for part in item.get("content") or []
                        if isinstance(part, dict)]
+            if any(part.get("type") == "refusal" for part in content):
+                # A refusal is named as on the other hosts and not repeated (VER-015); its text never is.
+                return HostReply(usd=usd, error=STOP_FAILURES["refusal"], usage=usage)
             if len(content) != 1 or content[0].get("type") != "output_text":
-                raise ValueError("refusal or ambiguous output")
+                raise ValueError("ambiguous output")
             step = strict_json(content[0]["text"])
         except (ValueError, KeyError, TypeError, AttributeError):
             return HostReply(usd=usd, error="invalid_response", usage=usage)
