@@ -567,6 +567,58 @@ def test_a_claude_call_the_model_stopped_is_named_and_not_tried_again(stop, erro
     assert len(run.calls) == 1 and ctx.model_call_failed == f"Claude CLI call failed: {error}"
 
 
+def _claude_refusal(category, *, notice=True):
+    """The events Claude CLI 2.1.336 sends when the model refuses and no fallback model runs."""
+    events = [CLAUDE_INIT]
+    if notice:
+        events.append({"type": "system", "subtype": "model_refusal_no_fallback", "original_model": "claude-opus-5-5",
+                       "api_refusal_category": category, "content": "PRIVATE prose"})
+    events.append({"type": "assistant", "isApiErrorMessage": True,
+                   "message": {"stop_reason": "refusal", "stop_details": {"category": category,
+                                                                          "explanation": "PRIVATE prose"},
+                               "content": [{"type": "text", "text": "PRIVATE prose"}]}})
+    events.append(_claude_result(None, cost=0.02, is_error=True, result="PRIVATE prose"))
+    return events
+
+
+@pytest.mark.parametrize("category, notice, error", [
+    ("cyber", True, "model_refused (cyber, exit 1)"),
+    ("bio", False, "model_refused (bio, exit 1)"),
+    (None, True, "model_refused (exit 1)"),
+    ("PRIVATE free text", True, "model_refused (exit 1)"),
+])
+def test_a_claude_refusal_in_the_stream_is_named_with_its_category_and_not_tried_again(category, notice, error):
+    """The result alone may carry no stop_reason; the CLI's refusal events still name the stop and its category,
+    and only a short identifier of the category reaches the reason line (VER-015, VER-017)."""
+    host, run = _claude([(1, _lines(*_claude_refusal(category, notice=notice)), ""),
+                         _lines(CLAUDE_INIT, _claude_result(_wire("http_request", path="/x")))])
+    ctx = _ctx()
+    HostPlanner(host).next_step(ctx, [])
+    assert len(run.calls) == 1 and ctx.model_call_failed == f"Claude CLI call failed: {error}"
+    assert "PRIVATE" not in ctx.model_call_failed
+
+
+def test_a_claude_answer_from_the_fallback_model_is_taken_and_logged():
+    fallback = {"type": "system", "subtype": "model_refusal_fallback", "original_model": "claude-opus-5-5",
+                "fallback_model": "claude-sonnet-5-5", "api_refusal_category": "cyber", "content": "PRIVATE prose"}
+    events = [*_claude_refusal("cyber", notice=False)[:-1], fallback,
+              _claude_result(_wire("http_request", path="/x"))]
+    host, _ = _claude([_lines(*events)])
+    ctx = _ctx()
+    ctx.model_calls = []
+    assert HostPlanner(host).next_step(ctx, [])["tool"] == "http_request"
+    assert ctx.model_calls[-1]["fallback_model"] == "claude-sonnet-5-5"
+    assert ctx.model_calls[-1]["refusal_category"] == "cyber"
+
+
+def test_a_refusal_a_later_turn_overcame_does_not_name_a_later_failure():
+    later = {"type": "assistant", "message": {"stop_reason": "tool_use", "content": []}}
+    events = [*_claude_refusal("cyber", notice=False)[:-1], later,
+              _claude_result(None, is_error=True, subtype="error_max_turns")]
+    host, _ = _claude([(1, _lines(*events), "")])
+    assert host.call("s", "p", 10, _ctx().budget).error == "host_error (error_max_turns, exit 1)"
+
+
 def test_claude_resolve_uses_login_or_key():
     run = FakeRun([(0, "2.1.319 (Claude Code)\n", ""), (0, json.dumps({"loggedIn": True}), "")])
     host = ClaudeHost.resolve(model=None, environ={"PATH": "/usr/bin"}, which=lambda _: "/usr/bin/claude", run=run)
@@ -777,6 +829,16 @@ def test_openai_failures_are_errors(post):
     host = OpenAIHost(model="gpt-6.1-sol", prices={"input_usd_per_million": 1, "output_usd_per_million": 1},
                       api_key="k", post=post)
     assert host.call("s", "p", 10, _ctx().budget).error
+
+
+def test_an_openai_refusal_is_named_as_on_the_other_hosts_without_its_text():
+    declined = json.dumps({"status": "completed", "usage": {"input_tokens": 1000, "output_tokens": 20},
+                           "output": [{"type": "message", "content": [{"type": "refusal",
+                                                                        "refusal": "PRIVATE prose"}]}]}).encode()
+    host = OpenAIHost(model="gpt-6.1-sol", prices={"input_usd_per_million": 1, "output_usd_per_million": 1},
+                      api_key="k", post=lambda *a: (200, declined))
+    reply = host.call("s", "p", 10, _ctx().budget)
+    assert reply.error == "model_refused" and reply.usd == pytest.approx(1020 / 1_000_000)
 
 
 def test_openai_resolve_needs_key_and_catalog_model():

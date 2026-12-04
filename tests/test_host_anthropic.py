@@ -446,3 +446,17 @@ def test_anthropic_mixed_write_lifetimes_use_the_prompt_length_rate(prompt_token
     factor = 1 if prompt_tokens == 100000 else 5
     assert reply.usd == pytest.approx(
         ((prompt_tokens - 3000) * .1 + 200 * .5 + 1500 * .125 + 500 * .2 + 1000 * .01) * factor / 1e6)
+
+
+@pytest.mark.parametrize("details, expected", [
+    (SimpleNamespace(category="cyber", explanation="PRIVATE prose"), "model_refused (cyber)"),
+    ({"category": "bio"}, "model_refused (bio)"),
+    (SimpleNamespace(category="PRIVATE free text\n", explanation=None), "model_refused"),
+    (None, "model_refused"),
+])
+def test_a_refusal_names_the_category_the_api_reports_and_nothing_else(details, expected):
+    answer = _msg(_wire("http_request", path="/x"), stop="refusal")
+    answer.stop_details = details
+    host, _ = _host([answer])
+    reply = host.call("s", "p", 10, _ctx().budget)
+    assert reply.error == expected and reply.step is None and "PRIVATE" not in reply.error

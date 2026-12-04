@@ -21,7 +21,15 @@ from __future__ import annotations
 import yaml
 
 from ..version_info import resource_root
-from .hosts import STOP_FAILURES, HostReply, HostUnavailable, check_model_name, png_base64, usage_counts
+from .hosts import (
+    STOP_FAILURES,
+    HostReply,
+    HostUnavailable,
+    check_model_name,
+    png_base64,
+    refusal_category,
+    usage_counts,
+)
 from .steps import STEP_SCHEMA, strict_json
 
 DEFAULT_MODEL = "claude-sonnet-5-5"
@@ -142,6 +150,11 @@ class AnthropicHost:
         usage = usage_counts(resp.usage)
         if resp.stop_reason != "end_turn":
             reason = STOP_FAILURES.get(resp.stop_reason, "invalid_response")
+            if resp.stop_reason == "refusal":
+                details = getattr(resp, "stop_details", None)
+                category = refusal_category(getattr(details, "category", None) if not isinstance(details, dict)
+                                            else details.get("category"))
+                reason += f" ({category})" if category else ""
             return HostReply(usd=usd, error=reason, usage=usage)
         try:
             blocks = list(resp.content)

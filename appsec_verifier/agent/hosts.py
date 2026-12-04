@@ -49,6 +49,8 @@ def _passing(error: str) -> bool:
 # A stop the model reports instead of an answer, named alike on every host that reports one; neither is a failure
 # that may pass, so the call is not repeated (VER-015).
 STOP_FAILURES = {"refusal": "model_refused", "max_tokens": "output_truncated"}
+# The provider's category of a refusal, such as `cyber`, is named only when it is a short identifier.
+_REFUSAL_CATEGORY = re.compile(r"[a-z][a-z0-9_-]{0,31}")
 MAX_OUTPUT_BYTES = 1_048_576
 MAX_FAILED_CALLS = 3
 # Network settings a host may need to reach its provider. Everything else a host
@@ -74,6 +76,8 @@ class HostReply:
     error: str | None = None     # the call failed; the finding ends inconclusive
     breach: str | None = None    # the host was not confined; no further call in this run
     usage: dict | None = None    # token counts the host reports, numbers only (usage_counts)
+    # The host's fallback model answered after the chosen model refused: {"fallback_model", "refusal_category"}.
+    fallback: dict | None = None
 
 
 USAGE_FIELDS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")
@@ -100,6 +104,18 @@ def check_model_name(model: str) -> str:
     if not isinstance(model, str) or not _MODEL_NAME.fullmatch(model) or ".." in model:
         raise HostUnavailable(f"invalid model name {model!r}")
     return model
+
+
+def refusal_category(value) -> str | None:
+    """The provider's category of a refusal, or None; never free text (VER-017)."""
+    if isinstance(value, str) and _REFUSAL_CATEGORY.fullmatch(value.strip().lower()):
+        return value.strip().lower()
+    return None
+
+
+def model_id(value) -> str | None:
+    """A model name a host reports, or None when it is not a plain model identifier."""
+    return value if isinstance(value, str) and _MODEL_NAME.fullmatch(value) and ".." not in value else None
 
 
 def png_base64(image: bytes) -> str:
@@ -326,14 +342,16 @@ class HostPlanner:
             exchange["answer"] = json.dumps(reply.step, default=str)
         if reply.breach or reply.error:
             exchange["failure"] = reply.breach or reply.error
-        exchange.update({**({"usd": reply.usd} if reply.usd is not None else {}), **(reply.usage or {})})
+        exchange.update({**({"usd": reply.usd} if reply.usd is not None else {}), **(reply.usage or {}),
+                         **(reply.fallback or {})})
         if reply.breach:
             host.broken = reply.breach
         if reply.usd is not None:
             ctx.budget.note_cost(reply.usd)
         # What this call cost and, where the host reports them, its token counts; the next action-log record of
         # the finding carries them (agent/loop.py), so cost per call can be told apart from cost per finding.
-        record = {**({"usd": round(reply.usd, 6)} if reply.usd is not None else {}), **(reply.usage or {})}
+        record = {**({"usd": round(reply.usd, 6)} if reply.usd is not None else {}), **(reply.usage or {}),
+                  **(reply.fallback or {})}
         if record:
             pending = getattr(ctx, "model_calls", None)
             if not isinstance(pending, list):

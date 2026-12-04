@@ -10,7 +10,10 @@ an MCP server, or a permission denial counts as a confinement breach. The cost
 the CLI reports is charged in USD; with a subscription login it is the
 API-equivalent value, not a charge, and the console shows it only with
 --show-costs. A stop the model reports instead of an answer, such as a
-refusal, is named as with anthropic-api and not repeated (VER-015). As in
+refusal, is named as with anthropic-api and not repeated (VER-015); the
+category the CLI reports for a refusal, such as `cyber`, goes with it. When the
+CLI's fallback model answered after a refusal, the action log names that model
+and the category (VER-017). As in
 AppSec Analyzer, the CLI bills the API when ANTHROPIC_API_KEY is set or its
 login reports an API key or a cloud provider.
 """
@@ -31,7 +34,9 @@ from .hosts import (
     check_model_name,
     classify,
     host_env,
+    model_id,
     png_base64,
+    refusal_category,
     run_process,
     usage_counts,
 )
@@ -124,7 +129,7 @@ class ClaudeHost:
             return result
         code, out, err = result
         try:
-            init, final = _events(out)
+            init, final, refused, fallback = _events(out)
         except ValueError:
             return HostReply(error="output is not JSON lines")
         cost = (final or {}).get("total_cost_usd")
@@ -135,6 +140,10 @@ class ClaudeHost:
             return HostReply(usd=usd, breach=breach, usage=usage)
         if code != 0 or final is None or final.get("is_error"):
             stop = (final or {}).get("stop_reason")
+            if refused is not None or stop == "refusal":
+                # The model or its safeguard declined and no fallback answered; the stream names the category.
+                kind = f"{refused}, " if refused else ""
+                return HostReply(usd=usd, error=f"{STOP_FAILURES['refusal']} ({kind}exit {code})", usage=usage)
             if isinstance(stop, str) and stop in STOP_FAILURES:
                 # The model's own stop, as anthropic-api names it: on a refusal after its structured answer the CLI
                 # drops the answer and reports subtype success with is_error (Claude CLI 2.1.330).
@@ -146,22 +155,39 @@ class ClaudeHost:
             return HostReply(usd=usd, error=f"{classify(detail)} ({kind}exit {code})", usage=usage)
         if init is None:
             return HostReply(usd=usd, error="session did not report its tool set", usage=usage)
-        return HostReply(step=final.get("structured_output"), usd=usd, usage=usage)
+        return HostReply(step=final.get("structured_output"), usd=usd, usage=usage, fallback=fallback)
 
 
-def _events(stdout: str) -> tuple[dict | None, dict | None]:
-    init = final = None
+def _events(stdout: str) -> tuple[dict | None, dict | None, str | None, dict | None]:
+    """The init and result events, the category of a refusal no later turn or fallback model overcame ("" when
+    the CLI names none, None without a refusal), and the fallback model that answered after a refusal."""
+    init = final = refused = fallback = None
     for line in stdout.splitlines():
         if not line.strip():
             continue
         event = json.loads(line)
         if not isinstance(event, dict):
             continue
-        if event.get("type") == "system" and event.get("subtype") == "init":
+        kind, subtype = event.get("type"), event.get("subtype")
+        if kind == "system" and subtype == "init":
             init = event
-        elif event.get("type") == "result":
+        elif kind == "result":
             final = event
-    return init, final
+        elif kind == "system" and subtype == "model_refusal_no_fallback":
+            refused = refusal_category(event.get("api_refusal_category")) or ""
+        elif kind == "system" and subtype == "model_refusal_fallback":
+            refused = None
+            category = refusal_category(event.get("api_refusal_category"))
+            fallback = {"fallback_model": model_id(event.get("fallback_model")) or "unknown",
+                        **({"refusal_category": category} if category else {})}
+        elif kind == "assistant" and isinstance(event.get("message"), dict):
+            stop = event["message"].get("stop_reason")
+            details = event["message"].get("stop_details")
+            if stop == "refusal":
+                refused = refusal_category(details.get("category") if isinstance(details, dict) else None) or ""
+            elif stop is not None:
+                refused = None       # a later complete turn overcame the refusal
+    return init, final, refused, fallback
 
 
 def _breach(init: dict | None, final: dict | None) -> str | None:
