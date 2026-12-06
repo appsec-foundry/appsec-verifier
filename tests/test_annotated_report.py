@@ -7,8 +7,15 @@ import os
 import pytest
 
 from appsec_verifier.verify import annotated_report
-from appsec_verifier.verify.annotated_report import annotate_report, copy_figures, write_annotated_report
-from appsec_verifier.verify.report import annotate_assessment
+from appsec_verifier.verify.annotated_report import (
+    _data_uri,
+    _md_inline,
+    annotate_html,
+    annotate_report,
+    copy_figures,
+    write_annotated_report,
+)
+from appsec_verifier.verify.report import _poc_markdown, annotate_assessment
 
 REPORT = """# Security Assessment Report - App
 
@@ -127,7 +134,7 @@ def test_each_tested_finding_gets_its_section_at_the_end_of_its_entry():
 
 def test_the_section_shows_verdict_rating_rationale_and_proof():
     first = _between(_copy(), '<a id="t-001">', '<a id="t-002">')
-    assert "**Verdict:** verified (high) · tested 2026-11-08 07:48 UTC by AppSec Verifier 0.9" in first
+    assert "**Verdict:** 🟥 verified (high) · tested 2026-11-08 07:48 UTC by AppSec Verifier 0.9" in first
     assert "likelihood Medium → High, severity High → Critical; impact unchanged" in first
     assert "###### Proof of concept" in first
     # Request and response share one fence, longer than the target's backticks, so its content stays fenced.
@@ -168,10 +175,12 @@ def test_the_summary_precedes_the_findings():
     assert copy.index("## Table of Contents") < copy.index("## Dynamic verification\n")
     assert "3 findings tested: 2 verified · 1 not verified: blocked by a control · 1 not tested." in summary
     assert "may show target data; review before sharing" in summary
-    assert "| [F-001](#t-001) Stored XSS | verified (high) | High | Critical (changed) |" in summary
-    assert ("| [F-002](#t-002) SQL \\| injection | not verified: blocked by a control (high) | High | "
-            "Medium (changed) |") in summary
-    assert "| F-004 Not in the report | verified (high) | Low | Low |" in summary         # not placed, no link
+    assert ("| [F-001](#t-001) Stored XSS | [🟥 verified (high)](#t-001-verification) | High | "
+            "Critical (changed) |") in summary
+    assert ("| [F-002](#t-002) SQL \\| injection | [⬜ not verified: blocked by a control (high)]"
+            "(#t-002-verification) | High | Medium (changed) |") in summary
+    # Not placed: no link to the finding, but to its section at the end.
+    assert "| F-004 Not in the report | [🟥 verified (high)](#t-004-verification) | Low | Low |" in summary
     assert "2 of 3 ratings changed." in summary
 
 
@@ -238,7 +247,7 @@ def test_an_oversized_or_missing_report_is_not_copied(tmp_path, monkeypatch):
     out = tmp_path / "out"
     out.mkdir()
     assert write_annotated_report(tmp_path / "a.yaml", _annotated(), DOC, out) == (
-        "not written: no file a.md next to the assessment")
+        "not written: no file a.md or a.html next to the assessment")
     (tmp_path / "a.md").write_text(REPORT)
     monkeypatch.setattr(annotated_report, "MAX_REPORT_BYTES", 100)
     assert write_annotated_report(tmp_path / "a.yaml", _annotated(), DOC, out).startswith(
@@ -260,3 +269,195 @@ def test_only_plain_figure_names_next_to_the_report_are_copied(tmp_path):
     assert copy_figures(markdown, src, out) == ["fig-dark.svg", "fig.svg", "real.png"]
     assert sorted(p.name for p in out.iterdir()) == ["fig-dark.svg", "fig.svg", "real.png"]
     assert (out / "fig.svg").read_text() == "fig.svg"
+
+
+# ── marks and links (VER-038) ──────────────────────────────────────────────
+
+def test_a_tested_finding_is_marked_under_its_heading():
+    copy = _copy()
+    assert ("#### F-001 · Stored XSS\n\n🟥 **Runtime test: verified (high)** · [result below](#t-001-verification)\n\n"
+            "**Severity:**") in copy
+    assert '<a id="t-001-verification"></a>\n##### Dynamic verification' in copy
+    assert "Runtime test" not in _between(copy, '<a id="t-003">', "## 9. Abuse Cases")      # not tested
+
+
+def test_the_summary_heads_the_table_of_contents():
+    assert "- [Dynamic verification](#dynamic-verification)\n- [Management Summary](#management-summary)\n" in _copy()
+
+
+TABLE_RESULT = _result(1, "confirmed", poc={
+    "file": "evidence/T-001-poc.har",
+    "steps": [{"step": 1, "line": "http_request GET http://app/about?q=x as anonymous → 200, 30 bytes",
+               "decisive": True},
+              {"step": 2, "line": "http_request GET http://app/ as anonymous → 200, 9 bytes"}],
+    "shown": [{"step": 1, "request": "GET /about?q=x HTTP/1.1", "response": "HTTP/1.1 200 OK"}]})
+
+
+def test_the_proof_of_concept_links_its_shown_steps_and_its_har_file():
+    doc = {**DOC, "results": [TABLE_RESULT]}
+    copy = annotate_report(REPORT, annotate_assessment({"threats": THREATS[:1]}, doc, verification_report="v"), doc)
+    assert "| [**1**](#t-001-vf-001-step-1) | `GET /about?q=x` | anonymous | 200, 30 bytes |" in copy
+    assert "| 2 | `GET /` | anonymous | 200, 9 bytes |" in copy                         # not shown, no link
+    assert '<a id="t-001-vf-001-step-1"></a>\n**Step 1**' in copy
+    assert "All requests and responses: [evidence/T-001-poc.har](evidence/T-001-poc.har)." in copy
+
+
+def test_verification_md_keeps_its_proof_of_concept_without_these_links():
+    poc = "\n".join(_poc_markdown(TABLE_RESULT))
+    assert "`evidence/T-001-poc.har`" in poc and "](#" not in poc and "<a id=" not in poc
+
+
+def test_a_har_path_that_is_not_plain_stays_text():
+    r = {**TABLE_RESULT, "poc": {**TABLE_RESULT["poc"], "file": "../outside.har"}}
+    assert "All requests and responses: `../outside.har`." in "\n".join(_poc_markdown(r, links="t-001-vf-001"))
+
+
+# ── the HTML copy (VER-038) ─────────────────────────────────────────────────
+
+HTML_REPORT = """<!DOCTYPE html>
+<html><head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'" />
+<title>App</title>
+</head><body>
+<nav class="report-nav"><ul><li><details><summary><a href="#management-summary">Management Summary</a></summary>
+<ul><li><a href="#verdict">Verdict</a></li></ul></details></li></ul></nav>
+<h1 id="security-assessment-report---app">Security Assessment Report - App</h1>
+<p><em>Generated by AppSec Analyzer v0.2.0 (analysis v6)</em></p>
+<p><code>2026-11-03 12:42 CET</code> · <code>standard depth</code> · <code>not tested at runtime</code></p>
+<nav class="toc"><ul><li><a href="#management-summary">Management Summary</a></li></ul></nav>
+<h2 id="management-summary">Management Summary</h2>
+<p>Text.</p>
+<h2 id="findings-register">8. Findings Register</h2>
+<h3 id="critical-2">🔴 Critical (2)</h3>
+<p><a id="t-001"></a><a id="f-001"></a></p>
+<section class="card critical">
+<h4 id="f-001--stored-xss">F-001 · Stored XSS<a class="heading-link" href="#f-001--stored-xss">#</a></h4>
+<p><strong>Severity:</strong> 🔴 Critical</p>
+<div class="codeblock"><table><tr><td>x = 1</td></tr></table></div>
+<details><summary>Further steps without code</summary><p>Escape output.</p></details>
+<p><strong>Fix:</strong> escape output.</p>
+</section>
+<p><a id="t-002"></a><a id="f-002"></a></p>
+<section class="card high">
+<h4 id="f-002--sql-injection">F-002 · SQL injection</h4>
+<p>Text 2.</p>
+</section>
+<h3 id="medium-1">🟡 Medium (1)</h3>
+<p><a id="t-003"></a></p>
+<details class="card medium">
+<summary>
+<h4 id="f-003--open-redirect">F-003 · Open redirect</h4>
+</summary>
+<p>Text 3.</p>
+<details><summary>Further steps</summary><p>More.</p></details>
+</details>
+<h2 id="abuse-cases">9. Abuse Cases</h2>
+<p>The end.</p>
+</body></html>
+"""
+
+
+def _html(out_dir, report=HTML_REPORT, doc=DOC, threats=THREATS):
+    return annotate_html(report, annotate_assessment({"threats": threats}, doc, verification_report="out/v.yaml"),
+                         doc, out_dir)
+
+
+def test_html_sections_stand_at_the_end_of_each_tested_card(tmp_path):
+    page = _html(tmp_path)
+    first = _between(page, '<a id="t-001">', '<a id="t-002">')
+    assert first.index('<div class="codeblock">') < first.index('id="t-001-verification"')
+    assert first.index("Escape output.") < first.index('id="t-001-verification"') < first.index("</section>")
+    second = _between(page, '<a id="t-002">', '<h3 id="medium-1">')
+    assert second.index('<div class="ver-box is-not-verified" id="t-002-verification">') < second.index("</section>")
+    third = _between(page, '<a id="t-003">', '<h2 id="abuse-cases">')
+    assert "ver-box" not in third and '<details class="card medium">' in third    # not tested: no section, folded
+
+
+def test_html_a_tested_folded_card_opens_with_its_result_inside(tmp_path):
+    doc = {**DOC, "results": [*DOC["results"][:2], _result(3, "inconclusive"), DOC["results"][3]]}
+    third = _between(_html(tmp_path, doc=doc), '<a id="t-003">', '<h2 id="abuse-cases">')
+    assert '<details class="card medium" open>' in third
+    assert third.index("</summary>") < third.index('class="ver-mark"') < third.index("Text 3.")
+    assert third.index("<p>More.</p>") < third.index('id="t-003-verification"') < third.rindex("</details>")
+    assert '<span class="ver-badge is-undecided">Runtime · undecided</span>' in third
+
+
+def test_html_marks_labels_and_summarises_the_run(tmp_path):
+    page = _html(tmp_path)
+    assert ('#</a></h4>\n<p class="ver-mark"><span class="ver-badge is-verified">Runtime · verified</span> high '
+            'confidence · <a href="#t-001-verification">result of the runtime test below</a></p>') in page
+    assert ("<p><code>2026-11-03 12:42 CET</code> · <code>standard depth</code> · "
+            "<code>runtime-tested 2026-11-08 07:48 UTC: 2 of 3 verified</code></p>") in page
+    assert "not tested at runtime" not in page
+    assert page.index('<h2 id="dynamic-verification">') < page.index('<h2 id="management-summary">')
+    assert page.count('<li><a href="#dynamic-verification">Dynamic verification</a></li>') == 2   # both contents
+    assert page.index("<style>") < page.index("</head>")
+    summary = _between(page, '<h2 id="dynamic-verification">', '<h2 id="management-summary">')
+    assert "may show target data; review before sharing" in summary and "2 of 3 ratings changed." in summary
+    assert ('<td><a href="#t-001">F-001</a> Stored XSS</td><td><a href="#t-001-verification"><span class="ver-badge '
+            'is-verified">Runtime · verified</span></a> high</td>') in summary
+    assert "<td>F-004 Not in the report</td>" in summary                            # not placed: no link to it
+    tail = page[page.index('<h2 id="dynamic-verification-findings-not-placed">'):]
+    assert tail.index('id="t-004-verification"') < tail.index("</body>")
+
+
+def test_html_keeps_the_report_and_its_policy():
+    page = _html(None, doc={**DOC, "results": []})
+    assert page.count("Content-Security-Policy") == 1 and "<script" not in page
+    assert page.replace(page[page.index("<style>"):page.index("</style>") + 9], "").count('<a id="t-') == 3
+
+
+def test_html_escapes_text_from_the_target_and_the_model(tmp_path):
+    poc = {"file": "evidence/T-001-poc.har", "steps": [{"step": 1, "line": "GET /a → 200", "decisive": True}],
+           "shown": [{"step": 1, "request": "GET /a HTTP/1.1",
+                      "response": "HTTP/1.1 200 OK\n\n<img src=x onerror=alert(1)>"}]}
+    doc = {**DOC, "results": [_result(1, "confirmed", rationale="ran <script>alert(1)</script>", poc=poc)]}
+    page = _html(tmp_path, doc=doc, threats=[{**THREATS[0], "title": "Stored <b>XSS</b>"}])
+    assert "<script>" not in page and "<img src=x" not in page and "<b>XSS" not in page
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in page and "&lt;img src=x onerror=alert(1)&gt;" in page
+
+
+def test_html_embeds_only_the_runs_own_screenshots(tmp_path):
+    evidence = tmp_path / "evidence"
+    evidence.mkdir()
+    shot = evidence / "T-001-xss-1.png"
+    shot.write_bytes(b"\x89PNG\r\n\x1a\n" + b"x" * 10)
+    assert '<a href="evidence/T-001-xss-1.png"><img class="ver-shot" src="data:image/png;base64,' in _html(tmp_path)
+    shot.write_bytes(b"<svg onload=alert(1)>")
+    assert "Screenshot not embedded: <code>evidence/T-001-xss-1.png</code>" in _html(tmp_path)
+    shot.unlink()
+    (tmp_path / "real.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    shot.symlink_to(tmp_path / "real.png")
+    assert "data:image/png" not in _html(tmp_path)
+    assert _data_uri(tmp_path, "real.png") is None and _data_uri(tmp_path, "evidence/../real.png") is None
+
+
+def test_html_links_only_anchors_and_files_below_the_run():
+    out = _md_inline("[a](javascript:alert(1)) [b](/etc/passwd) [c](evidence/%2e%2e/x) [d](https://x.example) "
+                     "[e](#t-001) [f](evidence/T-1-poc.har)")
+    assert out.count("<a ") == 2
+    assert '<a href="#t-001">e</a>' in out and '<a href="evidence/T-1-poc.har">f</a>' in out
+
+
+def test_html_a_finding_without_a_unique_anchor_is_listed_at_the_end(tmp_path):
+    page = _html(tmp_path, report=HTML_REPORT.replace("<p>The end.</p>", '<p><a id="t-002"></a></p>'))
+    register, tail = page.split('<h2 id="dynamic-verification-findings-not-placed">')
+    assert 'id="t-002-verification"' not in register and 'id="t-002-verification"' in tail
+
+
+def test_both_copies_are_written_html_first_and_the_originals_stay(tmp_path, monkeypatch):
+    src, out = tmp_path / "src", tmp_path / "out"
+    src.mkdir(), out.mkdir()
+    (src / "a.yaml").write_text("threats: []\n")
+    (src / "a.md").write_text(REPORT)
+    (src / "a.html").write_text(HTML_REPORT)
+    note = "(may show target data; review before sharing)"
+    assert write_annotated_report(src / "a.yaml", _annotated(), DOC, out) == (
+        f"{out / 'a.annotated.html'}, {out / 'a.annotated.md'} {note}")
+    assert (src / "a.html").read_text() == HTML_REPORT and (src / "a.md").read_text() == REPORT
+    assert 'id="t-001-verification"' in (out / "a.annotated.html").read_text()
+    (src / "a.md").unlink()                                                     # assess --no-markdown
+    assert write_annotated_report(src / "a.yaml", _annotated(), DOC, out) == f"{out / 'a.annotated.html'} {note}"
+    monkeypatch.setattr(annotated_report, "MAX_REPORT_BYTES", 100)
+    assert write_annotated_report(src / "a.yaml", _annotated(), DOC, out) == (
+        "not written: a.html is larger than 0 MiB")

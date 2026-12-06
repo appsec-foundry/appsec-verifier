@@ -433,6 +433,19 @@ def test_write_reports_shows_the_rating_and_links_the_analyzer_s_report_next_to_
     assert "[T-038]" not in md.split("### Not tested", 1)[1].split("## Tested", 1)[0]  # an untested row is its entry
 
 
+def test_the_analyzer_s_html_report_is_linked_before_its_markdown_report(tmp_path):
+    source = tmp_path / "in" / "appsec-assessment.yaml"
+    source.parent.mkdir()
+    doc = _report_doc()
+    doc["meta"]["source_assessment"] = str(source)
+    (source.parent / "appsec-assessment.md").write_text("x")
+    (source.parent / "appsec-assessment.html").write_text("x")
+    md = write_reports(doc, tmp_path / "out", {"threats": [_analyzer_threat()]})["md"].read_text()
+    assert "[F-037](../in/appsec-assessment.html#t-037)" in md and "appsec-assessment.md" not in md
+    (source.parent / "appsec-assessment.html").unlink()
+    assert report_module._analyzer_report(doc, tmp_path / "out") == "../in/appsec-assessment.md"
+
+
 def test_a_symlinked_analyzer_report_is_not_linked(tmp_path):
     source = tmp_path / "security-assessment.yaml"
     (tmp_path / "elsewhere.md").write_text("x")

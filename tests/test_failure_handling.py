@@ -667,7 +667,7 @@ def test_annotate_without_the_analyzers_report_says_so(tmp_path, monkeypatch, ca
     assert _verify(tmp_path, monkeypatch, Checked, "--annotate")[0] == cli.EXIT_OK
     assert (tmp_path / "out" / "a.annotated.yaml").is_file()
     assert not (tmp_path / "out" / "a.annotated.md").exists()
-    assert "not written: no file a.md next to the assessment" in capsys.readouterr().out
+    assert "not written: no file a.md or a.html next to the assessment" in capsys.readouterr().out
 
 
 def test_a_replaced_file_keeps_its_permissions(tmp_path):

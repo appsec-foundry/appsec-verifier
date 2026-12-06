@@ -1,32 +1,47 @@
-"""The Analyzer's report with the verification results (VER-038).
+"""The Analyzer's reports with the verification results (VER-038).
 
-`verify --annotate` also writes `<assessment>.annotated.md`: a copy of the Markdown report that
-AppSec Analyzer saved next to the assessment, in which each tested finding gets a verification section
-(verdict, rationale, rating after verification of VER-039, proof of concept and screenshots), a summary of
-the verification precedes the findings, and a label under the title says when the run tested findings in the
-running application and how many it verified. The original report is never changed.
+`verify --annotate` also writes `<assessment>.annotated.md` and `<assessment>.annotated.html`: copies of the
+Markdown and the HTML report that AppSec Analyzer saved next to the assessment, each written when its report is
+there. In both, each tested finding is marked with its result where its entry begins and gets a verification section
+at its end (verdict, rationale, rating after verification of VER-039, proof of concept and screenshots, the steps of
+the proof of concept linked to their requests and the HAR file linked); a summary of the verification, linked to
+those sections, precedes the findings and heads the table of contents; and a label under the title says when the run
+tested findings in the running application and how many it verified. The originals are never changed.
 
-The copy relies on the Analyzer's Markdown layout (scripts/renderers/compose_threat_model.py in AppSec
+The Markdown copy relies on the Analyzer's Markdown layout (scripts/renderers/compose_threat_model.py in AppSec
 Analyzer): one `<a id="t-…"></a>` anchor line per finding of the findings register, and the line of labels that
-`_run_labels` writes under the title, the last one `not tested at runtime`. A finding without exactly one such
-anchor is listed at the end of the copy, never left out. Figures the report references by a plain file name are
-copied next to the copy so that it renders; nothing else of the Analyzer's directory is read.
+`_run_labels` writes under the title, the last one `not tested at runtime`. Figures the report references by a
+plain file name are copied next to the copy so that it renders; nothing else of the Analyzer's directory is read.
 
-The report is untrusted input (VER-005): its size is capped, and code fences are respected when the copy
-looks for anchors and headings. Proofs of concept and screenshots can show target data (VER-022); the
-summary says so.
+The HTML copy relies on what scripts/exporters/export_html.py makes of that layout: the same anchors, each
+in a paragraph before its finding's heading or before the `<details class="card …">` that folds a less severe
+finding, the labels as a paragraph of code spans, the contents in a `<nav>`, and a content security policy that
+allows images only as data: URIs and no scripts. The copy opens a folded finding that was tested, sets its
+sections apart in boxes styled in a `<style>` element of its own, and embeds the screenshots, each linked to its
+file. Its sections come from the Markdown the other copy holds, converted by a small converter for exactly the
+Markdown this module writes: every text is escaped, and only anchors, links within the run's directory and the
+run's own PNG or JPEG screenshots become markup.
+
+In both copies a finding without exactly one anchor is listed at the end, never left out. The reports are untrusted
+input (VER-005): their size is capped, code fences are respected when the Markdown copy looks for anchors and
+headings, and nothing from them is executed. Proofs of concept and screenshots can show target data (VER-022);
+the summary says so.
 """
 
 from __future__ import annotations
 
+import base64
 import contextlib
+import html
 import os
 import re
 import secrets
 from pathlib import Path
+from urllib.parse import unquote
 
 from .poc import TARGET_DATA_NOTE
 from .report import (
+    _RESULT_BADGE,
     _VERDICT_LABEL,
     VERIFIED_VERDICTS,
     _display_id,
@@ -36,6 +51,7 @@ from .report import (
     _when,
     write_text_atomically,
 )
+from .report import _anchor as _slug
 
 MAX_REPORT_BYTES = 32 * 1024 * 1024
 MAX_FIGURE_BYTES = 16 * 1024 * 1024
@@ -56,28 +72,44 @@ def annotated_name(assessment: Path, suffix: str) -> str:
 
 
 def write_annotated_report(assessment: Path, annotated: dict, doc: dict, out_dir: Path) -> str:
-    """Write the copy into out_dir when the Analyzer's report lies next to the assessment.
-    Returns the line the run prints: the path written, or why nothing was written."""
-    source = Path(assessment).with_suffix(".md")
-    if source.is_symlink() or not source.is_file():
-        return f"not written: no file {source.name} next to the assessment"
-    body = _read_bounded(source, MAX_REPORT_BYTES)
-    if len(body) > MAX_REPORT_BYTES:
-        return f"not written: {source.name} is larger than {MAX_REPORT_BYTES // (1024 * 1024)} MiB"
-    markdown = body.decode("utf-8", errors="replace")
-    dest = Path(out_dir) / annotated_name(assessment, ".md")
-    write_text_atomically(dest, annotate_report(markdown, annotated, doc))
-    copy_figures(markdown, source.parent, Path(out_dir))
-    return f"{dest} ({TARGET_DATA_NOTE})"
+    """Write a copy into out_dir of each report of the Analyzer, Markdown and HTML, that lies next to the assessment.
+    Returns the line the run prints: the paths written, and why a copy was not written."""
+    written, problems = [], []
+    for suffix in (".html", ".md"):           # the HTML report is the Analyzer's report for reading
+        source = Path(assessment).with_suffix(suffix)
+        if source.is_symlink() or not source.is_file():
+            continue
+        body = _read_bounded(source, MAX_REPORT_BYTES)
+        if len(body) > MAX_REPORT_BYTES:
+            problems.append(f"{source.name} is larger than {MAX_REPORT_BYTES // (1024 * 1024)} MiB")
+            continue
+        text = body.decode("utf-8", errors="replace")
+        dest = Path(out_dir) / annotated_name(assessment, suffix)
+        if suffix == ".md":
+            write_text_atomically(dest, annotate_report(text, annotated, doc))
+            copy_figures(text, source.parent, Path(out_dir))
+        else:
+            write_text_atomically(dest, annotate_html(text, annotated, doc, Path(out_dir)))
+        written.append(str(dest))
+    if not written and not problems:
+        md, page = (Path(assessment).with_suffix(s).name for s in (".md", ".html"))
+        return f"not written: no file {md} or {page} next to the assessment"
+    line = f"{', '.join(written)} ({TARGET_DATA_NOTE})" if written else ""
+    return "; ".join(p for p in (line, "not written: " + "; ".join(problems) if problems else "") if p)
+
+
+def _tested(annotated: dict, doc: dict) -> tuple[dict, list[dict], list[dict]]:
+    """The run's results by id, the findings with a verification block, and those of them that were tested."""
+    results = {r.get("result_id"): r for r in doc["results"]}
+    blocks = [t for t in annotated.get("threats") or [] if isinstance(t, dict) and t.get("dynamic_verification")]
+    return results, blocks, [t for t in blocks if t["dynamic_verification"]["verdict"] != "not-attempted"]
 
 
 def annotate_report(markdown: str, annotated: dict, doc: dict) -> str:
     """The report with the verification results; `annotated` is the output of annotate_assessment."""
     lines = markdown.splitlines()
     fenced = _fenced_lines(lines)
-    results = {r.get("result_id"): r for r in doc["results"]}
-    blocks = [t for t in annotated.get("threats") or [] if isinstance(t, dict) and t.get("dynamic_verification")]
-    tested = [t for t in blocks if t["dynamic_verification"]["verdict"] != "not-attempted"]
+    results, blocks, tested = _tested(annotated, doc)
 
     inserts: list[tuple[int, list[str]]] = []
     placed, unplaced = set(), []
@@ -87,7 +119,9 @@ def annotate_report(markdown: str, annotated: dict, doc: dict) -> str:
             unplaced.append(t)
             continue
         placed.add(t.get("id"))
+        # The section first: at the same index the mark, inserted later, comes before it.
         inserts.append((_section_end(lines, fenced, anchor), ["", *_section(t, results)]))
+        inserts.append((_after_heading(lines, fenced, anchor), ["", _mark(t)]))
 
     label = _runtime_label(doc, tested)
     at, labels = _labels(lines, fenced, label)
@@ -96,7 +130,11 @@ def annotate_report(markdown: str, annotated: dict, doc: dict) -> str:
     else:
         lines[at] = labels                              # same line count: the other positions stay valid
     summary = _summary(annotated, doc, tested, placed, not_tested=len(blocks) - len(tested))
-    inserts.append((_summary_insert(lines, fenced), [*summary, ""]))
+    summary_at = _summary_insert(lines, fenced)
+    inserts.append((summary_at, [*summary, ""]))
+    toc = _toc_entry(lines, fenced, summary_at)
+    if toc is not None:
+        inserts.append((toc[0], [f"{toc[1]}- [Dynamic verification](#dynamic-verification)"]))
 
     for index, block in sorted(inserts, key=lambda item: item[0], reverse=True):
         lines[index:index] = block
@@ -178,6 +216,28 @@ def _anchor(lines: list[str], fenced: list[bool], threat_id: str) -> int | None:
     return hits[0] if len(hits) == 1 else None
 
 
+def _after_heading(lines: list[str], fenced: list[bool], anchor: int) -> int:
+    """The index after the heading that follows the finding's anchor, or after the anchor when no heading does."""
+    i = anchor + 1
+    while i < len(lines) and not lines[i].strip():
+        i += 1
+    return i + 1 if i < len(lines) and not fenced[i] and _HEADING.match(lines[i]) else anchor + 1
+
+
+def _toc_entry(lines: list[str], fenced: list[bool], summary_at: int) -> tuple[int, str] | None:
+    """Where the contents get the summary's entry: before the entry of the section the summary precedes, with its
+    indentation. None when the report lists no such entry."""
+    if summary_at >= len(lines) or not lines[summary_at].startswith("## "):
+        return None
+    slug = re.sub(r"[^\w\- ]", "", lines[summary_at][3:].strip().lower()).replace(" ", "-")
+    entry = re.compile(rf"(\s*)(?:[-*+]|\d+\.) \[[^\]]*\]\(#{re.escape(slug)}\)\s*")
+    for i in range(summary_at):
+        m = entry.fullmatch(lines[i])
+        if m and not fenced[i]:
+            return i, m.group(1)
+    return None
+
+
 def _section_end(lines: list[str], fenced: list[bool], anchor: int) -> int:
     """The index after the last line of the finding that starts at `anchor`: before the next finding's
     anchor or the next heading of level 1 to 4, trailing blank lines left out."""
@@ -247,12 +307,26 @@ def _rating_line(rating: dict) -> str:
             "The Analyzer's rating above stays as it is.")
 
 
-def _section(t: dict, results: dict) -> list[str]:
+def _section_id(t: dict) -> str:
+    return f"{_slug(t.get('id'))}-verification"
+
+
+def _mark(t: dict) -> str:
+    """The line under a tested finding's heading: its result, linked to its section."""
     block = t["dynamic_verification"]
-    out = ["##### Dynamic verification", "",
-           f"**Verdict:** {_verdict(block)} · tested {_when(block.get('verified_at'))} "
-           f"by AppSec Verifier {block.get('verifier_version')}",
-           "", _rating_line(block["rating"])]
+    return (f"{_RESULT_BADGE.get(block['verdict'], '')} **Runtime test: {_verdict(block)}** · "
+            f"[result below](#{_section_id(t)})")
+
+
+def _section(t: dict, results: dict, *, head: bool = True) -> list[str]:
+    """A tested finding's section; without `head`, for the HTML copy that draws its own, no anchor, heading or
+    result square."""
+    block = t["dynamic_verification"]
+    square = f"{_RESULT_BADGE.get(block['verdict'], '')} " if head else ""
+    out = [f'<a id="{_section_id(t)}"></a>', "##### Dynamic verification", ""] if head else []
+    out += [f"**Verdict:** {square}{_verdict(block)} · tested {_when(block.get('verified_at'))} "
+            f"by AppSec Verifier {block.get('verifier_version')}",
+            "", _rating_line(block["rating"])]
     if block.get("coverage") == "partial":
         out += ["", "Not every declared variant has a checked result; the verdict covers the tested variants only."]
     refs = [v.get("result_ref") for v in block.get("variants") or []] or [block.get("result_ref")]
@@ -268,7 +342,7 @@ def _section(t: dict, results: dict) -> list[str]:
                     + _one_line(build.get("detected_build") or build.get("build_match") or "unknown") + "."]
         if r.get("rationale"):            # the model's words as text, as in verification.md: no section, no markup
             out += ["", "**Test agent's explanation** (not proof)", "", _fenced(str(r["rationale"]), "text")]
-        out += _poc_markdown(r, level=6) + _review_markdown(r, 6)
+        out += _poc_markdown(r, level=6, links=f"{_slug(t.get('id'))}-{_slug(ref)}") + _review_markdown(r, 6)
     return out
 
 
@@ -310,7 +384,357 @@ def _summary(annotated: dict, doc: dict, tested: list[dict], placed: set, *, not
         link = f"[{tid}](#{str(t.get('id')).lower()})" if t.get("id") in placed else tid
         after = _cell(rating["after_verification"]["severity"]) + (" (changed)" if rating["changed"] else "")
         changed += rating["changed"]
-        out.append(f"| {link} {_cell(t.get('title'))} | {_cell(_verdict(block))} | "
+        verdict = f"[{_RESULT_BADGE.get(block['verdict'], '')} {_cell(_verdict(block))}](#{_section_id(t)})"
+        out.append(f"| {link} {_cell(t.get('title'))} | {verdict} | "
                    f"{_cell(rating['analyzer']['severity'])} | {after} |")
     out += ["", f"{changed} of {len(tested)} ratings changed." if changed else "No rating changed."]
     return out
+
+
+# ── the HTML copy ───────────────────────────────────────────────────────────
+
+_BADGE_TEXT = {"confirmed": "verified", "shown-without-exploit": "verified without exploit",
+               "not-reproducible": "not reproduced", "blocked-by-control": "blocked by a control",
+               "inconclusive": "undecided"}
+_STYLE = """<style>
+/* AppSec Verifier: the results of the runtime test (VER-038) */
+.ver-badge{display:inline-block;padding:1px 8px;border-radius:10px;font-size:.78em;font-weight:700;
+letter-spacing:.04em;text-transform:uppercase;white-space:nowrap;vertical-align:middle;background:#6e7781;color:#fff}
+.ver-badge.is-verified{background:#cf222e}
+.ver-badge.is-undecided{background:#d4a72c;color:#1a1a1a}
+.ver-box,.ver-summary{border:1px solid #d0d7de;border-left:5px solid #6e7781;border-radius:6px;
+background:#f6f8fa;padding:2px 14px 8px;margin:12px 0 16px}
+.ver-box.is-verified{border-left-color:#cf222e;background:#fff8f8}
+.ver-box.is-undecided{border-left-color:#d4a72c;background:#fffbeb}
+.ver-summary{border-left-color:#0969da}
+.ver-head{margin:8px 0}
+.ver-box table,.ver-summary table{table-layout:auto}
+.ver-box h5,.ver-box h6{font-size:1em;margin:14px 0 6px}
+.ver-mark{margin:4px 0 10px}
+img.ver-shot{max-width:100%;border:1px solid #d0d7de}
+</style>
+"""
+_HTML_AFTER_ANCHOR = re.compile(r'(?:<a id="[^"<>]*"></a>|\s)*(?:</p>)?\s*', re.I)
+_HTML_CARD = re.compile(r'<(details|section)\b[^>]*\bclass="[^"]*\bcard\b[^"]*"[^>]*>', re.I)
+_HTML_OPEN = re.compile(r"\sopen\b", re.I)
+_HTML_NESTED = {"details": re.compile(r"</?details\b[^>]*>", re.I), "section": re.compile(r"</?section\b[^>]*>", re.I)}
+_HTML_HEADING = re.compile(r"\s*<h[1-6]\b[^>]*>.*?</h[1-6]>", re.I | re.S)
+_HTML_NAV = re.compile(r"<nav\b.*?</nav>", re.I | re.S)
+_HTML_STOP = re.compile(r'<p>\s*<a id="t-\d+"></a>|<h[1-4][\s>]|</?(?:details|div|section)\b[^>]*>|</body>', re.I)
+_HTML_H2 = re.compile(r"<h2\b([^>]*)>", re.I)
+_HTML_ID = re.compile(r'\bid="([^"]*)"')
+_HTML_LABELS = re.compile(r"<p><code>[^<]*</code>(?: · <code>[^<]*</code>)*</p>")
+_HTML_NOT_TESTED = "<code>not tested at runtime</code>"
+_MD_ANCHOR = re.compile(r'<a id="[a-z0-9_-]{1,200}"></a>')
+_MD_FENCE = re.compile(r"(`{3,})([A-Za-z0-9_-]*)")
+_MD_HEADING = re.compile(r"(#{1,6}) (.+)")
+_MD_IMAGE = re.compile(r"!\[([^\]]*)\]\(([^)\s]+)\)")
+_MD_LINK = re.compile(r"(!?)\[([^\]]*)\]\(([^)\s]+)\)")
+_MD_CELL = re.compile(r"(?<!\\)\|")
+_HREF = re.compile(r"#[A-Za-z0-9_-]{1,200}|(?!/)[A-Za-z0-9._~%/-]{1,400}(?:#[A-Za-z0-9_-]{1,200})?")
+_SHOT = re.compile(r"evidence/[A-Za-z0-9][A-Za-z0-9._-]{0,200}\.(?:png|jpe?g)", re.I)
+
+
+def annotate_html(page: str, annotated: dict, doc: dict, out_dir: Path) -> str:
+    """The HTML report with the verification results; `annotated` is the output of annotate_assessment and
+    `out_dir` the run's directory, whose screenshots are embedded."""
+    results, blocks, tested = _tested(annotated, doc)
+    edits: list[tuple[int, int, str]] = []
+    placed, unplaced = set(), []
+    for t in tested:
+        card = _html_card(page, str(t.get("id") or ""))
+        if card is None:
+            unplaced.append(t)
+            continue
+        placed.add(t.get("id"))
+        mark_at, end_at, open_at = card
+        # The section first: at the same position the mark, applied later, comes before it.
+        edits.append((end_at, end_at, "\n" + _html_section(t, results, out_dir) + "\n"))
+        edits.append((mark_at, mark_at, "\n" + _html_mark(t) + "\n"))
+        if open_at is not None:
+            edits.append((open_at, open_at, " open"))
+    edits += _html_label(page, _runtime_label(doc, tested).strip("`"))
+    summary_at, target = _html_summary_insert(page)
+    summary = _html_summary(annotated, doc, tested, placed, not_tested=len(blocks) - len(tested))
+    edits.append((summary_at, summary_at, summary + "\n"))
+    for at in _html_contents_entries(page, target, summary_at) if target else []:
+        edits.append((at, at, '<li><a href="#dynamic-verification">Dynamic verification</a></li>\n'))
+    head = page.lower().find("</head>")
+    edits.append((head, head, _STYLE) if head >= 0 else (summary_at, summary_at, _STYLE))
+    if unplaced:
+        end = page.lower().rfind("</body>")
+        end = end if end >= 0 else len(page)
+        edits.append((end, end, _html_unplaced(unplaced, results, out_dir)))
+    for start, stop, text in sorted(edits, key=lambda edit: edit[0], reverse=True):
+        page = page[:start] + text + page[stop:]
+    return page
+
+
+def _html_card(page: str, threat_id: str) -> tuple[int, int, int | None] | None:
+    """Where a finding's mark and section go, and where ` open` unfolds it: (after its heading, the end of its
+    entry, the position before the `>` of a folded card's tag or None). None without exactly one anchor.
+    A finding's card is a `<section>`, or a `<details>` that folds it; mark and section go inside."""
+    if not threat_id:
+        return None
+    needle = f'<a id="{threat_id.lower()}"></a>'
+    at = page.find(needle)
+    if at < 0 or page.find(needle, at + 1) >= 0:
+        return None
+    pos = _HTML_AFTER_ANCHOR.match(page, at + len(needle)).end()
+    card = _HTML_CARD.match(page, pos)
+    if card:
+        tag, depth = card.group(1).lower(), 1
+        for m in _HTML_NESTED[tag].finditer(page, card.end()):
+            depth += -1 if m.group().startswith("</") else 1
+            if depth == 0:
+                break
+        else:
+            return None
+        if tag == "section":
+            heading = _HTML_HEADING.match(page, card.end())
+            return (heading.end() if heading else card.end()), m.start(), None
+        summary = page.find("</summary>", card.end(), m.start())
+        mark_at = summary + len("</summary>") if summary >= 0 else card.end()
+        return mark_at, m.start(), None if _HTML_OPEN.search(card.group()) else card.end() - 1
+    heading = _HTML_HEADING.match(page, pos)
+    mark_at = heading.end() if heading else pos
+    depth = 0
+    for m in _HTML_STOP.finditer(page, mark_at):
+        token = m.group().lower()
+        if token.startswith(("<details", "<div", "<section")):
+            depth += 1
+        elif token.startswith("</") and token != "</body>":
+            if depth == 0:                      # the end of a container the finding stands in
+                return mark_at, m.start(), None
+            depth -= 1
+        elif depth == 0:                        # the next finding, a heading of level 1 to 4, or the end
+            return mark_at, m.start(), None
+    return mark_at, len(page), None
+
+
+def _html_label(page: str, label: str) -> list[tuple[int, int, str]]:
+    """The run's label under the title, as for the Markdown copy (_labels): in place of `not tested at runtime`,
+    added to the labels without it, or in a paragraph of its own after the generator line or the title."""
+    h2 = _HTML_H2.search(page)
+    end = h2.start() if h2 else len(page)
+    code = f"<code>{html.escape(label)}</code>"
+    at = page.find(_HTML_NOT_TESTED, 0, end)
+    if at >= 0:
+        return [(at, at + len(_HTML_NOT_TESTED), code)]
+    labels = _HTML_LABELS.search(page, 0, end)
+    if labels:
+        return [(labels.end() - 4, labels.end() - 4, f" · {code}")]
+    for pattern in (r"<p><em>Generated by [^<]*</em></p>", r"</h1>"):
+        m = re.compile(pattern, re.I).search(page, 0, end)
+        if m:
+            return [(m.end(), m.end(), f"\n<p>{code}</p>")]
+    return []
+
+
+def _html_summary_insert(page: str) -> tuple[int, str | None]:
+    """Before the first second-level section outside the contents that is neither the changelog nor the table of
+    contents, with that section's id; else after the title, else at the start of the body."""
+    navs = [m.span() for m in _HTML_NAV.finditer(page)]
+    for m in _HTML_H2.finditer(page):
+        found = _HTML_ID.search(m.group(1))
+        target = found.group(1) if found else None
+        if target not in ("changelog", "table-of-contents") and not any(a <= m.start() < b for a, b in navs):
+            return m.start(), target
+    for pattern in (r"</h1>", r"<body\b[^>]*>"):
+        m = re.compile(pattern, re.I).search(page)
+        if m:
+            return m.end(), None
+    return 0, None
+
+
+def _html_contents_entries(page: str, target: str, before: int) -> list[int]:
+    """Where the lists of contents ahead of the summary list the section it precedes, folded or not; the summary's
+    entry goes before each."""
+    entry = re.compile(rf'<li>\s*(?:<details>\s*<summary>\s*)?<a href="#{re.escape(target)}"', re.I)
+    return [m.start() for m in entry.finditer(page, 0, before)]
+
+
+def _kind(verdict: str) -> str:
+    """The colour of a result, by what it asks of the reader, as in verification.md (VER-013)."""
+    return ("is-verified" if verdict in VERIFIED_VERDICTS else "is-undecided" if verdict == "inconclusive"
+            else "is-not-verified")
+
+
+def _html_badge(block: dict) -> str:
+    verdict = block["verdict"]
+    return (f'<span class="ver-badge {_kind(verdict)}">Runtime · '
+            f'{html.escape(_BADGE_TEXT.get(verdict, _one_line(verdict)))}</span>')
+
+
+def _html_mark(t: dict) -> str:
+    block = t["dynamic_verification"]
+    confidence = f" {html.escape(_one_line(block['confidence']))} confidence" if block.get("confidence") else ""
+    return (f'<p class="ver-mark">{_html_badge(block)}{confidence} · '
+            f'<a href="#{_section_id(t)}">result of the runtime test below</a></p>')
+
+
+def _html_section(t: dict, results: dict, out_dir: Path) -> str:
+    block = t["dynamic_verification"]
+    return (f'<div class="ver-box {_kind(block["verdict"])}" id="{_section_id(t)}">\n'
+            f'<p class="ver-head">{_html_badge(block)} <strong>Dynamic verification</strong></p>\n'
+            f"{_md_html(_section(t, results, head=False), out_dir)}\n</div>")
+
+
+def _html_summary(annotated: dict, doc: dict, tested: list[dict], placed: set, *, not_tested: int) -> str:
+    """The summary of the Markdown copy (_summary), with the results as badges linked to their sections."""
+    e = html.escape
+    meta, run = doc["meta"], annotated.get("dynamic_verification") or {}
+    target = (meta.get("target") or {}).get("base_url")
+    out = ['<h2 id="dynamic-verification">Dynamic verification</h2>', '<div class="ver-summary">',
+           f"<p><em>Added by AppSec Verifier {e(_one_line(run.get('verifier_version')))} from "
+           f"<code>{e(_one_line(run.get('verification_report')))}</code>, generated {e(_when(run.get('generated')))}."
+           " The Analyzer's ratings stay as they are; the rating after verification stands next to them and follows "
+           f"fixed rules. The proofs of concept and screenshots in this copy {TARGET_DATA_NOTE}.</em></p>",
+           f"<p>Target <code>{e(_one_line(target))}</code> · {len(tested)} findings tested: {e(_counts(tested))}"
+           + (f" · {not_tested} not tested." if not_tested else ".") + "</p>"]
+    if tested:
+        out += ["<table>", "<thead><tr><th>Finding</th><th>Result</th><th>Severity (Analyzer)</th>"
+                "<th>After verification</th></tr></thead>", "<tbody>"]
+        changed = 0
+        for t in tested:
+            block, rating = t["dynamic_verification"], t["dynamic_verification"]["rating"]
+            finding = e(_one_line(_display_id(t.get("id"))))
+            if t.get("id") in placed:
+                finding = f'<a href="#{_slug(t.get("id"))}">{finding}</a>'
+            confidence = f" {e(_one_line(block['confidence']))}" if block.get("confidence") else ""
+            after = e(_one_line(rating["after_verification"]["severity"]))
+            after = f"<strong>{after} (changed)</strong>" if rating["changed"] else after
+            changed += rating["changed"]
+            out.append(f"<tr><td>{finding} {e(_one_line(t.get('title')))}</td>"
+                       f'<td><a href="#{_section_id(t)}">{_html_badge(block)}</a>{confidence}</td>'
+                       f"<td>{e(_one_line(rating['analyzer']['severity']))}</td><td>{after}</td></tr>")
+        out += ["</tbody>", "</table>",
+                f"<p>{changed} of {len(tested)} ratings changed.</p>" if changed else "<p>No rating changed.</p>"]
+    return "\n".join([*out, "</div>"])
+
+
+def _html_unplaced(unplaced: list[dict], results: dict, out_dir: Path) -> str:
+    out = ['<h2 id="dynamic-verification-findings-not-placed">Dynamic verification: findings not placed</h2>',
+           "<p>These tested findings have no unique anchor in the Analyzer's report, so their results stand here.</p>"]
+    for t in unplaced:
+        out += [f"<h4>{html.escape(_one_line(_display_id(t.get('id'))))} · {html.escape(_one_line(t.get('title')))}"
+                "</h4>", _html_section(t, results, out_dir)]
+    return "\n".join(out) + "\n"
+
+
+# ── Markdown of this module as HTML ─────────────────────────────────────────
+
+def _md_html(lines: list[str], out_dir: Path) -> str:
+    """The Markdown this module writes as HTML: headings, paragraphs, tables, code fences, anchor lines and
+    screenshots. Every text is escaped; nothing else becomes markup."""
+    lines = "\n".join(lines).split("\n")           # a fenced block (_fenced) comes as one item
+    out: list[str] = []
+    para: list[str] = []
+
+    def flush() -> None:
+        if para:
+            out.append(f"<p>{_md_inline(' '.join(para))}</p>")
+            para.clear()
+
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        fence = _MD_FENCE.fullmatch(line)
+        if fence:                                   # until a line of at least as many backticks (_fenced)
+            flush()
+            ticks, body = fence.group(1), []
+            i += 1
+            while i < len(lines) and not (lines[i].startswith(ticks) and not lines[i].strip("`")):
+                body.append(lines[i])
+                i += 1
+            lang = f' class="language-{fence.group(2)}"' if fence.group(2) else ""
+            out.append(f"<pre><code{lang}>{html.escape(chr(10).join(body))}</code></pre>")
+        elif _MD_ANCHOR.fullmatch(line):
+            flush()
+            out.append(line)
+        elif heading := _MD_HEADING.fullmatch(line):
+            flush()
+            level = len(heading.group(1))
+            out.append(f"<h{level}>{_md_inline(heading.group(2))}</h{level}>")
+        elif line.startswith("|") and i + 1 < len(lines) and re.fullmatch(r"\|[\s:|-]*-[\s:|-]*", lines[i + 1]):
+            flush()
+            rows = [_md_cells(line)]
+            i += 2
+            while i < len(lines) and lines[i].startswith("|"):
+                rows.append(_md_cells(lines[i]))
+                i += 1
+            head = "".join(f"<th>{_md_inline(c)}</th>" for c in rows[0])
+            body = "".join("<tr>" + "".join(f"<td>{_md_inline(c)}</td>" for c in row) + "</tr>" for row in rows[1:])
+            out.append(f"<table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>")
+            continue
+        elif image := _MD_IMAGE.fullmatch(line.strip()):
+            flush()
+            out.append(_md_figure(image.group(1), image.group(2), out_dir))
+        elif not line.strip():
+            flush()
+        else:
+            para.append(line.strip())
+        i += 1
+    flush()
+    return "\n".join(out)
+
+
+def _md_cells(row: str) -> list[str]:
+    cells = row.strip().removeprefix("|")
+    cells = cells[:-1] if cells.endswith("|") and not cells.endswith("\\|") else cells
+    return [c.strip().replace("\\|", "|") for c in _MD_CELL.split(cells)]
+
+
+def _md_inline(text: str) -> str:
+    """Code spans, links to anchors and files of the run, and bold; all text escaped."""
+    out = []
+    for piece in re.split(r"(`[^`]+`)", text):
+        if len(piece) > 1 and piece.startswith("`") and piece.endswith("`"):
+            out.append(f"<code>{html.escape(piece[1:-1])}</code>")
+            continue
+        last = 0
+        for m in _MD_LINK.finditer(piece):
+            out.append(_md_plain(piece[last:m.start()]))
+            bang, label, href = m.groups()
+            if bang or not _safe_href(href):
+                out.append(_md_plain(m.group(0) if bang else label))
+            else:
+                out.append(f'<a href="{html.escape(href)}">{_md_plain(label)}</a>')
+            last = m.end()
+        out.append(_md_plain(piece[last:]))
+    return "".join(out)
+
+
+def _md_plain(text: str) -> str:
+    """Text as a Markdown renderer shows it (_inline writes < as &lt;), escaped, with **bold**."""
+    return re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", html.escape(html.unescape(text)))
+
+
+def _safe_href(href: str) -> bool:
+    """An anchor, or a relative path below the run's directory: no scheme, no absolute path, no way up."""
+    return bool(_HREF.fullmatch(href)) and ".." not in unquote(href.split("#")[0]).split("/")
+
+
+def _md_figure(alt: str, src: str, out_dir: Path) -> str:
+    """A screenshot of the run, embedded since the report's content security policy allows images only as data:
+    URIs, and linked to its file; any other image is named, not shown."""
+    uri = _data_uri(out_dir, src)
+    if uri is None:
+        return f"<p>Screenshot not embedded: <code>{html.escape(src)}</code></p>"
+    image = f'<img class="ver-shot" src="{uri}" alt="{html.escape(html.unescape(alt))}" />'
+    return f'<p><a href="{html.escape(src)}">{image}</a></p>'
+
+
+def _data_uri(out_dir: Path, src: str) -> str | None:
+    """A PNG or JPEG file in the run's evidence directory as a data: URI; None for any other path or content."""
+    if not _SHOT.fullmatch(src):
+        return None
+    path = Path(out_dir) / src
+    if path.parent.is_symlink() or path.is_symlink() or not path.is_file():
+        return None
+    data = _read_bounded(path, MAX_FIGURE_BYTES)
+    if len(data) > MAX_FIGURE_BYTES:
+        return None
+    kind = ("image/png" if data.startswith(b"\x89PNG\r\n\x1a\n") else
+            "image/jpeg" if data.startswith(b"\xff\xd8\xff") else None)
+    return f"data:{kind};base64,{base64.b64encode(data).decode('ascii')}" if kind else None

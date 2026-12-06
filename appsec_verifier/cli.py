@@ -778,7 +778,8 @@ def _verify(args: argparse.Namespace, invocation: str | None, default_yes: bool,
     out_dir = Path(args.output)
     try:
         for name in ("verification.yaml", "verification.md", "agent-log.jsonl", "console.log", "evidence",
-                     "failed-findings.json", f"{assessment.stem}.annotated.md", f"{assessment.stem}.annotated.yaml"):
+                     "failed-findings.json", f"{assessment.stem}.annotated.md", f"{assessment.stem}.annotated.yaml",
+                     f"{assessment.stem}.annotated.html"):
             check_destination(out_dir / name)
     except OSError as exc:
         return _blocked("Unsafe output directory", [str(exc)], "choose a directory without linked output files")

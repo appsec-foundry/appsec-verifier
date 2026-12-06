@@ -177,7 +177,7 @@ The output is in colour on a terminal. `NO_COLOR` turns colour off, and `FORCE_C
 | `evidence/` | Per finding the recorded requests and responses as an HTTP archive (`<finding>-poc.har`) that Burp, ZAP or a browser's developer tools can import, and the screenshots and evidence images. |
 | `failed-findings.json` | Only when a finding's test failed because of an error: its model calls and the error, to find the cause. |
 | `console.log` | With `--console-log`: what the run printed. |
-| `appsec-assessment.annotated.yaml` and `.md` | With `--annotate`: copies of the assessment and of the Analyzer's report with the results added to each tested finding. The originals stay unchanged. |
+| `appsec-assessment.annotated.yaml`, `.html` and `.md` | With `--annotate`: copies of the assessment and of the Analyzer's HTML and Markdown reports with the results added to each tested finding. The originals stay unchanged. |
 
 Only you can read these files. Passwords and tokens are masked, but recorded responses and screenshots can show data of the tested application, and `failed-findings.json` contains what the model received. Check them before you share them. `--screenshots` limits screenshots to the classes you name, or turns them off with `none`; the proof does not depend on them.
 

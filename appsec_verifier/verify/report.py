@@ -2,8 +2,8 @@
 verification.md, VER-020), the AppSec Analyzer re-ingest export (VER-021), and
 an additive annotation of a copy of the assessment (VER-027) with the rating
 after verification (VER-039, verify/rating.py). A finding shown without exploit (VER-066) has the colour of a
-confirmed one and is counted apart, only a confirmed one in bold. The Analyzer's Markdown report
-with the results is verify/annotated_report.py (VER-038).
+confirmed one and is counted apart, only a confirmed one in bold. The Analyzer's Markdown and HTML
+reports with the results are verify/annotated_report.py (VER-038).
 
 verification.md opens with a summary (VER-020, VER-039): the tested findings by
 category (VER-026), each category headed with how many of its findings it
@@ -200,15 +200,17 @@ def write_reports(doc: dict, out_dir: Path, assessment: dict | None = None) -> d
 
 def _analyzer_report(doc: dict, out_dir: Path) -> str | None:
     """The link from out_dir to the Analyzer's report, found as for the annotated report (VER-038): the
-    assessment's name with .md, next to it, not a symlink. None when there is none."""
+    assessment's name with .html, next to it, not a symlink, the Analyzer's report for reading; with .md when there
+    is no HTML report. None when there is neither."""
     source = doc["meta"].get("source_assessment")
     if not source:
         return None
-    report = Path(str(source)).with_suffix(".md")
-    if report.is_symlink() or not report.is_file():
-        return None
-    relative = os.path.relpath(os.path.abspath(report), os.path.abspath(out_dir))
-    return quote(Path(relative).as_posix())
+    for suffix in (".html", ".md"):
+        report = Path(str(source)).with_suffix(suffix)
+        if not report.is_symlink() and report.is_file():
+            relative = os.path.relpath(os.path.abspath(report), os.path.abspath(out_dir))
+            return quote(Path(relative).as_posix())
+    return None
 
 
 _ORDER = ("confirmed", "shown-without-exploit", "blocked-by-control", "not-reproducible", "inconclusive",
@@ -954,10 +956,12 @@ def _application(r: dict) -> list[dict]:
                 re.search(r"-(?:xss|access-control)-[0-9]+\.png$", e.get("path", ""))) and e.get("path")]
 
 
-def _step_table(r: dict) -> list[str]:
+def _step_table(r: dict, links: str | None = None) -> list[str]:
     """The requests of a result as a table, the steps its verdict rests on in bold; a line format the table
-    cannot split stays as lines in a fence. Paths are the model's choice, so they stay in code spans."""
+    cannot split stays as lines in a fence. Paths are the model's choice, so they stay in code spans. With
+    `links`, the anchor prefix of _poc_markdown, a step shown below links to its request and response."""
     steps = _steps(r)
+    shown = {str(s.get("step")) for s in (r.get("poc") or {}).get("shown") or []} if links else set()
     if not steps:
         return []
     if not all(s["method"] for s in steps):
@@ -965,12 +969,17 @@ def _step_table(r: dict) -> list[str]:
     rows = ["| Step | Request | Identity | Answer |", "| --- | --- | --- | --- |"]
     for s in steps[:_MAX_STEP_ROWS]:
         number = f"**{s['step']}**" if s["decisive"] else str(s["step"])
+        if str(s["step"]) in shown:
+            number = f"[{number}](#{links}-step-{_anchor(s['step'])})"
         request = ("browser " if s["tool"] == "browser_check" else "") + f"{s['method']} {s['path']}"
         rows.append(f"| {number} | {_code(request, cell=True)} | {_inline(s['role'], 60, cell=True)} | "
                     f"{_inline(s['answer'], 120, cell=True)} |")
     if len(steps) > _MAX_STEP_ROWS:
         rows.append(f"| … | {len(steps) - _MAX_STEP_ROWS} more in the HAR file | | |")
     return rows
+
+
+_PLAIN_PATH = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,300}")
 
 
 def _details(r: dict) -> list[str]:
@@ -1045,10 +1054,13 @@ def _technical_review_markdown(r: dict, level: int) -> list[str]:
     return out + ["", _fenced("\n".join(text), "text")]
 
 
-def _poc_markdown(r: dict, level: int = 4, *, steps: bool = True, limitations: bool = True) -> list[str]:
+def _poc_markdown(r: dict, level: int = 4, *, steps: bool = True, limitations: bool = True,
+                 links: str | None = None) -> list[str]:
     """The proof of concept (VER-034, VER-035): the application screenshots with the test agent's explanation,
     with `limitations` why there is none, with `steps` the requests as a table, then each step the verdict rests
-    on as one HTTP excerpt of request and response, ⟦…⟧ around what the proof rests on."""
+    on as one HTTP excerpt of request and response, ⟦…⟧ around what the proof rests on. With `links`, a prefix for
+    anchors unique in the document (VER-038), the table links each shown step to its excerpt, which gets the anchor
+    `<links>-step-<n>`, and the HAR file is a link."""
     poc = r.get("poc") or {}
     application = _application(r)
     out = []
@@ -1080,10 +1092,13 @@ def _poc_markdown(r: dict, level: int = 4, *, steps: bool = True, limitations: b
         return out
     out += ["", f"{'#' * level} Proof of concept", ""]
     if steps:
-        out += [*_step_table(r), ""]
+        out += [*_step_table(r, links), ""]
     note = "⟦…⟧ marks what the proof rests on. " if any("request_excerpt" in s for s in poc.get("shown") or []) else ""
     if poc.get("file"):
-        note += f"All requests and responses: {_code(poc['file'])}."
+        har = str(poc["file"])
+        note += (f"All requests and responses: [{har}]({quote(har)})."
+                 if links and _PLAIN_PATH.fullmatch(har) and ".." not in har.split("/")
+                 else f"All requests and responses: {_code(poc['file'])}.")
     out += [note.strip()] if note.strip() else []
     # VER-059: the test agent's presentation, its words fenced as model text, or why the Verifier composed it.
     composed = poc.get("presentation") or {}
@@ -1111,7 +1126,7 @@ def _poc_markdown(r: dict, level: int = 4, *, steps: bool = True, limitations: b
         facts = shown.get("facts") or []
         if mine and shown.get("role_label"):       # model text stays in the fence
             facts = [f"Test agent: {shown['role_label']}", *facts]
-        out += ["", title]
+        out += ["", *([f'<a id="{links}-step-{_anchor(shown["step"])}"></a>'] if links else []), title]
         if facts:
             out += ["", _fenced("\n".join(facts), "text")]
         if any(str(f).startswith("opened in the browser:") for f in facts):

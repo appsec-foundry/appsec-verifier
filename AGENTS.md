@@ -92,7 +92,7 @@ The Verifier reads the Analyzer's `appsec-assessment.yaml` and mirrors parts of 
 | `Dockerfile`, `container/`, `docs/container.md` | `Dockerfile`, `container/`, `docs/container.md`: same base image, Claude CLI pin and hardening |
 | `export`, `schemas/analyzer-annotations.schema.yaml` (VER-021) | no reader yet |
 | `verify/report.py` `annotate_assessment`, `schemas/annotated-assessment.schema.yaml` (VER-027) | `threats[]` and the root of `schemas/threat-model.output.schema.yaml` must keep accepting additional fields; `threats[].verification` is the Analyzer's |
-| `verify/annotated_report.py` (VER-038) | one `<a id="t-…"></a>` line per finding from `scripts/renderers/compose_threat_model.py`, the line of labels under the title from `_run_labels` there |
+| `verify/annotated_report.py` (VER-038) | one `<a id="t-…"></a>` line per finding from `scripts/renderers/compose_threat_model.py`, the line of labels under the title from `_run_labels` there; in `appsec-assessment.html` from `scripts/exporters/export_html.py` the same anchors, each before its finding's `<section class="card …">` or folded `<details class="card …">`, the labels as a paragraph of `<code>`, the contents in `<nav>`, and its content security policy (images only as `data:`) |
 | `verify/report.py` severity colours and the link to a finding in the Analyzer's report (VER-020) | `BADGES` in `scripts/renderers/compact_tables.py`, `display_id` in `scripts/_severity_rollup.py` (T-NNN shown as F-NNN), the `<a id="t-…"></a>` anchor per finding |
 | `verify/rating.py` (VER-039) | the levels of `threats[].likelihood`, `impact`, `risk` and `effective_severity` |
 

@@ -46,7 +46,7 @@ Verification has two stages: [AppSec Analyzer](https://github.com/appsec-foundry
 
    The run lists the findings it can test, asks a few questions and starts after you confirm. It sends only reading requests and asks before a write ([Safety](#safety)). For your own application, see [Scope and test accounts](#scope-and-test-accounts).
 
-5. **Read the results.** The run ends with the path of `verification.md`, with verdict, evidence and proof of concept per finding ([example](examples/juice-shop/result/verification.md)). With `--annotate` it also writes `appsec-assessment.annotated.md`, the Analyzer's report with these results added to each tested finding ([example](examples/juice-shop/result/security-assessment.annotated.md)).
+5. **Read the results.** The run ends with the path of `verification.md`, with verdict, evidence and proof of concept per finding ([example](examples/juice-shop/result/verification.md)). With `--annotate` it also writes `appsec-assessment.annotated.html` and `.md`, the Analyzer's report with these results added to each tested finding ([example](examples/juice-shop/result/security-assessment.annotated.md)).
 
 To update the Verifier later, run `appsec-verifier update`.
 
