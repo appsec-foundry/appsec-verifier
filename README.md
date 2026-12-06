@@ -168,7 +168,7 @@ appsec-verifier verify --non-interactive --yes --profile claude \
 
 `verify` writes to `--output` or, without it, to a new private directory for each run, e.g. `~/.local/share/appsec-verifier/runs/<project>/<start time>/` on Linux ([details](docs/cli.md#files-a-run-writes)):
 
-- `verification.md`: the report. In its Technical QA section, a model review of each test cites the recorded steps behind its observations and open questions. For each finding the report gives the verdict, the confidence, the evidence and a proof of concept: the requests the verdict rests on as raw HTTP and, for UI findings, a screenshot of the exploit or its effect.
+- `verification.md`: the report. In its Technical QA section, a model review of each test cites the recorded steps behind its observations and open questions. For each finding the report gives the verdict, the confidence, the evidence and a proof of concept: the requests the verdict rests on as raw HTTP and, for UI findings, a screenshot of the exploit or its effect; a verified finding also shows its evidence images.
 - `verification.yaml`: the same results as data ([schema](schemas/verification.schema.yaml)).
 - `agent-log.jsonl`: every step of the agent, refused steps included.
 - `failed-findings.json`, only when the test of a finding failed: its model calls and the error.

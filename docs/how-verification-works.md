@@ -281,7 +281,7 @@ The limits are enforced in code, outside the model ([limits.py](../appsec_verifi
 
 ## What you get
 
-- `verification.md`: per finding the result, what the checked proof showed (built from its steps, not from the model's text), the requests, the screenshot and the proof of concept.
+- `verification.md`: per finding the result, what the checked proof showed (built from its steps, not from the model's text), the requests, the screenshot, for a verified finding its evidence images, and the proof of concept.
 - `verification.yaml`: the same results as data, for tools, `--resume` and `export`.
 - `evidence/`: the screenshots and per finding `<finding>-poc.har` with every request and answer, credentials redacted.
 - `agent-log.jsonl`: every step, every refused step, every limit and every verdict, without response bodies.
