@@ -414,7 +414,8 @@ def test_browser_is_prepared_only_for_xss_and_reports_when_unavailable(monkeypat
 
     monkeypatch.setattr(ProofBrowser, "check_available", staticmethod(missing))
     browser, note, _ = _proof_browser(args, None, _sel("xss"))
-    assert browser is None and "cannot be confirmed" in note
+    assert browser is None and note.endswith("; XSS findings cannot be confirmed and no finding gets screenshots or "
+                                             "HTTP images")
     monkeypatch.setattr(ProofBrowser, "check_available", staticmethod(lambda: None))
     browser, note, _ = _proof_browser(args, None, _sel("xss"))
     assert isinstance(browser, ProofBrowser) and note == "Google Chrome, screenshots of xss"
@@ -428,7 +429,7 @@ def test_screenshots_need_the_browser_only_for_the_classes_they_are_on_for(monke
     monkeypatch.setattr(ProofBrowser, "check_available", staticmethod(missing))
     on = SimpleNamespace(output=str(tmp_path), headful=False, screenshots=None)     # the default: every class
     browser, note, _ = _proof_browser(on, None, _sel("injection"))
-    assert browser is None and "get no screenshot" in note
+    assert browser is None and note == "unavailable (no chrome); no finding gets screenshots or HTTP images"
     monkeypatch.setattr(ProofBrowser, "check_available", staticmethod(lambda: None))
     for cls in ("access-control", "injection", "open-redirect", "path-traversal", "ssrf"):
         browser, note, _ = _proof_browser(on, None, _sel(cls))
@@ -555,10 +556,26 @@ def test_check_available_names_what_is_missing_and_how_to_add_it(monkeypatch, ch
 
     monkeypatch.setitem(_sys.modules, "playwright.sync_api", None)          # import fails
     monkeypatch.setattr(browser_mod, "_chrome_binary", lambda: chrome)
+    monkeypatch.delenv(browser_mod.CONTAINER_MARKER, raising=False)
     with pytest.raises(BrowserUnavailable) as caught:
         ProofBrowser.check_available()
     assert str(caught.value).startswith(expected)
     assert str(caught.value).endswith("and install Google Chrome") == (chrome is None)
+
+
+def test_in_the_container_image_the_hint_points_outside_it(monkeypatch):
+    """Installing Playwright or Chrome into the image cannot help: Chrome needs a namespace of its own there."""
+    import sys as _sys
+
+    import appsec_verifier.tools.browser as browser_mod
+
+    monkeypatch.setitem(_sys.modules, "playwright.sync_api", None)          # import fails
+    monkeypatch.setattr(browser_mod, "_chrome_binary", lambda: None)
+    monkeypatch.setenv(browser_mod.CONTAINER_MARKER, "1")
+    with pytest.raises(BrowserUnavailable) as caught:
+        ProofBrowser.check_available()
+    assert str(caught.value) == ("the container image has no proof browser; run the Verifier from an installation "
+                                 "outside a container (docs/container.md)")
 
 
 def test_the_install_command_fits_the_installation(tmp_path):

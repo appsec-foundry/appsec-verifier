@@ -64,6 +64,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import os
 import re
 import secrets
 import shlex
@@ -185,6 +186,10 @@ def _playwright_install_command(prefix: str | None = None, root: Path | None = N
 
 class BrowserUnavailable(Exception):
     """The proof browser cannot run here (what is missing is the message); XSS findings cannot be proven."""
+
+
+# Set by the Dockerfile in the Verifier's container image, which has no proof browser (docs/container.md).
+CONTAINER_MARKER = "APPSEC_VERIFIER_CONTAINER"
 
 
 def execution_context(source, page, target, isolated=False):
@@ -625,6 +630,9 @@ class ProofBrowser:
         try:
             import playwright.sync_api  # noqa: F401
         except ImportError as exc:
+            if os.environ.get(CONTAINER_MARKER):     # installing it there cannot help (VER-009)
+                raise BrowserUnavailable("the container image has no proof browser; run the Verifier from an "
+                                         "installation outside a container (docs/container.md)") from exc
             chrome = _chrome_binary() is not None
             raise BrowserUnavailable(("Playwright is" if chrome else "Playwright and Google Chrome are")
                                      + f" not installed; run `{_playwright_install_command()}`"

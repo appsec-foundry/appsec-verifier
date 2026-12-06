@@ -985,7 +985,10 @@ def _verify(args: argparse.Namespace, invocation: str | None, default_yes: bool,
         ("Identities", None if login else _identities_note(identities, sel)),  # Accounts names the roles
         ("Login programs", _login_programs(identities)),
         ("Browser sign-in", _browser_note(identities)),
-        ("Browser", browser_note),
+        # What the run loses stays here; what the browser lacks and how to add it, once: in the test plan if it
+        # names the proof browser for a finding, else here.
+        ("Browser", browser_note.replace(f" ({browser_missing})", "", 1)
+         if browser_missing and any(need == "browser" for need, _ in blocked.values()) else browser_note),
         ("Callback", listener_note),
         ("Marker file", _marker_note(scope, sel)),
         ("Earlier runs", earlier_note),
@@ -1216,7 +1219,7 @@ def _verify(args: argparse.Namespace, invocation: str | None, default_yes: bool,
         extra.append(("Annotated", str(dest)))
         extra.append(("Annotated report", write_annotated_report(assessment, annotated, doc, out_dir)))
 
-    print("\n".join(_results(st, doc, plans, blocked, full=args.print_results)))
+    print("\n".join(_results(st, doc, plans, blocked, full=args.print_results, browser_missing=browser_missing)))
     print("\n".join(_verify_summary(st, doc, paths, extra)))
     if doc["meta"].get("interrupted"):
         print(
@@ -1531,7 +1534,7 @@ def _proof_browser(args, http, sel):
     """The proof browser when an XSS finding is selected (VER-009), or a finding
     of a class with screenshots on (VER-035), else None; with a line for the run
     settings and, when it is unavailable, what is missing and how to add it.
-    Without it XSS findings stay unconfirmed and nothing gets a screenshot."""
+    Without it XSS findings stay unconfirmed and nothing gets a screenshot or an HTTP image."""
     shots = _screenshot_classes(args)
     xss = any(p.status == "dynamic" and p.cls == "xss" for p in sel)
     shown = any(p.status == "dynamic" and p.cls in shots for p in sel)
@@ -1542,7 +1545,8 @@ def _proof_browser(args, http, sel):
     try:
         ProofBrowser.check_available()
     except BrowserUnavailable as exc:
-        lost = "XSS findings cannot be confirmed" if xss else "findings get no screenshot"
+        lost = " and ".join([*(["XSS findings cannot be confirmed"] if xss else []),
+                             *(["no finding gets screenshots or HTTP images"] if shown else [])])
         return None, f"unavailable ({exc}); {lost}", str(exc)
     browser = ProofBrowser(http, Path(args.output) / "evidence", headless=not args.headful, screenshots=shots)
     listed = ("screenshots of all classes" if shots == set(SCREENSHOT_CLASSES)
@@ -2118,7 +2122,8 @@ _VERDICT_ORDER = ("confirmed", "shown-without-exploit", "not-reproducible", "blo
                   "not-attempted")
 
 
-def _results(st: Style, doc, plans, blocked: dict[str, tuple[str, str]], *, full: bool = False) -> list[str]:
+def _results(st: Style, doc, plans, blocked: dict[str, tuple[str, str]], *, full: bool = False,
+             browser_missing: str | None = None) -> list[str]:
     """The overview at the end (VER-013): per finding its id, severity, class, result and title, and
     under it the reason, confirmed first. A finding or variant this run could not test shows what it
     needs as its result and how to provide it as its reason. Only findings testable against the app, unless
@@ -2196,8 +2201,10 @@ def _results(st: Style, doc, plans, blocked: dict[str, tuple[str, str]], *, full
         why = None if need(r) else why_not_confirmed(r, variant_of(r, declared.get(r["finding_ref"].get("id"))))
         rationale = str(r.get("rationale") or "")
         rationale = rationale if full else _first_sentence(rationale, len(rationale))
-        reason = _NEEDS[need(r)][1] if need(r) else " ".join(
-            printable(why or not_verified_text(r) or rationale).split())     # VER-013
+        if need(r):        # what the proof browser lacks here, as in the test plan (_run_hints)
+            reason = browser_missing if need(r) == "browser" and browser_missing else _NEEDS[need(r)][1]
+        else:
+            reason = " ".join(printable(why or not_verified_text(r) or rationale).split())     # VER-013
         if variants.get(id(r), 1) > 1:
             reason = f"{reason} · {variants[id(r)]} variants" if reason else f"{variants[id(r)]} variants"
         if reason:

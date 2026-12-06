@@ -78,9 +78,13 @@ RUN pip install --require-hashes --only-binary=:all: -r /tmp/requirements.txt \
 COPY --from=build /usr/local/bin/claude /usr/local/bin/claude
 
 # OpenShift starts containers with a random user ID in group 0, so the home
-# directory belongs to group 0 and is group-writable.
+# directory belongs to group 0 and is group-writable. APPSEC_VERIFIER_CONTAINER
+# marks this image, so a missing proof browser points to an installation outside
+# a container instead of an install command (tools/browser.py); AppSec
+# Analyzer's image has no such marker.
 ENV HOME=/home/verifier \
-    DISABLE_AUTOUPDATER=1
+    DISABLE_AUTOUPDATER=1 \
+    APPSEC_VERIFIER_CONTAINER=1
 RUN useradd --uid 10001 --gid 0 --home-dir /home/verifier --create-home --shell /usr/sbin/nologin verifier \
  && chmod 0770 /home/verifier
 

@@ -138,6 +138,14 @@ def test_image_runs_as_non_root_without_built_in_credentials():
     assert re.search(r'^ENTRYPOINT \["appsec-verifier"\]$', DOCKERFILE, re.MULTILINE)
 
 
+def test_image_marks_itself_so_a_missing_proof_browser_points_outside_it():
+    from appsec_verifier.tools.browser import CONTAINER_MARKER
+
+    instructions = _instructions(DOCKERFILE)
+    final_stage = instructions[max(index for index, (op, _) in enumerate(instructions) if op == "FROM") :]
+    assert any(f"{CONTAINER_MARKER}=1" in args.split() for op, args in final_stage if op == "ENV")
+
+
 def test_build_context_keeps_git_and_leaves_out_run_results():
     ignored = (ROOT / ".dockerignore").read_text(encoding="utf-8").split()
     assert ".git" not in ignored and ".git/" not in ignored

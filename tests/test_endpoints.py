@@ -398,6 +398,27 @@ def test_verify_shows_the_test_plan_and_does_not_test_what_this_run_cannot_confi
     assert results["T-3"] == ("not-attempted", "not tested: no test identity; the proof compares two identities")
 
 
+def test_without_the_proof_browser_the_settings_say_what_the_run_loses(tmp_path, monkeypatch, capsys):
+    """The test plan names what the browser lacks for the XSS finding; the Browser line still says what the run
+    loses, also for the findings it tests, without repeating the reason."""
+    from appsec_verifier.tools.browser import BrowserUnavailable, ProofBrowser
+
+    def missing():
+        raise BrowserUnavailable("Chrome is missing here")
+
+    monkeypatch.setattr(ProofBrowser, "check_available", staticmethod(missing))
+    monkeypatch.setitem(globals(), "THREATS", [*THREATS, {
+        "id": "T-4", "cwe": "CWE-79", "severity": "high", "title": "xss in search",
+        "scenario": "GET /rest/products/search?q=<img> shows the input unescaped.",
+        "evidence": {"file": "routes/search.ts", "line": 30}}])
+    _verify(tmp_path, monkeypatch, "--screenshots", "xss,injection")
+    before, results = (" ".join(part.split()) for part in capsys.readouterr().out.split("\nResults\n", 1))
+    assert ("Browser : unavailable; XSS findings cannot be confirmed and no finding gets screenshots or HTTP images"
+            in before)
+    assert "proof browser T-4 → Chrome is missing here" in before and before.count("Chrome is missing here") == 1
+    assert "needs proof browser xss in search Chrome is missing here" in results    # not the install text
+
+
 def test_test_all_tests_them_anyway(tmp_path, monkeypatch, capsys):
     assert sorted(_verify(tmp_path, monkeypatch, "--test-all")[1]) == ["T-1", "T-2", "T-3"]   # tested together
     out = capsys.readouterr().out

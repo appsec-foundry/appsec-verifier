@@ -8,7 +8,7 @@ The image holds the Verifier from the checkout you build it from, Python 3.12 wi
 
 Not in the image:
 
-- The proof browser. Chrome needs a network namespace of its own, which a container with default restrictions cannot create. In the container XSS findings cannot be confirmed and no screenshots are taken; the other classes do not need the browser. To confirm XSS findings, run the Verifier from an [installation](../README.md#install) outside a container.
+- The proof browser. Chrome needs a network namespace of its own, which a container with default restrictions cannot create. In the container XSS findings cannot be confirmed and no screenshots or HTTP images are taken, so the reports show none; the other classes do not need the browser for their proof. To confirm XSS findings, run the Verifier from an [installation](../README.md#install) outside a container.
 - Codex CLI and Copilot CLI, so the `codex-cli` and `copilot-cli` profiles do not work.
 - Your Claude login. A `claude auth login` on your machine does not carry over into the container; use `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`.
 - The `update` command. To update, build the image again from an updated checkout.
