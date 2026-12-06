@@ -98,8 +98,8 @@ def _facts(st: Style, rows: list[tuple]) -> list[str]:
     """Rows as `  Key        : value`. A row is (key, value) or (key, value, role);
     the value up to ` (` takes the role, the rest is muted. A value given as
     [(text, role), …] is joined with ` · `. On a terminal a long value wraps
-    under its own column; a path or URL is never split. Values pass `printable`
-    before they are coloured."""
+    under its own column, a list between its parts; a path or URL is never
+    split. Values pass `printable` before they are coloured."""
     width = max([11, *(len(row[0]) + 1 for row in rows)])
     fit = columns() - 1 - (2 + width + 2) if st.enabled else 0
     lines = []
@@ -107,7 +107,17 @@ def _facts(st: Style, rows: list[tuple]) -> list[str]:
         role = (given and given[0]) or _FACT_ROLES.get(key, "bold")
         label = st(f"{key:<{width}}:", "muted")
         if isinstance(value, list):
-            lines.append(f"  {label} " + st(" · ", "muted").join(st(printable(t), r) for t, r in value))
+            rows: list[list[str]] = [[]]
+            used = 0
+            for text, part_role in value:
+                text = printable(text)
+                if rows[-1] and fit > 20 and used + 3 + len(text) > fit:
+                    rows.append([])
+                used = (used + 3 if rows[-1] else 0) + len(text)
+                rows[-1].append(st(text, part_role))
+            joined = [st(" · ", "muted").join(row) for row in rows]
+            lines.append(f"  {label} {joined[0]}")
+            lines += [f"  {'':<{width}}  {row}" for row in joined[1:]]
             continue
         value = printable(value)
         pieces = (textwrap.wrap(value, fit, break_long_words=False, break_on_hyphens=False)
@@ -1837,6 +1847,22 @@ def _wrap_whole(text: str, width: int) -> list[str]:
     return textwrap.wrap(text, width, break_on_hyphens=False, break_long_words=False)
 
 
+def _spans_whole(text: str, width: int) -> list[tuple[int, int]]:
+    """Where `text` breaks into rows of at most `width` characters, as `_wrap_whole` breaks it: at spaces
+    only, which are dropped, a word wider than a row on a row of its own."""
+    spans, start = [], 0
+    while len(text) - start > width:
+        cut = text.rfind(" ", start + 1, start + width + 1)
+        if cut < 0:
+            cut = text.find(" ", start + width)
+            if cut < 0:
+                break
+        spans.append((start, cut))
+        start = cut + 1
+    spans.append((start, len(text)))
+    return spans
+
+
 def _access_setup_hints(plans, scope, assumed: bool):
     """Actionable preparation for missing access declarations (VER-031); none when the Verifier assumes the
     restriction a comparison implies (VER-010). A finding whose requests all have an access rule is declared."""
@@ -1867,9 +1893,9 @@ def _test_cases(st, plans, blocked: dict[str, tuple[str, str]], hints: dict[str,
     request and inputs, and its line names no requests; the runner tries them in that order, skipping only
     completed equivalent tests. Variants that do not differ get no lines: the finding's line names their
     request and count. Then the findings the run cannot test, grouped by what they need and how to provide it.
-    `hints` replaces a need's how-to with what is actually missing (the browser's cause). Without
-    `full` (in `verify`) a line is cut to fit a terminal, and each need gets one row with a few words
-    and a pointer to `preflight`, which shows the how-tos."""
+    `hints` replaces a need's how-to with what is actually missing (the browser's cause). On a terminal a
+    long line wraps at spaces under its title. Without `full` (in `verify`) each need gets one row with a
+    few words and a pointer to `preflight`, which shows the how-tos."""
     if not plans:
         return []
     from .agent.derivation import page_candidates
@@ -1948,18 +1974,18 @@ def _test_cases(st, plans, blocked: dict[str, tuple[str, str]], hints: dict[str,
         if p.repository:        # an assessment of several repositories (VER-007)
             tail = printable(p.repository) + (" · " + tail if tail else "")
         text = title + ((" · " + tail) if tail else "")
-        if st.enabled and not full:
-            text = _fit(text, max(columns() - 1 - width, 20))
-        rest = text[len(title):]
-        lines.append(f"  {printable(p.id):<{id_w}}  {st(f'{printable(p.severity).lower():<{sev_w}}', 'muted')}  "
-                     f"{text[:len(title)]}" + (st(rest, "muted") if rest else ""))
+        spans = _spans_whole(text, max(columns() - 1 - width, 20)) if st.enabled else [(0, len(text))]
+        for n, (a, b) in enumerate(spans):      # the title, then the requests in grey
+            lead = (f"  {printable(p.id):<{id_w}}  {st(f'{printable(p.severity).lower():<{sev_w}}', 'muted')}  "
+                    if n == 0 else indent)
+            rest = text[max(a, len(title)):b]
+            lines.append(lead + text[a:min(b, len(title))] + (st(rest, "muted") if rest else ""))
         if distinct:
             for n, (vp, (req_text, inputs)) in enumerate(zip(group, rows, strict=True), start=1):
                 vid = printable(getattr(vp, "variant_id", None) or f"v{n}")
                 body = f"{vid}  {req_text or 'no request declared'}" + (f"  {inputs}" if inputs else "")
-                if st.enabled and not full:
-                    body = _fit(body, max(columns() - 1 - width, 20))
-                lines.append(f"{indent}{st(body, 'muted')}")
+                pieces = _wrap_whole(body, max(columns() - 1 - width, 20)) if st.enabled else [body]
+                lines += [f"{indent}{st(piece, 'muted')}" for piece in pieces]
         limitations(group)
         if p.selection_reason:
             lines.append(f"    additionally selected: {printable(p.selection_reason)}")
@@ -2096,11 +2122,12 @@ def _results(st: Style, doc, plans, blocked: dict[str, tuple[str, str]], *, full
     """The overview at the end (VER-013): per finding its id, severity, class, result and title, and
     under it the reason, confirmed first. A finding or variant this run could not test shows what it
     needs as its result and how to provide it as its reason. Only findings testable against the app, unless
-    `full` (--print) lists every finding
-    with its whole reason. Text from the assessment and the model passes `printable` before it is
-    coloured (VER-005); on a terminal a line is cut to fit."""
+    `full` (--print) lists every finding with its whole reason; otherwise of the agent's rationale its first
+    sentence, as the done line gives it. Text from the assessment and the model passes `printable` before it
+    is coloured (VER-005); on a terminal a long title or reason wraps at spaces under its column, a title
+    under the id where its column is too narrow."""
     from .loader import _SEVERITY_RANK
-    from .verify.report import _VERDICT_LABEL, not_verified_text, variant_of, why_not_confirmed
+    from .verify.report import _VERDICT_LABEL, _first_sentence, not_verified_text, variant_of, why_not_confirmed
 
     severity = {p.id: printable(p.severity).lower() for p in plans}
     declared: dict[str, list] = {}       # each finding's variants, for a reason that depends on the variant
@@ -2158,31 +2185,33 @@ def _results(st: Style, doc, plans, blocked: dict[str, tuple[str, str]], *, full
                  f"{printable(r.get('class') or '-'):<14}  ")
         title = printable(fr.get("title") or fr.get("cwe") or "")
         used = 4 + len(cells) + result_width + 2
-        lines.append(f"  {st(mark, *roles)} {cells}{st(f'{result(r):<{result_width}}', *roles)}  "
-                     + _fit(title, room - used))
+        head = f"  {st(mark, *roles)} {cells}{st(f'{result(r):<{result_width}}', *roles)}"
+        if room - used >= 20:
+            first, *more = _wrap_whole(title, room - used) or [""]
+            lines += [f"{head}  {first}", *(" " * used + piece for piece in more)]
+        else:
+            lines += [head, *(" " * indent + piece for piece in _wrap_whole(title, max(room - indent, 20)))]
         # Under a finding the run could not test, how to provide what it needs, e.g. "run with --allow-intrusive";
         # under an inconclusive or untested one why, as the report says it (VER-024); otherwise the rationale.
         why = None if need(r) else why_not_confirmed(r, variant_of(r, declared.get(r["finding_ref"].get("id"))))
+        rationale = str(r.get("rationale") or "")
+        rationale = rationale if full else _first_sentence(rationale, len(rationale))
         reason = _NEEDS[need(r)][1] if need(r) else " ".join(
-            printable(why or not_verified_text(r) or r.get("rationale") or "").split())     # VER-013
+            printable(why or not_verified_text(r) or rationale).split())     # VER-013
         if variants.get(id(r), 1) > 1:
             reason = f"{reason} · {variants[id(r)]} variants" if reason else f"{variants[id(r)]} variants"
         if reason:
-            pieces = (textwrap.wrap(reason, max(room - indent, 30)) if full else [_fit(reason, room - indent)])
-            lines += [" " * indent + st(piece, "muted") for piece in pieces]
+            lines += [" " * indent + st(piece, "muted") for piece in _wrap_whole(reason, max(room - indent, 30))]
         for other in further.pop(fr.get("id"), []):
             why = why_not_confirmed(other, variant_of(other, declared.get(fr.get("id"))))
             said = f"{printable(other['finding_ref'].get('variant') or 'another variant')}: {result(other)}"
             said = " ".join(f"{said} · {printable(why)}".split()) if why else said
-            lines.append(" " * indent + st(_fit(said, room - indent), "muted"))
+            lines += [" " * indent + st(piece, "muted") for piece in textwrap.wrap(
+                said, max(room - indent, 30), subsequent_indent="  ", break_on_hyphens=False, break_long_words=False)]
     if unlisted:
         lines.append(st(f"  {_count(unlisted, 'unsupported or incomplete finding')} not listed (--print lists them)",
                         "muted"))
     return lines
-
-
-def _fit(text: str, room: int) -> str:
-    return text if len(text) <= room else text[: max(room - 1, 10)] + "…"
 
 
 def _count(n: int, noun: str) -> str:

@@ -6,6 +6,7 @@ no escape sequence from the assessment or the model and no credential value on t
 from __future__ import annotations
 
 import io
+import os
 import re
 import sys
 from types import SimpleNamespace
@@ -672,6 +673,46 @@ def test_on_a_wide_terminal_rows_wrap_at_the_analyzers_line_width(monkeypatch):
     status = re.sub(r"\x1b\[[?0-9;]*[a-zA-Z]|\r", "", frame)
     assert status.endswith("…") and len(status) == RunProgress.MAX_COLUMNS - 1
     progress.close()
+
+
+def test_with_colour_forced_and_no_terminal_to_ask_rows_wrap_at_the_analyzers_line_width(monkeypatch):
+    """`docker run` without `-t` and with FORCE_COLOR: no terminal tells its width, so rows wrap at AppSec
+    Analyzer's 140 columns under their column; with the 80 assumed before they ran unwrapped past the window."""
+    def no_terminal(fd):
+        raise OSError(25, "not a terminal")
+
+    monkeypatch.delenv("COLUMNS", raising=False)
+    monkeypatch.setattr(os, "get_terminal_size", no_terminal)
+    out = io.StringIO()
+    progress = RunProgress(out, clock=Clock(), env={"FORCE_COLOR": "1"})
+    progress.begin([_plan()])
+    progress.finding(_plan())
+    progress.finished(_plan(), ProbeResult(verdict="inconclusive", rationale="word " * 60))
+    rows = [SGR.sub("", row) for row in _rows(out)]
+    why = [row for row in rows if "word" in row]
+    assert len(why) > 1 and all(len(row) <= RunProgress.MAX_COLUMNS - 1 for row in rows)
+    assert max(len(row) for row in why) > 100
+    assert len({len(row) - len(row.lstrip()) for row in why}) == 1      # under one column
+
+
+def test_where_the_detail_column_is_too_narrow_an_entry_continues_under_the_time(monkeypatch):
+    """On a narrow terminal an entry's rows start under the time, as in AppSec Analyzer, instead of running
+    unwrapped past the edge, where the terminal breaks them in its first column."""
+    monkeypatch.setenv("COLUMNS", "80")
+    out = Tty()
+    progress = RunProgress(out, clock=Clock(), env={}, live=False)
+    progress.begin([_plan()])
+    progress.finding(_plan())
+    progress.step({"step": 1, "tool": "http_request", "args": {"path": "/a"}, "note": "word " * 40,
+                   "result": {"status": 200}})
+    rows = [SGR.sub("", row) for row in _unruled(_rows(out))]
+    assert all(len(row) <= 79 for row in rows)
+    step = next(n for n, row in enumerate(rows) if row.split()[3:4] == ["·"])
+    assert "word" not in rows[step]         # the grid columns on a row of their own
+    assert rows[step + 1].startswith(" " * 10 + "step 1 · word")
+    assert all(row.startswith(" " * 19) for row in rows[step + 2:])        # further rows under the text
+    words = " ".join(row.strip() for row in rows[step + 1:]).split()
+    assert set(words) <= {"step", "1", "·", "word", "word…", "GET", "/a", "→", "200"}     # split at spaces only
 
 
 def test_a_changed_rating_follows_the_verdict_and_an_unchanged_one_is_not_shown(monkeypatch):

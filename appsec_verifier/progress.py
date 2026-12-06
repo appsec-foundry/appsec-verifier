@@ -44,15 +44,17 @@ the verdict's proof, otherwise ``img``. PROGRESS counts finished runs, one for e
 test plan counts them; ELAPSED is the run's time. LEFT extrapolates the time the finished runs took, never beyond
 the run's time limit; until the first run has finished it shows that limit (``≤29m``).
 
-On a terminal an entry's parts stand on rows of their own, a step's technical detail grey, and a
-long row wraps under its column, at most ``MAX_COLUMNS`` wide as in AppSec Analyzer; a status line under
+On a terminal, and with colour forced off one, an entry's parts stand on rows of their own, a step's technical
+detail grey, and a long row wraps at spaces under its column, at most ``MAX_COLUMNS`` wide as in AppSec Analyzer;
+where that column leaves too little room, the entry continues under the time, as there. The lines between the
+entries, a category's heading and closing line, wrap at the same width. On a terminal a status line under
 the grid is redrawn every ``TICK_SECONDS`` with a spinner, a progress bar, the category and the finding's place in
 it (``Cross-Site Scripting (XSS) 2 of 3``), the run's spend, the running step (``Sonnet 4.5 plans`` while the
 model call runs, otherwise the request) and its age. While the question for a higher cost ceiling waits
-(budget_prompt.py), the status line is away. Off a terminal (CI, logs) each entry is one plain line, and a
-line follows after ``HEARTBEAT_SECONDS`` without output. Text from the assessment, the model or the target passes
-the run's redaction and `printable` before it is shown, so no credential value, line break or escape sequence
-from it reaches the console.
+(budget_prompt.py), the status line is away. Off a terminal (CI, logs) a line follows after ``HEARTBEAT_SECONDS``
+without output, and without colour each entry is one plain line. Text from the assessment, the model or the
+target passes the run's redaction and `printable` before it is shown, so no credential value, line break or
+escape sequence from it reaches the console.
 
 When a run tests findings at the same time (VER-065), `ParallelProgress` keeps the grid as above: each finding's
 entries stand together in the planned order, with the times they happened, and a line before the first category
@@ -80,6 +82,7 @@ from contextlib import contextmanager
 from .agent.experiments import agent_controls
 from .planning import category, category_name
 from .preflight import printable
+from .term_style import MAX_COLUMNS as _WIDEST
 from .term_style import Style, columns
 from .verify.probes import proof_shown
 from .verify.report import (
@@ -114,6 +117,7 @@ _FRAME_OPEN = "\033[?2026h\033[?25l\r"
 _FRAME_CLOSE = "\r\033[?25h\033[?2026l"
 _CLEAR = "\r\033[K"
 _CLIP = 80
+_ROOM = 30      # the narrowest a wrapped entry's rows get before the entry continues under the time
 _MODEL_ID = re.compile(r"(?:claude-)?(haiku|sonnet|opus|fable)(?:-(\d+)(?:-(\d{1,2}))?)?(?:-\d{8})?")
 
 
@@ -433,7 +437,7 @@ class RunProgress:
     TICK_SECONDS = 0.2
     HEARTBEAT_SECONDS = 120
     BAR_WIDTH = 12
-    MAX_COLUMNS = 140       # AppSec Analyzer's DEFAULT_COLUMNS: longer lines are hard to read on a wide window
+    MAX_COLUMNS = _WIDEST       # AppSec Analyzer's DEFAULT_COLUMNS: longer lines are hard to read on a wide window
 
     def __init__(self, stream=None, *, model: str | None = None, runtime: str | None = None,
                  max_steps: int | None = None, roles=(), source: bool = False, redact=None, remaining_time=None,
@@ -912,8 +916,8 @@ class RunProgress:
         # VER-026: a confirmed finding's further variants are recorded as not tested; no agent runs for them.
         rest = f": {size} {noun}{plural} not tested" if kind == _FURTHER else f": testing {size} {noun}{plural}"
         self._write("")
-        self._write(self.st(name, "bold") + rest)
-        self._write(self.st("─" * min(len(name + rest), self.MAX_COLUMNS - 1), "accent"))
+        self._write(self._fit([(name, "bold"), (rest,)], hang=len(name) + 2))
+        self._write(self.st("─" * min(len(name + rest), min(columns(), self.MAX_COLUMNS) - 1), "accent"))
 
     def _close_group(self) -> None:
         """The line after a category's findings: how many of them it confirmed, the other results, each in its
@@ -931,7 +935,7 @@ class RunProgress:
             *((f"{results[v]} {_VERDICT_LABEL.get(v, v)}", _VERDICT_ROLES.get(v, "muted")) for v in others),
             (duration(self._group_end - self._group_at), "muted"))]
         self._group_verdicts = {}
-        self._write(self._paint(line, 0, sum(len(segment[0]) for segment in line)))
+        self._write(self._fit(line, hang=len(category_name(self._group)) + 2))
 
     def _where(self) -> str:
         """The category under test and the finding's place in it, for the status line (VER-026)."""
@@ -1037,8 +1041,10 @@ class RunProgress:
     def _row(self, event: str, lines: list[list[tuple]], now: float, *, live: bool = False,
              role: str | None = None, hang: int = 0, named: bool = True) -> str:
         """The grid columns, then the entry's ``lines`` of segments. On a terminal each line starts a row of
-        its own and wraps; the rows after the first are indented by ``hang`` more. Off a terminal, and on
-        the status line, the lines are joined into one."""
+        its own and wraps; the rows after the first are indented by ``hang`` more. Where the DETAIL column
+        leaves fewer than ``_ROOM`` characters, the rows start under the time instead, the grid columns on a
+        row of their own, as in AppSec Analyzer, rather than run past the terminal's edge unwrapped. Off a
+        terminal, and on the status line, the lines are joined into one."""
         st = self.st
         finding = f"{self.number}/{self.total} {self._id}" if self._id and named else ""
         share, elapsed, left = self._run(now)
@@ -1052,18 +1058,32 @@ class RunProgress:
         if event in ("↻", "⚠"):        # needs attention: all but the highlighted amounts in the warning colour
             lines = [[segment if len(segment) > 1 else (segment[0], "warn") for segment in line] for line in lines]
         rows: list[str] = []
-        width = min(columns(), self.MAX_COLUMNS) - 1 - indent
+        cols, start = min(columns(), self.MAX_COLUMNS) - 1, indent
         if (st.enabled or self.live) and not live:
+            if cols - indent - hang < _ROOM:
+                start = len(stamp) + 2
+            width = cols - start
             for line in lines:
                 text = "".join(segment[0] for segment in line)
                 first = width - (hang if rows else 0)
-                spans = _spans(text, first, width - hang) if width - hang >= 30 else [(0, len(text))]
-                rows += [self._paint(line, start, end) for start, end in spans]
+                spans = _spans(text, max(first, 10), max(width - hang, 10))
+                rows += [self._paint(line, a, b) for a, b in spans]
         else:
             line = _line(*lines)
             rows.append(self._paint(line, 0, sum(len(segment[0]) for segment in line)))
         first, *rest = rows or [""]
-        return "\n".join([head + first, *(" " * (indent + hang) + row for row in rest)]).rstrip()
+        lead = [head + first] if start == indent else [head.rstrip(), " " * start + first]
+        return "\n".join([*lead, *(" " * (start + hang) + row for row in rest)]).rstrip()
+
+    def _fit(self, line: list[tuple], hang: int = 0) -> str:
+        """A line of segments between the grid's entries, wrapped at spaces as the entries are, its further
+        rows indented by ``hang``; off a terminal without colour one line, as the entries."""
+        text = "".join(segment[0] for segment in line)
+        if not (self.st.enabled or self.live):
+            return self._paint(line, 0, len(text))
+        width = max(min(columns(), self.MAX_COLUMNS) - 1, 20)
+        spans = _spans(text, width, max(width - hang, 10))
+        return "\n".join((" " * hang if n else "") + self._paint(line, a, b) for n, (a, b) in enumerate(spans))
 
     def _paint(self, line: list[tuple], start: int, end: int) -> str:
         """Characters ``start`` to ``end`` of a line of segments, each piece in its segment's roles."""
@@ -1142,8 +1162,8 @@ class ParallelProgress:
         inner = self._inner
         inner.begin(plans)
         if inner.total and not self._writes:    # why a finding's TIME and ELAPSED start before the one above ends
-            inner._write(inner.st(f"Up to {self._parallel} findings are tested at the same time. The entries of "
-                                  "each finding stand together, with the times they happened.", "muted"))
+            inner._write(inner._fit([(f"Up to {self._parallel} findings are tested at the same time. The entries of "
+                                      "each finding stand together, with the times they happened.", "muted")]))
 
     def start_unit(self) -> None:
         with self._lock:

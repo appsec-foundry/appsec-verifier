@@ -430,16 +430,20 @@ def test_the_test_plan_gives_lines_to_copy_and_the_browser_s_actual_cause(monkey
     assert "→ Playwright is not installed\n" in brief and "appsec-verifier preflight" in brief
 
 
-def test_on_a_terminal_verify_cuts_a_test_plan_line_to_fit_and_preflight_shows_it_whole(monkeypatch):
+def test_on_a_terminal_a_test_plan_line_wraps_under_its_title_and_keeps_a_path_whole(monkeypatch):
+    """Cut at the terminal's width, a line lost the requests it names; it wraps instead, in verify and preflight."""
     monkeypatch.setenv("COLUMNS", "80")
     plan = _plan("access-control", GET_LOGIN, Endpoint("GET", "/a/very/long/path/to/a/record/:id", True))
     plan.title = "Missing ownership check on records"
     sgr = __import__("re").compile(r"\x1b\[[0-9;]*m")
-    line = sgr.sub("", cli._test_cases(cli.Style(True), [plan], {}, full=False)[-1])
-    assert line.startswith("  T-1  high  Missing ownership check on records · GET /a, GET /a/very")
-    assert line.endswith("…") and len(line) == 79 and "(login)" not in line
-    whole = cli._test_cases(cli.Style(True), [plan], {}, full=True)[-1]
-    assert sgr.sub("", whole).endswith("· GET /a, GET /a/very/long/path/to/a/record/:id")
+    st = cli.Style(True)
+    for full in (False, True):
+        lines = cli._test_cases(st, [plan], {}, full=full)[-2:]
+        assert [sgr.sub("", line) for line in lines] == [
+            "  T-1  high  Missing ownership check on records · GET /a, GET",
+            " " * 13 + "/a/very/long/path/to/a/record/:id"]
+        assert lines[0].endswith(st(" · GET /a, GET", "muted")) and lines[1].endswith(st("/a/very/long/path/to/a/"
+                                                                                         "record/:id", "muted"))
     assert cli._test_cases(cli.Style(False), [plan], {}, full=False)[-1].endswith("/record/:id")   # not a terminal
 
 

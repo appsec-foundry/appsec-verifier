@@ -161,6 +161,8 @@ At the end, `Results` lists each finding with its verdict and the reason. For a 
 
 The output is in colour on a terminal. `NO_COLOR` turns colour off, and `FORCE_COLOR=1` turns it on without a terminal. `--console-log` also saves the output as `console.log`.
 
+In colour, long lines wrap at spaces under their own column, at most 140 columns wide. Paths stay whole. On a narrow terminal an event's details start on the next row, under the time. Without a terminal to read the width from, for example `docker run` without `-t`, the Verifier assumes 140 columns. `COLUMNS` sets another width.
+
 | Exit code | Meaning |
 | --- | --- |
 | `0` | All selected findings were tested, whatever the verdicts. |

@@ -7,6 +7,7 @@ the status line. Offline: a fake transport and planner."""
 from __future__ import annotations
 
 import io
+import os
 import re
 import stat
 import sys
@@ -18,7 +19,7 @@ import yaml
 from appsec_verifier import cli, guided
 from appsec_verifier.preflight import Check, render
 from appsec_verifier.progress import _CLEAR, _FRAME_OPEN, console_log
-from appsec_verifier.term_style import Style, color_enabled
+from appsec_verifier.term_style import Style, color_enabled, columns
 from appsec_verifier.tools import httpx_transport
 
 SGR = re.compile(r"\x1b\[[0-9;]*m")
@@ -41,6 +42,27 @@ class Tty(io.StringIO):
 ])
 def test_colour_follows_no_color_force_color_and_the_terminal(env, tty, expected):
     assert color_enabled(Tty() if tty else io.StringIO(), env) is expected
+
+
+def test_the_width_comes_from_the_terminal_of_stdout_or_stderr_else_the_analyzers_140(monkeypatch):
+    """Without a terminal to ask, as behind `docker run` without `-t`, the console assumes AppSec Analyzer's 140
+    columns: the 80 assumed before left the progress grid too narrow to wrap, and its rows ran past the window."""
+    terminals: dict[int, int] = {}
+
+    def size(fd):
+        if fd in terminals:
+            return os.terminal_size((terminals[fd], 24))
+        raise OSError(25, "not a terminal")
+
+    monkeypatch.delenv("COLUMNS", raising=False)
+    monkeypatch.setattr(os, "get_terminal_size", size)
+    assert columns() == 140
+    terminals[sys.__stderr__.fileno()] = 97         # standard output redirected, the progress on the terminal
+    assert columns() == 97
+    terminals[sys.__stdout__.fileno()] = 120
+    assert columns() == 120
+    monkeypatch.setenv("COLUMNS", "88")
+    assert columns() == 88
 
 
 def test_truecolor_only_when_the_terminal_says_so():
@@ -138,6 +160,27 @@ def test_results_name_what_an_untested_variant_needs_and_how_to_provide_it():
     assert lines[at + 1] == "Agent's assessment: no proof."
 
 
+def test_on_a_terminal_results_wrap_title_and_reason_instead_of_cutting_them(monkeypatch):
+    """Cut at the terminal's width, a title and its reason ended in the middle of a word; they wrap under their
+    columns. Of the agent's rationale the list gives the first sentence, as the done line; --print all of it."""
+    monkeypatch.setenv("COLUMNS", "100")
+    title = "Unauthenticated memories listing joins full user records of every account — routes/memory.ts:24"
+    first = ("GET /rest/memories returned 200 with an identical 6183-byte body without credentials and as account-1, "
+             "while a random path next to it returned 500.")
+    rows = [{"finding_ref": {"id": "T-41", "title": title}, "class": "access-control", "verdict": "confirmed",
+             "confidence": "medium", "rationale": first + " Anyone can read the memory list.",
+             "eligibility": {"status": "dynamic"}}]
+    lines = [SGR.sub("", line) for line in cli._results(Style(True), {"results": rows}, [], {})]
+    assert lines[2:] == [
+        "  ! T-41            access-control  verified (medium)  Unauthenticated memories listing joins full",
+        "                                                       user records of every account —",
+        "                                                       routes/memory.ts:24",
+        "    GET /rest/memories returned 200 with an identical 6183-byte body without credentials and as",
+        "    account-1, while a random path next to it returned 500."]
+    full = SGR.sub("", "\n".join(cli._results(Style(True), {"results": rows}, [], {}, full=True)))
+    assert "Anyone can read the memory list." in full
+
+
 def test_results_list_no_needs_of_a_confirmed_finding_and_count_alike_variants():
     """Run 133: T-001 was confirmed, so its variants that would need --allow-intrusive are not listed; T-002's three
     untested variants with one need share a line that counts them. --print still lists each one."""
@@ -195,6 +238,21 @@ def test_facts_strip_escapes_and_colour_by_role():
     assert "\x1b[32msafe\x1b[0m" in lines[1] and "\x1b[31m1 confirmed\x1b[0m" in lines[2]
     assert [SGR.sub("", line) for line in lines][:2] == ["  Target     : http://a]0;pwned[2J (will contact)",
                                                           "  Mode       : safe"]
+
+
+def test_a_list_value_wraps_between_its_parts_under_its_column(monkeypatch):
+    monkeypatch.setenv("COLUMNS", "60")
+    st = Style(True)
+    parts = [(f"Category {n} {n}", "bold") for n in range(12)]
+    lines = cli._facts(st, [("Categories", parts)])
+    plain = [SGR.sub("", line) for line in lines]
+    start = plain[0].index("Category 0 0")
+    assert len(plain) > 1 and all(len(line) <= 59 for line in plain)
+    assert all(line[:start].isspace() for line in plain[1:])           # under the value's column
+    # each part whole and in its colour, in order
+    assert [part for line in plain for part in line[start:].split(" · ")] == [text for text, _ in parts]
+    assert st("Category 11 11", "bold") in lines[-1]
+    assert len(cli._facts(Style(False), [("Categories", parts)])) == 1      # off a terminal one line
 
 
 def test_how_tos_wrap_at_spaces_only_so_paths_and_ids_stay_whole():
@@ -294,11 +352,11 @@ def test_top_level_help_lists_the_commands_with_examples(capsys):
 URL = "http://localhost:3000"
 
 
-def _verify(tmp_path, monkeypatch, *extra):
+def _verify(tmp_path, monkeypatch, *extra, title="idor", rationale="x"):
     """A run against a fake target whose planner answers at once; returns the exit code and the output dir."""
     class Planner:
         def next_step(self, ctx, history):
-            return {"verdict": {"verdict": "inconclusive", "rationale": "x"}}
+            return {"verdict": {"verdict": "inconclusive", "rationale": rationale}}
 
     def target(method, url, headers, **kw):
         assert (method, url) == ("GET", URL), url
@@ -307,7 +365,7 @@ def _verify(tmp_path, monkeypatch, *extra):
     info = {"profile": "anthropic-api", "model": "m", "runtime": "Anthropic API", "auth": "API key"}
     monkeypatch.setattr(cli, "_build_planner_factory", lambda args: (Planner, dict(info)))
     monkeypatch.setattr(httpx_transport, "transport_from_scope", lambda scope: target)
-    threat = {"id": "T-1", "cwe": "CWE-639", "severity": "high", "title": "idor",
+    threat = {"id": "T-1", "cwe": "CWE-639", "severity": "high", "title": title,
               "evidence": {"file": "a.ts", "line": 1}}
     (tmp_path / "a.yaml").write_text(yaml.safe_dump({"threats": [threat]}))
     out = tmp_path / "out"
@@ -341,6 +399,26 @@ def test_the_console_log_is_plain_unless_color(tmp_path, monkeypatch, capsys):
 
     _verify(tmp_path, monkeypatch, "--url", URL, "--console-log", "color", "--overwrite")
     assert SGR.search(capsys.readouterr().out) and SGR.search((tmp_path / "out" / "console.log").read_text())
+
+
+@pytest.mark.parametrize("width", [80, 100])
+def test_with_colour_forced_no_console_line_runs_past_the_terminal(tmp_path, monkeypatch, capsys, width):
+    """The console of a run in `docker run` with FORCE_COLOR: each line wraps at spaces within the width, the
+    grid's entries under their column or, where that is too narrow, under the time; only a path, kept whole to be
+    copied, may run past the edge, where the terminal would break it in its first column."""
+    monkeypatch.setenv("FORCE_COLOR", "1")
+    monkeypatch.setenv("COLUMNS", str(width))
+    why = ("The test never established which user id belongs to account-1 or account-2, so the claim that the "
+           "record is someone else's is an assumption and a longer run may get further.")
+    _verify(tmp_path, monkeypatch, "--url", URL, title="Basket ownership checks missing across basket, coupon "
+            "and order routes of the shop", rationale=why)
+    shown = capsys.readouterr()
+    lines = SGR.sub("", shown.out + shown.err).splitlines()
+    assert any("longer run may get further" in line for line in lines)
+    for line in lines:
+        if len(line) > width - 1:
+            head, _, word = line.rstrip().rpartition(" ")
+            assert len(head) <= width - 1 and "/" in word, line
 
 
 def test_a_blocked_run_writes_no_console_log(tmp_path, monkeypatch):
