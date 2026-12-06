@@ -956,6 +956,18 @@ def _application(r: dict) -> list[dict]:
                 re.search(r"-(?:xss|access-control)-[0-9]+\.png$", e.get("path", ""))) and e.get("path")]
 
 
+def _evidence_images(r: dict) -> list[dict]:
+    """The other images of a verified result (VER-035): every PNG or JPEG screenshot its evidence lists that
+    _application does not show, such as its HTTP images and the evidence review's explanation panels. A result of
+    another verdict shows none; its images stay in evidence/ and in the files line."""
+    if r.get("verdict") not in VERIFIED_VERDICTS:
+        return []
+    shown = {e["path"] for e in _application(r)}
+    return [e for e in r.get("evidence") or [] if e.get("kind") == "screenshot" and e.get("path") not in shown
+            and _PLAIN_PATH.fullmatch(path := str(e.get("path") or "")) and ".." not in path.split("/")
+            and path.lower().endswith((".png", ".jpg", ".jpeg"))]
+
+
 def _step_table(r: dict, links: str | None = None) -> list[str]:
     """The requests of a result as a table, the steps its verdict rests on in bold; a line format the table
     cannot split stays as lines in a fence. Paths are the model's choice, so they stay in code spans. With
@@ -1057,10 +1069,10 @@ def _technical_review_markdown(r: dict, level: int) -> list[str]:
 def _poc_markdown(r: dict, level: int = 4, *, steps: bool = True, limitations: bool = True,
                  links: str | None = None) -> list[str]:
     """The proof of concept (VER-034, VER-035): the application screenshots with the test agent's explanation,
-    with `limitations` why there is none, with `steps` the requests as a table, then each step the verdict rests
-    on as one HTTP excerpt of request and response, ⟦…⟧ around what the proof rests on. With `links`, a prefix for
-    anchors unique in the document (VER-038), the table links each shown step to its excerpt, which gets the anchor
-    `<links>-step-<n>`, and the HAR file is a link."""
+    with `limitations` why there is none, for a verified result its other images, with `steps` the requests as a
+    table, then each step the verdict rests on as one HTTP excerpt of request and response, ⟦…⟧ around what the
+    proof rests on. With `links`, a prefix for anchors unique in the document (VER-038), the table links each shown
+    step to its excerpt, which gets the anchor `<links>-step-<n>`, and the HAR file is a link."""
     poc = r.get("poc") or {}
     application = _application(r)
     out = []
@@ -1088,6 +1100,11 @@ def _poc_markdown(r: dict, level: int = 4, *, steps: bool = True, limitations: b
     elif limitations:
         unavailable = [o for o in r.get("observations") or [] if o.startswith("Application screenshot unavailable:")]
         out += ["", *(_sentence(o) for o in dict.fromkeys(unavailable))] if unavailable else []
+    images = _evidence_images(r)
+    if images:
+        out += ["", f"{'#' * level} Evidence images", ""]
+        for ev in images:
+            out += [f"![Evidence image {ev['path']}]({ev['path']})", ""]
     if not poc.get("steps") or not (steps or poc.get("shown")):
         return out
     out += ["", f"{'#' * level} Proof of concept", ""]

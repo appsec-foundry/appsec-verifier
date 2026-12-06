@@ -31,8 +31,8 @@ which its marker executed (tools/browser.py). For a confirmed access-control
 finding whose response is an HTML page, the proof browser renders that
 recorded response without a new request and marks the values the verdict
 names. Live application observations are attached before this renderer. The
-report displays application images and marked HTTP excerpts; exchange images
-are saved for later use, not embedded. Every image starts with the verdict and one
+report displays application images and marked HTTP excerpts, and for a verified
+result its exchange images too (verify/report.py). Every image starts with the verdict and one
 sentence that says why (`headline`, `verdict_sentence`, VER-035): the weakness, the
 tested input and because what the proof showed, or the reason the report gives.
 An access-control comparison gets one image of its own (`comparison_document`):

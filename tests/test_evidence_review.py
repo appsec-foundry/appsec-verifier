@@ -291,7 +291,8 @@ def test_dimensions_are_independent_of_model_opinion_and_paths_are_confined(tmp_
     review_finding([(ctx, res)])
     assert res.evidence_review["status"] == "needs-attention"
     assert res.evidence_review["issues"][0]["code"] == "readability"
-    # An HTTP exchange panel is saved as a file and not embedded, so its height is not a readability issue.
+    # An HTTP exchange panel is the Verifier's rendering, which the test agent cannot change, and the report scales
+    # it to its width, so its height is not a readability issue.
     ctx2, res2, *_ = pair([CLEAR])
     ctx2.evidence_dir = ctx.evidence_dir
     res2.evidence = [{"kind": "screenshot", "path": "evidence/tall.png"}]
@@ -532,7 +533,7 @@ def test_application_image_precedes_http_and_the_review_follows_in_the_appendix(
     assert (text.index("![Application") < text.index("GET /x HTTP") < text.index("## Appendix")
             < text.index("#### Evidence review"))
     assert text.count("](evidence/app.png)") == 1
-    assert "](evidence/exchange.png)" not in text
+    assert text.index("](evidence/app.png)") < text.index("](evidence/exchange.png)") < text.index("GET /x HTTP")
 
 
 def test_existing_excerpts_still_require_a_recorded_quote():

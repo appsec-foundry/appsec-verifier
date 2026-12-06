@@ -15,7 +15,7 @@ from appsec_verifier.verify.annotated_report import (
     copy_figures,
     write_annotated_report,
 )
-from appsec_verifier.verify.report import _poc_markdown, annotate_assessment
+from appsec_verifier.verify.report import _poc_markdown, annotate_assessment, to_markdown
 
 REPORT = """# Security Assessment Report - App
 
@@ -430,6 +430,56 @@ def test_html_embeds_only_the_runs_own_screenshots(tmp_path):
     shot.symlink_to(tmp_path / "real.png")
     assert "data:image/png" not in _html(tmp_path)
     assert _data_uri(tmp_path, "real.png") is None and _data_uri(tmp_path, "evidence/../real.png") is None
+
+
+# The images of a result: its application screenshot, an HTTP image and the evidence review's explanation panel.
+IMAGES = [{"kind": "screenshot", "path": "evidence/T-001-xss.png", "presentation": "application"},
+          {"kind": "screenshot", "path": "evidence/T-001-xss-http-1.png"},
+          {"kind": "screenshot", "path": "evidence/T-001-xss-explanation-1.png", "presentation_review": True},
+          {"kind": "har", "path": "evidence/T-001-poc.har"}]
+HTTP_IMAGE = "![Evidence image evidence/T-001-xss-http-1.png](evidence/T-001-xss-http-1.png)"
+PANEL = "![Evidence image evidence/T-001-xss-explanation-1.png](evidence/T-001-xss-explanation-1.png)"
+
+
+@pytest.mark.parametrize("verdict", ["confirmed", "shown-without-exploit"])
+def test_a_verified_result_shows_every_image_before_the_excerpts(verdict):
+    """VER-035: verification.md and the annotated copies show the HTTP images and explanation panels too."""
+    r = _result(1, verdict, poc=DOC["results"][0]["poc"], evidence=IMAGES)
+    for text in ("\n".join(_poc_markdown(r, level=6, links="t-001-vf-001")), to_markdown({"meta": {}, "results": [r]})):
+        assert text.count("](evidence/T-001-xss.png)") == 1                    # the application screenshot once
+        assert (text.index("Exploit in the application") < text.index("Evidence images") < text.index(HTTP_IMAGE)
+                < text.index(PANEL) < text.index("````http"))
+        assert "![Evidence image evidence/T-001-poc.har]" not in text
+
+
+@pytest.mark.parametrize("verdict", ["inconclusive", "not-reproducible", "blocked-by-control"])
+def test_another_verdict_shows_no_image_and_still_names_the_files(verdict):
+    r = _result(1, verdict, poc=DOC["results"][0]["poc"], evidence=IMAGES[1:])
+    text = to_markdown({"meta": {}, "results": [r]})
+    assert "![" not in text and "Evidence images" not in text
+    assert "`evidence/T-001-xss-http-1.png`, `evidence/T-001-xss-explanation-1.png`" in text     # the files line
+
+
+def test_the_images_do_not_need_an_excerpt():
+    """A verified result whose proof of concept shows no step still shows its images."""
+    text = "\n".join(_poc_markdown(_result(1, "confirmed", evidence=IMAGES[1:])))
+    assert HTTP_IMAGE in text and PANEL in text and "Proof of concept" not in text
+
+
+def test_html_embeds_the_images_of_a_verified_result_only(tmp_path):
+    evidence = tmp_path / "evidence"
+    evidence.mkdir()
+    for name in ("T-001-xss-http-1.png", "T-002-xss-http-1.png"):
+        (evidence / name).write_bytes(b"\x89PNG\r\n\x1a\n" + b"x" * 10)
+    (evidence / "T-001-xss-explanation-1.png").write_bytes(b"<svg onload=alert(1)>")
+    other = [{"kind": "screenshot", "path": "evidence/T-002-xss-http-1.png"}]
+    doc = {**DOC, "results": [_result(1, "confirmed", evidence=IMAGES[1:]), _result(2, "inconclusive", evidence=other),
+                              *DOC["results"][2:]]}
+    page = _html(tmp_path, doc=doc)
+    assert ('<a href="evidence/T-001-xss-http-1.png"><img class="ver-shot" src="data:image/png;base64,' in page
+            and 'alt="Evidence image evidence/T-001-xss-http-1.png"' in page)
+    assert "Screenshot not embedded: <code>evidence/T-001-xss-explanation-1.png</code>" in page    # not an image
+    assert "T-002-xss-http-1.png" not in page
 
 
 def test_html_links_only_anchors_and_files_below_the_run():

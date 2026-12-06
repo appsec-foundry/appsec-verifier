@@ -1298,7 +1298,7 @@ def test_compact_error_response_omits_css_and_preserves_original_record():
     assert e == before
 
 
-def test_report_excerpts_are_marked_while_http_images_stay_saved(tmp_path):
+def test_report_excerpts_are_marked_and_a_confirmed_result_shows_its_http_images(tmp_path):
     browser = RenderBrowser()
     ctx = _ctx(tmp_path, lambda *a, **kw: Resp(), browser=browser)
     result, _ = _run(ctx, [_get("customer-a"), _get("customer-b"),
@@ -1312,8 +1312,9 @@ def test_report_excerpts_are_marked_while_http_images_stay_saved(tmp_path):
     assert "⟦[identity customer-a]⟧" in text
     assert "⟦bob@shop.test⟧" in text
     assert "```http" in text
-    assert "![" not in text  # API-only: neither HTTP screenshots nor a manufactured UI
-    assert any(e["path"].endswith("-exchange-1.png") for e in result.evidence)
+    assert "![Application screenshot" not in text  # API-only: no manufactured UI
+    image = next(e["path"] for e in result.evidence if e["path"].endswith("-exchange-1.png"))
+    assert text.index(f"![Evidence image {image}]({image})") < text.index("```http")   # VER-035: before the excerpts
     har = json.loads((tmp_path / result.poc["file"]).read_text())
     assert "⟦" not in json.dumps(har)
     assert "bob@shop.test" in result.poc["shown"][0]["response"]
