@@ -153,7 +153,7 @@ def _load_assessment(path: Path) -> tuple[dict | None, list, list[str]]:
 
 def report_exists(output) -> bool:
     """Whether the output directory already holds a report; only --overwrite replaces it."""
-    return any((Path(output) / name).is_file() for name in ("verification.yaml", "verification.md"))
+    return any((Path(output) / name).is_file() for name in ("verification.yaml", "verification.html", "verification.md"))
 
 
 def _default_output(args, doc: dict, assessment: Path, target: str) -> Path:
@@ -846,7 +846,7 @@ def _verify(args: argparse.Namespace, invocation: str | None, default_yes: bool,
     from .output_files import check_destination
     out_dir = Path(args.output)
     try:
-        for name in ("verification.yaml", "verification.md", "agent-log.jsonl", "console.log", "evidence",
+        for name in ("verification.yaml", "verification.html", "verification.md", "agent-log.jsonl", "console.log", "evidence",
                      "failed-findings.json", f"{assessment.stem}.annotated.md", f"{assessment.stem}.annotated.yaml",
                      f"{assessment.stem}.annotated.html"):
             check_destination(out_dir / name)
@@ -979,7 +979,7 @@ def _verify(args: argparse.Namespace, invocation: str | None, default_yes: bool,
     summary = _assessment_summary(doc)
     st = Style.for_stream(sys.stdout)
     out = Path(args.output)
-    report_note = resumed or ("replaces " if report_exists(args.output) else "") + str(out / "verification.md")
+    report_note = resumed or ("replaces " if report_exists(args.output) else "") + str(out / "verification.html")
     notes = (
         ("Accounts", _accounts_note(identities, login, target)),
         ("Identities", None if login else _identities_note(identities, sel)),  # Accounts names the roles
@@ -2254,7 +2254,7 @@ def _verify_summary(st: Style, doc, paths, extra: list[tuple[str, str]]) -> list
                 (code_only, "unsupported or incomplete", "muted"))
     evidence = Path(paths["evidence"])
     rows = [
-        ("Report", f"{paths['md']} (Markdown)", "bold"),
+        ("Report", f"{paths['html']} (HTML; Markdown: {Path(paths['md']).name})", "bold"),
         ("Data", f"{paths['yaml']} (YAML, for --resume and export)"),
         *([("Evidence", f"{evidence}/")] if evidence.is_dir() and any(evidence.iterdir()) else []),
         *extra,

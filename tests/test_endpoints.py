@@ -554,10 +554,10 @@ def test_the_identity_hint_names_the_login_the_assessment_lists_and_an_example()
 def test_the_settings_name_the_report_and_only_overwrite_replaces_it(tmp_path, monkeypatch, capsys):
     _verify(tmp_path, monkeypatch)
     out = capsys.readouterr().out
-    assert f"Report     : {tmp_path / 'out' / 'verification.md'}\n" in out
-    assert f"Report     : {tmp_path / 'out' / 'verification.md'} (Markdown)\n" in out          # in Done
+    assert f"Report     : {tmp_path / 'out' / 'verification.html'}\n" in out
+    assert f"Report     : {tmp_path / 'out' / 'verification.html'} (HTML; Markdown: verification.md)\n" in out  # Done
     before = (tmp_path / "out" / "verification.md").read_text()
-    for removed in (None, "verification.yaml"):                 # the Markdown report alone counts too
+    for removed in (None, "verification.yaml", "verification.html"):    # the Markdown report alone counts too
         if removed:
             (tmp_path / "out" / removed).unlink()
         rc, asked, sent, _ = _verify(tmp_path, monkeypatch)
@@ -569,7 +569,7 @@ def test_the_settings_name_the_report_and_only_overwrite_replaces_it(tmp_path, m
     assert (tmp_path / "out" / "verification.md").read_text() == before
     rc, asked, _, _ = _verify(tmp_path, monkeypatch, "--overwrite")
     assert rc == cli.EXIT_OK and asked == ["T-1"]
-    assert f"Report     : replaces {tmp_path / 'out' / 'verification.md'}" in capsys.readouterr().out
+    assert f"Report     : replaces {tmp_path / 'out' / 'verification.html'}" in capsys.readouterr().out
 
 
 def test_resume_and_overwrite_together_are_a_usage_error(tmp_path, monkeypatch, capsys):

@@ -250,8 +250,8 @@ def test_without_output_each_run_writes_to_a_private_directory_of_its_own(tmp_pa
     out = capsys.readouterr().out
     for run in (first, second):
         assert (run / "verification.yaml").is_file() and (run / "agent-log.jsonl").is_file()
-        assert f"Report     : {run / 'verification.md'}\n" in out                       # in the settings
-        assert f"Report     : {run / 'verification.md'} (Markdown)\n" in out            # in Done
+        assert f"Report     : {run / 'verification.html'}\n" in out                     # in the settings
+        assert f"Report     : {run / 'verification.html'} (HTML; Markdown: verification.md)\n" in out  # in Done
     for directory in (runs.parent.parent, runs.parent, runs, first, second):
         assert stat.S_IMODE(directory.stat().st_mode) == 0o700
     assert list((tmp_path / "cwd").iterdir()) == []

@@ -426,6 +426,7 @@ _HTML_ID = re.compile(r'\bid="([^"]*)"')
 _HTML_LABELS = re.compile(r"<p><code>[^<]*</code>(?: · <code>[^<]*</code>)*</p>")
 _HTML_NOT_TESTED = "<code>not tested at runtime</code>"
 _MD_ANCHOR = re.compile(r'<a id="[a-z0-9_-]{1,200}"></a>')
+_MD_SUMMARY = re.compile(r"<summary>([^<>]*)</summary>")
 _MD_FENCE = re.compile(r"(`{3,})([A-Za-z0-9_-]*)")
 _MD_HEADING = re.compile(r"(#{1,6}) (.+)")
 _MD_IMAGE = re.compile(r"!\[([^\]]*)\]\(([^)\s]+)\)")
@@ -624,17 +625,22 @@ def _html_unplaced(unplaced: list[dict], results: dict, out_dir: Path) -> str:
 
 # ── Markdown of this module as HTML ─────────────────────────────────────────
 
-def _md_html(lines: list[str], out_dir: Path) -> str:
-    """The Markdown this module writes as HTML: headings, paragraphs, tables, code fences, anchor lines and
-    screenshots. Every text is escaped; nothing else becomes markup."""
+def _md_html(lines: list[str], out_dir: Path, hrefs: frozenset = frozenset()) -> str:
+    """The Markdown this module and verification.md write as HTML: headings, paragraphs, lists, tables, code fences,
+    anchor lines, the appendix's folds and screenshots. Every text is escaped; nothing else becomes markup. `hrefs`
+    are links the code wrote that may leave the run's directory, such as the one to the Analyzer's report."""
     lines = "\n".join(lines).split("\n")           # a fenced block (_fenced) comes as one item
     out: list[str] = []
     para: list[str] = []
+    items: list[str] = []
 
     def flush() -> None:
         if para:
-            out.append(f"<p>{_md_inline(' '.join(para))}</p>")
+            out.append(f"<p>{_md_inline(' '.join(para), hrefs)}</p>")
             para.clear()
+        if items:
+            out.append("<ul>" + "".join(f"<li>{_md_inline(item, hrefs)}</li>" for item in items) + "</ul>")
+            items.clear()
 
     i = 0
     while i < len(lines):
@@ -649,13 +655,16 @@ def _md_html(lines: list[str], out_dir: Path) -> str:
                 i += 1
             lang = f' class="language-{fence.group(2)}"' if fence.group(2) else ""
             out.append(f"<pre><code{lang}>{html.escape(chr(10).join(body))}</code></pre>")
-        elif _MD_ANCHOR.fullmatch(line):
+        elif _MD_ANCHOR.fullmatch(line) or line in ("<details>", "</details>"):
             flush()
             out.append(line)
+        elif summary := _MD_SUMMARY.fullmatch(line):
+            flush()
+            out.append(f"<summary>{_md_plain(summary.group(1))}</summary>")
         elif heading := _MD_HEADING.fullmatch(line):
             flush()
             level = len(heading.group(1))
-            out.append(f"<h{level}>{_md_inline(heading.group(2))}</h{level}>")
+            out.append(f"<h{level}>{_md_inline(heading.group(2), hrefs)}</h{level}>")
         elif line.startswith("|") and i + 1 < len(lines) and re.fullmatch(r"\|[\s:|-]*-[\s:|-]*", lines[i + 1]):
             flush()
             rows = [_md_cells(line)]
@@ -663,8 +672,9 @@ def _md_html(lines: list[str], out_dir: Path) -> str:
             while i < len(lines) and lines[i].startswith("|"):
                 rows.append(_md_cells(lines[i]))
                 i += 1
-            head = "".join(f"<th>{_md_inline(c)}</th>" for c in rows[0])
-            body = "".join("<tr>" + "".join(f"<td>{_md_inline(c)}</td>" for c in row) + "</tr>" for row in rows[1:])
+            head = "".join(f"<th>{_md_inline(c, hrefs)}</th>" for c in rows[0])
+            body = "".join("<tr>" + "".join(f"<td>{_md_inline(c, hrefs)}</td>" for c in row) + "</tr>"
+                           for row in rows[1:])
             out.append(f"<table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>")
             continue
         elif image := _MD_IMAGE.fullmatch(line.strip()):
@@ -672,7 +682,15 @@ def _md_html(lines: list[str], out_dir: Path) -> str:
             out.append(_md_figure(image.group(1), image.group(2), out_dir))
         elif not line.strip():
             flush()
+        elif line.startswith("- "):
+            if para:
+                flush()
+            items.append(line[2:].strip())
+        elif items and line.startswith("  "):       # a list item continued on the next line
+            items[-1] += " " + line.strip()
         else:
+            if items:
+                flush()
             para.append(line.strip())
         i += 1
     flush()
@@ -685,7 +703,7 @@ def _md_cells(row: str) -> list[str]:
     return [c.strip().replace("\\|", "|") for c in _MD_CELL.split(cells)]
 
 
-def _md_inline(text: str) -> str:
+def _md_inline(text: str, hrefs: frozenset = frozenset()) -> str:
     """Code spans, links to anchors and files of the run, and bold; all text escaped."""
     out = []
     for piece in re.split(r"(`[^`]+`)", text):
@@ -696,7 +714,7 @@ def _md_inline(text: str) -> str:
         for m in _MD_LINK.finditer(piece):
             out.append(_md_plain(piece[last:m.start()]))
             bang, label, href = m.groups()
-            if bang or not _safe_href(href):
+            if bang or not (_safe_href(href) or href in hrefs):
                 out.append(_md_plain(m.group(0) if bang else label))
             else:
                 out.append(f'<a href="{html.escape(href)}">{_md_plain(label)}</a>')

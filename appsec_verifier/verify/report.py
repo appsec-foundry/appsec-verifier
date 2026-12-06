@@ -186,16 +186,21 @@ def write_text_atomically(path: Path, text: str) -> None:
 
 
 def write_reports(doc: dict, out_dir: Path, assessment: dict | None = None) -> dict:
-    """Write verification.yaml + verification.md (+ an empty evidence/ dir) into
+    """Write verification.yaml, verification.html + verification.md (+ an empty evidence/ dir) into
     out_dir. With `assessment`, the report shows each finding's rating before and
     after verification (VER-039). Returns the written paths."""
+    from .html_report import to_html
+
     out_dir = Path(out_dir)
     (out_dir / "evidence").mkdir(parents=True, exist_ok=True)
     yaml_path = out_dir / "verification.yaml"
-    md_path = out_dir / "verification.md"
+    md_path, html_path = out_dir / "verification.md", out_dir / "verification.html"
+    analyzer_report = _analyzer_report(doc, out_dir)
+    markdown = to_markdown(doc, assessment, analyzer_report=analyzer_report)
     write_text_atomically(yaml_path, yaml.safe_dump(doc, sort_keys=False, allow_unicode=True))
-    write_text_atomically(md_path, to_markdown(doc, assessment, analyzer_report=_analyzer_report(doc, out_dir)))
-    return {"yaml": yaml_path, "md": md_path, "evidence": out_dir / "evidence"}
+    write_text_atomically(md_path, markdown)
+    write_text_atomically(html_path, to_html(markdown, out_dir, analyzer_report))
+    return {"yaml": yaml_path, "md": md_path, "html": html_path, "evidence": out_dir / "evidence"}
 
 
 def _analyzer_report(doc: dict, out_dir: Path) -> str | None:

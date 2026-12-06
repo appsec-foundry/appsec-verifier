@@ -174,7 +174,8 @@ In colour, long lines wrap at spaces under their own column, at most 140 columns
 
 | File | Content |
 | --- | --- |
-| `verification.md` | The report: a summary table, then per finding the verdict, what the proof showed or why the finding is not confirmed, the requests, for a verified finding its evidence images, and a proof of concept. |
+| `verification.html` | The report for reading: the content of `verification.md` as a page in the style of the Analyzer's HTML report, screenshots embedded. |
+| `verification.md` | The report as Markdown: a summary table, then per finding the verdict, what the proof showed or why the finding is not confirmed, the requests, for a verified finding its evidence images, and a proof of concept. |
 | `verification.yaml` | The same results as data, read by `--resume` and `export`. |
 | `agent-log.jsonl` | Every step of the test agent, refused steps included, without response bodies. |
 | `evidence/` | Per finding the recorded requests and responses as an HTTP archive (`<finding>-poc.har`) that Burp, ZAP or a browser's developer tools can import, and the screenshots and evidence images. |

@@ -118,7 +118,7 @@ def test_the_verdicts_after_done_have_the_names_and_colours_of_the_results_above
     summary = {"confirmed": 1, "shown_without_exploit": 0, "not_reproducible": 1, "blocked": 1, "inconclusive": 1,
                "not_attempted": 0}
     doc = {"meta": {"summary": summary}, "results": []}
-    paths = {"md": "r.md", "yaml": "r.yaml", "evidence": "/nonexistent-evidence"}
+    paths = {"md": "r.md", "html": "r.html", "yaml": "r.yaml", "evidence": "/nonexistent-evidence"}
     st = Style(True)
     verdicts = next(line for line in cli._verify_summary(st, doc, paths, []) if "Verdicts" in line)
     for verdict, n in (("confirmed", 1), ("not-reproducible", 1), ("blocked-by-control", 1), ("inconclusive", 1)):
