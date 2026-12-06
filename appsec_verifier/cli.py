@@ -588,8 +588,13 @@ def _sessions(identities: list[dict], http, env, args, interactive: bool, target
     from .auth.interactive import LoginUI
 
     base_dir = Path(args.identities).parent if getattr(args, "identities", None) else None
+    browser = None
+    if any(i.get("method") == "browser" for i in identities):     # VER-069
+        from .auth.browser_login import BrowserSignIn, proxy_settings
+
+        browser = BrowserSignIn(target, proxy=proxy_settings(scope, env))
     sessions = SessionManager(identities, http, env=env, ui=LoginUI() if interactive else None, base_dir=base_dir,
-                              target=target)
+                              target=target, browser=browser)
     password_var = ((scope or {}).get("proxy") or {}).get("password_env")
     if password_var and env.get(password_var):
         sessions.remember_secret(env[password_var], "proxy password")
@@ -602,6 +607,60 @@ def _login_programs(identities: list[dict]) -> str | None:
 
     shown = [f"{i['role']}: {describe(i['auth'])}" for i in identities if i.get("method") == "command"]
     return (" · ".join(shown) + " (run with your rights, outside the scope and limits)") if shown else None
+
+
+def _session_roles(args, sel, scope: dict, source=None) -> tuple[list[str], set]:
+    """The roles a session from the operator's browser is taken for (VER-031, VER-069), and the selected
+    access-control findings they let be tested: the roles the scope's test resources for those findings name
+    (anonymous-only resources need none), or else the run's own accounts, one and in intrusive mode a second,
+    where they let a finding be tested."""
+    from .auth.accounts import NORMAL_ROLE
+
+    intrusive = getattr(args, "allow_intrusive", False)
+    selected = [p for p in sel if p.status == "dynamic" and p.cls == "access-control"]
+    resources = [r for r in scope.get("test_resources", []) if any(p.id == r.get("finding_id") for p in selected)]
+    roles = sorted({str(r) for res in resources if not res.get("anonymous_only")
+                    for r in [*res.get("allowed_roles", []), *res.get("denied_roles", [])]} - {"anonymous"})
+    need = {r["finding_id"] for r in resources}
+    if not roles:
+        roles = [f"{NORMAL_ROLE}-{n}" for n in range(1, 3 if intrusive else 2)]
+        need = {p.id for p in selected if _blocker(
+            p, identities=[{"role": r} for r in roles], browser=None, listener=None, scope=scope,
+            safe=not intrusive, source=source) is None}
+    return roles, need
+
+
+def _browser_identities(args, sel, scope: dict, source=None) -> list[dict]:
+    """VER-069: one identity per role the browser sign-in is for; without a finding that needs accounts, one
+    account, which the operator asked for with --browser-login."""
+    roles, need = _session_roles(args, sel, scope, source)
+    return [{"role": role, "method": "browser", "auth": {}} for role in (roles if need else roles[:1])]
+
+
+def _browser_note(identities: list[dict]) -> str | None:
+    """The browser sign-ins, for the settings shown before the confirmation (VER-002, VER-069)."""
+    roles = [i["role"] for i in identities if i.get("method") == "browser"]
+    if not roles:
+        return None
+    return (f"{', '.join(roles)} · after the confirmation you sign in yourself in a Chrome window the run opens; "
+            "its requests, also when it renews a session, are your own, outside the scope, limits and safe mode")
+
+
+def _browser_login_problem(args, interactive: bool) -> tuple[str, list[str], str] | None:
+    """Why --browser-login cannot be used in this run, as (headline, details, fix), or None (VER-028, VER-069)."""
+    from .auth.browser_login import unavailable
+
+    if getattr(args, "identities", None) or getattr(args, "account", None) or getattr(args, "admin_account", None):
+        return ("--browser-login cannot be combined with --identities, --account or --admin-account", [],
+                "sign the accounts in either in the browser or with one of the other options")
+    if not interactive:
+        return ("The browser sign-in needs a person at this terminal", [],
+                "start the run in a terminal without --non-interactive, or use an identities file with a login "
+                "program (method command) or client credentials")
+    if problem := unavailable():
+        return ("The sign-in browser cannot open here", [problem],
+                "use an identities file instead, e.g. with a session copied from your browser (method session)")
+    return None
 
 
 def _check_proxy(scope: dict, env) -> list[str]:
@@ -827,6 +886,9 @@ def _verify(args: argparse.Namespace, invocation: str | None, default_yes: bool,
     interactive = not args.non_interactive and _stdin_is_terminal()
     secrets = dict(secrets or {})
     env = ChainMap(secrets, os.environ)
+    browser_login = getattr(args, "browser_login", False)
+    if browser_login and (problem := _browser_login_problem(args, interactive)):     # before any password is asked
+        return _blocked(*problem)
     account_ids, login, guard, account_errors = _prepare_accounts(args, doc, scope, guard, target, secrets, env,
                                                                   interactive)
     if account_errors:
@@ -834,6 +896,8 @@ def _verify(args: argparse.Namespace, invocation: str | None, default_yes: bool,
                         "see --account, --admin-account and --login-url in `appsec-verifier verify --help`")
     if login:
         identities, id_errors = account_ids, []
+    elif browser_login:
+        identities, id_errors = _browser_identities(args, sel, scope, args.source), []
     else:
         identities, id_errors = _check_identities(
             None if pasted else args.identities, guard, env, interactive=interactive, secrets=secrets,
@@ -910,6 +974,7 @@ def _verify(args: argparse.Namespace, invocation: str | None, default_yes: bool,
         ("Accounts", _accounts_note(identities, login, target)),
         ("Identities", None if login else _identities_note(identities, sel)),  # Accounts names the roles
         ("Login programs", _login_programs(identities)),
+        ("Browser sign-in", _browser_note(identities)),
         ("Browser", browser_note),
         ("Callback", listener_note),
         ("Marker file", _marker_note(scope, sel)),
@@ -950,7 +1015,9 @@ def _verify(args: argparse.Namespace, invocation: str | None, default_yes: bool,
             "Nothing to test in this run; no report was written",
             fix="provide what the findings above need, or use --test-all to try them anyway",
         )
-    if invocation:
+    if invocation and browser_login:
+        print(f"\nThe same run without the setup questions; the browser sign-in needs this terminal:\n  {invocation}")
+    elif invocation:
         print(f"\nThe same run without questions, e.g. in CI:\n  {invocation}")
 
     if contact:
@@ -1004,7 +1071,7 @@ def _verify(args: argparse.Namespace, invocation: str | None, default_yes: bool,
                     else [Check("Identities", "info", "none given; only anonymous requests are possible")]
                 )
             )
-        if not failed(checks) and (same := check_accounts(sessions)):
+        if not failed(checks) and (same := check_accounts(sessions, identities)):
             add(*same)
         sessions.end_interactive()      # VER-028: no sign-in that needs a person once findings are tested
         if not failed(checks):
@@ -1204,6 +1271,16 @@ def cmd_preflight(args: argparse.Namespace) -> int:
     if failed(checks) and (args.account or args.admin_account or args.identities):
         # no password is asked for a run that cannot start anyway
         add(Check("Identities", "info", "not checked: an earlier check failed"))
+    elif args.browser_login:      # VER-069
+        problem = _browser_login_problem(args, interactive or args.offline)
+        if problem:
+            add(Check("Browser sign-in", "fail", "; ".join([problem[0], *problem[1]]) + f"; {problem[2]}"))
+        elif guard is None or doc is None:
+            add(Check("Browser sign-in", "info", "not checked without a usable scope and assessment"))
+        else:
+            identities = _browser_identities(args, plans, scope, args.source)
+            add(Check("Browser sign-in", "ok", f"{', '.join(i['role'] for i in identities)} · Chrome opens at "
+                                               f"{target} after the confirmation; you sign in yourself"))
     elif args.account or args.admin_account or args.login_url:
         if guard is None or doc is None:
             add(Check("Accounts", "info", "not checked without a usable scope and assessment"))
@@ -1258,6 +1335,8 @@ def cmd_preflight(args: argparse.Namespace) -> int:
         via = proxy_for(scope, target)
         print(f"\nThe next checks contact {target}{f' via proxy {via}' if via else ''}: one GET, one login "
               "per identity with a login or token endpoint, one GET per check_url"
+              + ("; a Chrome window for each browser sign-in, whose requests are your own"
+                 if any(i.get("method") == "browser" for i in identities) else "")
               + (f"; first one call to {host.model} for the login field names, at most two logins per account"
                  if login and login["source"] != FROM_TARGET else "") + ".", file=out)
         conf = confirm_authorization(non_interactive=args.non_interactive, assume_yes=args.yes)
@@ -1271,7 +1350,7 @@ def cmd_preflight(args: argparse.Namespace) -> int:
                 if login:
                     add(*_sign_in_accounts(sessions, identities, login, host, RunBudget(Limits.load()), doc, None))
                 add(*check_identities(sessions, identities, http, target, scope=scope))
-                if not failed(checks) and (same := check_accounts(sessions)):
+                if not failed(checks) and (same := check_accounts(sessions, identities)):
                     add(*same)
     if test_budget is not None:
         if failed(checks):
@@ -2359,6 +2438,11 @@ def _add_account_options(group) -> None:
     group.add_argument(
         "--admin-account", action="append", metavar="USER[=VAR]",
         help="a privileged test account; it sends only GET, HEAD and OPTIONS, also with --allow-intrusive",
+    )
+    group.add_argument(
+        "--browser-login", action="store_true",
+        help="sign the test accounts in yourself, in a Chrome window the run opens at the target (single sign-on, "
+             "several steps, a second factor), instead of --identities or --account; needs a terminal",
     )
     group.add_argument(
         "--login-url", metavar="URL",

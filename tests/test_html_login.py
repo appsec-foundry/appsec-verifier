@@ -223,6 +223,18 @@ def test_a_target_url_without_a_login_form_sends_no_credentials():
     assert [m for m, _ in sent] == ["GET"] and PASSWORD not in str(sent)
 
 
+def test_a_target_url_that_redirects_to_another_site_to_sign_in_points_to_the_browser_sign_in():
+    sent = []
+
+    def target(method, url, headers, **kw):
+        sent.append((method, kw))
+        return httpx.Response(302, headers={"location": "https://login.example.net/authorize?client_id=app"})
+
+    with pytest.raises(AuthError, match="sends the browser to another site to sign in.*--browser-login"):
+        manager(target, [FOUND], url=URL + "/").headers_for("admin")
+    assert [m for m, _ in sent] == ["GET"] and PASSWORD not in str(sent)
+
+
 def test_a_login_the_target_did_not_take_is_refused_when_the_target_url_still_leads_to_the_form():
     target = Dvwa(set_up=False)                               # the login ends on a setup page, signed out
     with pytest.raises(AuthError, match="the login led to /setup.php, but the target URL still leads to the login "

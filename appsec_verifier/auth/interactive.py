@@ -61,12 +61,21 @@ def _open_url(url: str) -> bool:
         return False
 
 
+def _enter(prompt: str) -> None:
+    """Wait for Enter at the terminal; EOFError at the end of input."""
+    print(prompt, end="", file=sys.stderr, flush=True)
+    if not sys.stdin.readline():
+        raise EOFError
+
+
 @dataclass
 class LoginUI:
-    """How an interactive sign-in talks to the operator: a line on the terminal, the browser, the listener."""
+    """How an interactive sign-in talks to the operator: a line on the terminal, the browser, the listener, and
+    Enter at the terminal when a browser sign-in is done (VER-069)."""
     say: object = _say
     open_url: object = _open_url
     receiver: object = field(default=None)       # factory(port, path) -> LoopbackReceiver
+    enter: object = _enter
 
     def listen(self, port: int, path: str):
         return (self.receiver or LoopbackReceiver)(port, path)

@@ -228,7 +228,7 @@ def check_identities(sessions, identities: list[dict], http, target: str, *, sco
             checks.append(Check(label, "fail", f"{method} login: {_cause(exc, proxy_for(scope, endpoint))}"))
             continue
         done = "logged in" if method in LOGIN_METHODS else "credentials set"
-        check_url = auth.get("check_url")
+        check_url = (ident.get("auth") or {}).get("check_url")     # a browser sign-in finds one as it signs in
         if not check_url:
             checks.append(Check(label, "ok", f"{method}: {done}") if method in LOGIN_METHODS else
                           Check(label, "info", f"{method}: {done}; not checked against the target (no check_url)"))
@@ -238,16 +238,23 @@ def check_identities(sessions, identities: list[dict], http, target: str, *, sco
     return checks
 
 
-def check_accounts(sessions) -> list[Check]:
+def check_accounts(sessions, identities=()) -> list[Check]:
     """A failing check when two roles are signed in as the same account: their tokens name the same issuer
-    and subject. Roles whose session does not say (cookies, opaque tokens) are not compared (VER-032)."""
+    and subject. Roles whose session does not say (cookies, opaque tokens) are not compared (VER-032); for
+    several browser sign-ins (VER-069) an info line says so, because there the operator chose the accounts."""
     seen: dict[tuple[str, str], str] = {}
-    for role, account in sessions.accounts().items():
+    accounts = sessions.accounts()
+    for role, account in accounts.items():
         if account in seen:
             return [Check("Identities", "fail", f"{seen[account]} and {role} are signed in as the same account; "
                                                 "an access-control proof needs two independent accounts (VER-010). "
                                                 "Sign in as the second user, e.g. in a private window")]
         seen[account] = role
+    browser = [i["role"] for i in identities if i.get("method") == "browser"]
+    unnamed = [role for role in browser if role not in accounts]
+    if len(browser) > 1 and unnamed:
+        return [Check("Identities", "info", f"{', '.join(unnamed)}: the browser session names no account, so that "
+                                            "the browser sign-ins are different users is not checked")]
     return []
 
 

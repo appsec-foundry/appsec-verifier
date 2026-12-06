@@ -121,9 +121,9 @@ window: {from: "2026-11-01T00:00:00Z", until: "2026-11-30T23:59:59Z"}
 owner: {name: Your Name}
 ```
 
-For an HTML login form or a JSON login that returns a token, `--account` is enough, as in the quick start; the Verifier finds the login in the assessment or on the target, unless `--login-url` names it. Other logins, such as bearer tokens, basic authentication, OIDC, headers copied from the browser or a login program, go into an `identities.yaml`, which names environment variables instead of holding the passwords.
+For an HTML login form or a JSON login that returns a token, `--account` is enough, as in the quick start; the Verifier finds the login in the assessment or on the target, unless `--login-url` names it. For single sign-on, a login in several steps or a second factor, `--browser-login` opens a Chrome window at the target where you sign in yourself. Other logins, such as bearer tokens, basic authentication, OIDC, headers copied from the browser or a login program, go into an `identities.yaml`, which names environment variables instead of holding the passwords.
 
-Details: [scope file](docs/cli.md#scope-file), [identities file](docs/cli.md#identities-file), [accounts on the command line](docs/cli.md#test-accounts-on-the-command-line). Examples: [`juice-shop/`](examples/juice-shop/) (local target, form login), [`sso-proxy/`](examples/sso-proxy/) (target behind a company proxy, SSO sign-in in the browser), [`login-program/`](examples/login-program/) (form with a CSRF token).
+Details: [scope file](docs/cli.md#scope-file), [identities file](docs/cli.md#identities-file), [accounts on the command line](docs/cli.md#test-accounts-on-the-command-line), [sign-in in a browser](docs/cli.md#sign-in-in-a-browser). Examples: [`juice-shop/`](examples/juice-shop/) (local target, form login), [`sso-proxy/`](examples/sso-proxy/) (target behind a company proxy, SSO sign-in in the browser), [`login-program/`](examples/login-program/) (form with a CSRF token).
 
 ## Model profiles
 
@@ -207,7 +207,7 @@ The [Dockerfile](Dockerfile) builds an image that runs a single Verifier command
 - Live runs, the proof browser included, have been made only against local instances of OWASP Juice Shop and DVWA with the `claude` profile. The `codex-cli` and `copilot-cli` profiles have been tested only with simulated answers.
 - Boolean injection checks need a response field or page text that differs between the true and the false condition. On very large pages such findings can stay inconclusive.
 - Custom request headers and browser interactions such as clicks are not supported; findings that need them are shown as untestable.
-- A sign-in in the browser works when the application's API accepts the identity provider's token. An application that keeps its own session cookie after SSO needs a copied session or a login program. Copied sessions are not renewed during a run.
+- An OIDC sign-in from an identities file works when the application's API accepts the identity provider's token; `--browser-login` also covers applications that keep their own session cookie after SSO, but needs a display and a terminal. Copied sessions are not renewed during a run.
 
 ## Development
 

@@ -26,7 +26,7 @@ The guided run reads the assessment, shows how many of its findings can be teste
 
 By default the run tests findings of severity high and above with the `claude` profile. If there are none, it offers the next lower severity. Every `verify` option works here too and skips its question, so `appsec-verifier ./appsec-assessment.yaml --url http://localhost:3000` asks only for the confirmation.
 
-When access-control findings need test accounts and there is no identities file, the run offers to take a session from your browser. Sign in to the application, open the developer tools, copy any request to the application in the Network tab with "Copy as cURL (bash)" and paste it at the prompt. The Verifier keeps only its cookie and authorization headers. A pasted session is not renewed, so the account's tests end when it expires.
+When access-control findings need test accounts and there is no identities file, the run offers to open a Chrome window at the application for each account after you confirm. You sign in there yourself, also through single sign-on or with a second factor, and press Enter in the terminal; see [Sign-in in a browser](#sign-in-in-a-browser). The run then adds `--browser-login` to the `verify` command it shows. Where no Chrome window can open, the run says why and offers instead to take a session from your browser: sign in to the application, open the developer tools, copy any request to the application in the Network tab with "Copy as cURL (bash)" and paste it at the prompt. The Verifier keeps only its cookie and authorization headers. A pasted session is not renewed, so the account's tests end when it expires.
 
 Before it starts, the run shows its settings and the matching `verify` command, which you can reuse for a run without questions. Enter starts the run. Ctrl-C at any question stops it before anything is contacted.
 
@@ -53,6 +53,7 @@ Many findings need signed-in accounts, and an access-control finding usually nee
 
 - `--account USER` names an account by its user name. Repeat it for a second account. Two accounts let the Verifier show without `--allow-intrusive` that one reads the other's record where the record names its account's user name, such as a user profile, or where the list of its collection, such as `GET /api/orders` for `/api/orders/:id`, shows each account only its own records; the second way also works with accounts from an identities file. See [Test accounts on the command line](#test-accounts-on-the-command-line).
 - `--admin-account USER` names a privileged account. It only reads, also with `--allow-intrusive`.
+- `--browser-login` opens a Chrome window at the target for each account after you confirm, where you sign in yourself, for single sign-on, logins in several steps or a second factor. See [Sign-in in a browser](#sign-in-in-a-browser).
 - `--identities FILE` takes the accounts from an [identities file](#identities-file), which covers every other kind of login.
 
 The model never sees a password. It knows the accounts only by role names such as `account-1`.
@@ -108,7 +109,7 @@ Without `--allow-intrusive`, the test agent can ask you during the run for a wri
 
 ### Runs without questions
 
-For CI and scripts, `--non-interactive` (or `--ci`) turns all questions off, as does running without a terminal. `--profile` is then required, `--yes` gives the confirmation, and every environment variable the identities file names must be set. Sign-ins that need a person, in the browser or with a device code, are not possible; use a login program or client credentials instead. Run `preflight` with the same options first to check the files.
+For CI and scripts, `--non-interactive` (or `--ci`) turns all questions off, as does running without a terminal. `--profile` is then required, `--yes` gives the confirmation, and every environment variable the identities file names must be set. Sign-ins that need a person, `--browser-login` and the browser or device-code sign-ins of an identities file, are not possible; use a login program or client credentials instead. Run `preflight` with the same options first to check the files.
 
 ### Output directory and resuming
 
@@ -266,7 +267,7 @@ Before the run the Verifier checks that every variable the file names is set. In
 
 After the confirmation each account signs in once, and a failed login stops the run. A `bearer`, `basic` or `session` account is checked against the target only when it names a `check_url`. Sessions with a known expiry are renewed shortly before they expire. Copied sessions cannot be renewed.
 
-For the OIDC methods the `issuer` is usually enough, because the Verifier reads the other endpoints from the provider's discovery document. Every endpoint must be the target or an `auth_hosts` entry of the scope. A browser sign-in needs a client at your identity provider that allows a redirect to `http://127.0.0.1` and issues tokens the application's API accepts. An application that keeps its own session cookie after the SSO sign-in needs `session` or a login program instead.
+For the OIDC methods the `issuer` is usually enough, because the Verifier reads the other endpoints from the provider's discovery document. Every endpoint must be the target or an `auth_hosts` entry of the scope. A browser sign-in needs a client at your identity provider that allows a redirect to `http://127.0.0.1` and issues tokens the application's API accepts. An application that keeps its own session cookie after the SSO sign-in needs [`--browser-login`](#sign-in-in-a-browser), `session` or a login program instead.
 
 A login program covers every other case, such as a login in several steps. The Verifier runs it without a shell from the directory of the identities file. It prints either one line with a bearer token or a JSON object such as `{"headers": {"Authorization": "Bearer …"}, "cookies": {"SESSION": "…"}, "expires_at": "2026-11-08T14:30:00Z"}`. The program runs with your rights and outside the scope and limits of the run, like a command you start yourself, so the run shows it before you confirm.
 
@@ -283,7 +284,23 @@ appsec-verifier ./appsec-assessment.yaml --target http://localhost:3000 \
 
 `=VARIABLE` names the environment variable that holds the password. Without it the password is asked for and not shown. The accounts sign in at `--login-url`, or else at the login the assessment names, or else at the login form the target URL leads to; the run settings show which before you confirm. The model knows the accounts as `account-1`, `account-2` and `admin-1`.
 
-`--account` cannot be combined with `--identities`. The same user name given twice stops the run, because an access-control proof needs independent accounts. User names stay visible in the report and in your shell history.
+`--account` cannot be combined with `--identities` or `--browser-login`. The same user name given twice stops the run, because an access-control proof needs independent accounts. User names stay visible in the report and in your shell history.
+
+## Sign-in in a browser
+
+For a login the Verifier cannot perform itself, such as single sign-on through SAML or OIDC, a login in several steps or one with a second factor, let the run open a browser window and sign in there yourself:
+
+```sh
+appsec-verifier ./appsec-assessment.yaml --target https://app.example.com --browser-login
+```
+
+After you confirm, the run opens Google Chrome at the target URL for each account the selected findings need, one after the other, each in a fresh window that knows no earlier sign-in. Sign in as the account the run names, wait until the application shows you signed in, and press Enter in the terminal. The Verifier then takes only the cookies of the application's site and the authorization header the page last sent there. It does not record the window and does not read what you type. The model never sees the window and knows the accounts only as `account-1` and `account-2`, or by the roles of the scope's test resources.
+
+The window's own requests, to the application and to your identity provider, are your sign-in: like a [login program](#identities-file), they are outside the run's scope, limits and safe mode, and the run settings say so before you confirm. The session it yields goes only to the application.
+
+While the run lasts, the Verifier keeps the window's browser state in memory, never on disk, and uses it to renew a session that expires or that the application rejects, without a window and without asking you. If the application asks for a new sign-in then, that account's tests end. Two sessions that name no account, such as cookies, cannot be checked for being different users; sign in as two different users.
+
+The browser sign-in needs Playwright (`pipx inject appsec-verifier playwright==1.64.1`), Google Chrome, a display and a terminal; the container image has no browser. Where the window cannot open, use an identities file, for example with a session copied from your browser. `--browser-login` cannot be combined with `--identities` or `--account`, and it does not work in CI.
 
 ## Other commands
 

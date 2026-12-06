@@ -67,6 +67,8 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "_build_planner_factory",
                         lambda args, environ=None: (object, {"profile": args.profile, "model": "m",
                                                              "runtime": "fake", "auth": "none"}))
+    # Without a sign-in browser the run offers pasted sessions; tests of the browser sign-in make it available.
+    monkeypatch.setattr(guided.browser_login, "unavailable", lambda: "no display here")
 
     class Env:
         pass
@@ -349,6 +351,32 @@ def test_without_a_file_sessions_can_be_pasted_for_access_control_findings(with_
     assert "user-a: Cookie and Authorization taken; checked at /rest/basket/1" in out
     assert "cookie-1" not in out and "sig-1" not in out + env.calls[0][1]
     assert "It does not include the pasted sessions" in env.calls[0][1]
+
+
+def test_where_a_browser_can_open_the_accounts_are_signed_in_there_instead(with_resource, monkeypatch):
+    env = with_resource
+    monkeypatch.setattr(guided.browser_login, "unavailable", lambda: None)
+    rc, args, prompts, out = env.go("")                          # Enter: yes
+    assert rc == 0 and prompts == ["Sign in user-a and user-b in a browser? [Y/n]: "]
+    assert args.browser_login and env.pasted.prompts == [] and env.kws[0]["pasted"] is None
+    assert "1 access-control finding needs 2 signed-in users" in out and "Chrome window" in out
+    assert "outside the scope and limits" in out
+    parts = shlex.split(env.calls[0][1])
+    assert "--browser-login" in parts and "--non-interactive" not in parts and "--yes" not in parts
+    rc, args, prompts, _ = env.go("n")
+    assert rc == 0 and not args.browser_login and env.pasted.prompts == []     # no paste offer after a no
+
+
+def test_with_browser_login_given_no_identities_file_is_asked_for(env, monkeypatch):
+    monkeypatch.setattr(guided.browser_login, "unavailable", lambda: None)
+    (env.run / "identities.yaml").write_text(yaml.safe_dump(IDENTITY))
+    rc, args, prompts, _ = env.go(extra=["--browser-login"])
+    assert rc == 0 and prompts == [] and args.identities is None and args.browser_login
+
+
+def test_where_no_browser_can_open_the_paste_offer_says_why(with_resource):
+    rc, _, _, out = with_resource.go("n")
+    assert rc == 0 and "A sign-in in a browser the run opens is not possible here: no display here." in out
 
 
 def test_a_pasted_request_to_another_site_is_refused_and_asked_again(with_resource):

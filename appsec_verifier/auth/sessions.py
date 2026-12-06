@@ -1,11 +1,13 @@
 """Obtain and cache a session per test identity, and return the headers to
-attach to target requests (VER-016, VER-028, VER-040, VER-062).
+attach to target requests (VER-016, VER-028, VER-040, VER-062, VER-069).
 
 A session is the set of headers an identity attaches to its own origin
 (`target_origin`, else the target base URL), with an optional expiry. It comes
 from environment variables (`bearer`, `basic`, `session`), from a login the
-Verifier performs (`form`, the OIDC grants), or from the operator's login
-program (`command`, see program.py). Secret values are named by `*_env`
+Verifier performs (`form`, the OIDC grants), from the operator's login
+program (`command`, see program.py), or from the operator's own sign-in in a
+browser the Verifier opens (`browser`, see browser_login.py), which no
+identities file names: the run builds such identities itself. Secret values are named by `*_env`
 variables (or `headers_env`), a user name by `username_env`; the `env`
 mapping may also hold values the operator entered hidden in an interactive run. Values are never logged,
 returned in any structure other than the request header, or placed in a report
@@ -19,7 +21,8 @@ URL the scope allows for authentication. The authorization-code and
 device-code flows need a person: they run only while `ui` is set and before
 `end_interactive()`, which the run calls before its first finding; later such
 a session that cannot be renewed makes its identity unavailable, without a
-prompt (VER-028).
+prompt (VER-028). A browser sign-in also needs a person, but is renewed from
+its browser state without one.
 
 A session is obtained once per role and reused. A declared login-cookie check may repeat a configured form
 login once per role, retaining only the issuing requests and value-free cookie observations (VER-062).
@@ -73,7 +76,8 @@ RENEW_MARGIN_S = 60                      # renew a session this long before it e
 _FORM_REDIRECTS = 5                      # redirects an HTML form login follows within its origin
 _HTML_ACCEPT = "text/html,application/xhtml+xml,*/*;q=0.8"
 INTERACTIVE_METHODS = ("oidc-authorization-code", "oidc-device-code")
-LOGIN_METHODS = ("form", "oidc-password", "oidc-client-credentials", *INTERACTIVE_METHODS, "command")
+BROWSER_METHOD = "browser"      # built by the run, never named in an identities file (VER-069)
+LOGIN_METHODS = ("form", "oidc-password", "oidc-client-credentials", *INTERACTIVE_METHODS, "command", BROWSER_METHOD)
 STATIC_METHODS = ("bearer", "basic", "session")
 
 _HEADER_NAME = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,64}$")
@@ -179,7 +183,7 @@ def _locked(method):
 
 class SessionManager:
     def __init__(self, identities: list[dict], http, *, env=None, ui=None, base_dir=None,
-                 clock=time.time, sleep=time.sleep, run_program=None, target: str | None = None):
+                 clock=time.time, sleep=time.sleep, run_program=None, target: str | None = None, browser=None):
         self._by_role = {i["role"]: i for i in identities if i.get("role")}
         self._http = http                      # GuardedHttpClient
         self._target = target                  # the target URL, which an HTML form login is checked against
@@ -192,6 +196,8 @@ class SessionManager:
         self._clock = clock
         self._sleep = sleep
         self._run_program = run_program
+        self._browser = browser                # BrowserSignIn of the run's browser sign-ins (VER-069), else None
+        self._stale: dict[str, dict] = {}      # role -> the browser session a 401 rejected, until it is renewed
         self._cache: dict[str, Session] = {}
         self._refresh: dict[str, str] = {}     # role -> refresh token, kept across invalidate()
         self._accounts: dict[str, tuple[str, str]] = {}
@@ -319,6 +325,8 @@ class SessionManager:
         if role in self._no_renewal or (method in INTERACTIVE_METHODS and self._ui is None
                                         and role not in self._refresh):
             return False
+        if method == BROWSER_METHOD and role in self._cache:
+            self._stale[role] = dict(self._cache[role].headers)
         self.invalidate(role)
         self._renewed.add(role)
         return True
@@ -562,7 +570,27 @@ class SessionManager:
             headers, expires_at = program.obtain(auth, base_dir=self._base_dir, interactive=self._ui is not None,
                                                  run=self._run_program, clock=self._clock)
             return self._with_token_facts(Session(headers, expires_at=expires_at))
+        if method == BROWSER_METHOD:
+            return self._browser_session(role, auth)
         raise AuthError(f"unknown auth method {method!r}")
+
+    def _browser_session(self, role: str, auth: dict) -> Session:
+        """VER-069: renewed from the browser state of the role's sign-in where there is one; else the operator signs
+        in, which needs a person and so happens only before the first finding. A GET the page sent and the target
+        accepted becomes the identity's check URL, where the scope allows it."""
+        if self._browser is None:
+            raise AuthError("browser: this run has no sign-in browser")
+        auth = self._by_role[role].setdefault("auth", auth)       # the check URL is kept on the identity
+        if self._browser.has_state(role):
+            captured = self._browser.renew(role, stale=self._stale.pop(role, None))
+        elif self._ui is None:
+            raise AuthError("browser needs a person to sign in, and this run cannot ask one now")
+        else:
+            captured = self._browser.sign_in(role, say=self._ui.say, enter=self._ui.enter)
+        if captured.check_url and not auth.get("check_url") and \
+                self._http.authorize(captured.check_url, "target").allowed:
+            auth["check_url"] = captured.check_url
+        return self._with_token_facts(Session(captured.headers, expires_at=captured.expires_at))
 
     def _static(self, headers: dict) -> Session:
         return self._with_token_facts(Session(headers, renewable=False))
@@ -604,6 +632,9 @@ class SessionManager:
         cookies: dict[str, str] = {}
         page, page_url = self._exchange("GET", login_url, cookies)
         form = html_login.find_form(page.text) if html_login.is_html(page) and 200 <= page.status_code < 300 else None
+        if form is None and found and _redirects_elsewhere(page, page_url):
+            raise AuthError("form login: the target URL sends the browser to another site to sign in, such as a single "
+                            "sign-on; sign in with --browser-login instead")
         if form is None and found:
             raise AuthError("form login: the target URL leads to no HTML login form; give the login endpoint with "
                             "--login-url")
@@ -772,6 +803,18 @@ class SessionManager:
             self.remember_secret(body["id_token"], "ID token")
         session.account = _account(id_claims or {})
         return self._with_token_facts(session)
+
+
+def _redirects_elsewhere(resp, url: str) -> bool:
+    """Whether `resp` to `url` is a redirect to another origin."""
+    location = (getattr(resp, "headers", None) or {}).get("Location") or \
+        (getattr(resp, "headers", None) or {}).get("location")
+    if not location or not 300 <= resp.status_code < 400:
+        return False
+    try:
+        return not same_origin(urljoin(url, location), url)
+    except ValueError:
+        return False
 
 
 def _lifetime(value) -> float | None:

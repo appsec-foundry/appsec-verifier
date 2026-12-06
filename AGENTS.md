@@ -67,7 +67,7 @@ Only the maintainer releases a version. Coding agents do not change `ENGINE_VERS
 | `run_dirs.py`, `runs.py` | without `--output`, each run's own private directory in the user data directory, and the run `--resume` continues (VER-058); the lock of a run in progress, and `runs`: list and remove runs after a yes (VER-064) |
 | `update.py`, `version_info.py` | `update`: pipx reinstall after a yes (VER-033); `--version` from the build stamp `build-info.json` (written by `setup.py`) or Git |
 | `tools/http.py` | `GuardedHttpClient`: every target request goes through scope and budget |
-| `auth/` | sessions per test identity (`sessions.py`); sign-ins in the operator's browser (`interactive.py`); the login program (`program.py`); pasted sessions and hidden input (`paste.py`) |
+| `auth/` | sessions per test identity (`sessions.py`); sign-ins in the operator's browser (`interactive.py`); the operator's sign-in in a Chrome the Verifier opens, renewed from its in-memory browser state (`browser_login.py`, VER-069); the login program (`program.py`); pasted sessions and hidden input (`paste.py`) |
 | `agent/` | agent loop and narrow tool set; model profiles (`profiles.py`), the shared action schemas and prompts (`prompts.py`), the step contract (`steps.py`), `HostPlanner` (`hosts.py`) with one `host_*.py` per CLI/API |
 | `verify/` | runner (injectable, offline-testable; with `parallel.py` several findings at the same time, VER-065), probes, proof of concept per finding (`poc.py`), report/export/annotate |
 | `schemas/`, `data/` | JSON schemas (YAML) and defaults (`limits.yaml`, `verifiable-cwes.yaml`, `model-catalog.yaml`, `anthropic-model-catalog.yaml`) |

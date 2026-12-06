@@ -21,15 +21,19 @@ is used as it is. Without one the run takes the target URL the operator types,
 and the scope is that URL's host and port, for this run only (VER-001,
 VER-004).
 
-Identities (VER-016, VER-028, VER-031, VER-040, VER-041): with --account or
---admin-account no identities file is asked for. Otherwise a credential variable the
+Identities (VER-016, VER-028, VER-031, VER-040, VER-041, VER-069): with
+--account, --admin-account or --browser-login no identities file is asked for. Otherwise a credential variable the
 identities file names but the environment lacks is asked for hidden. A file the
 run found, rather than one given with --identities, that starts login programs
 needs its own explicit yes, because a file next to a foreign assessment could
 name any program. Without an identities file, when access-control findings need
-accounts, the run offers to take each account's session from a request the
-operator copies from the browser ("Copy as cURL"); only its Cookie and Authorization are kept. Values entered or
-pasted stay in this process and are never written.
+accounts, the run offers to sign each account in in a Chrome window it opens,
+where the operator signs in, and sets --browser-login, which the equivalent
+invocation carries. Where that browser cannot open (no Playwright, Chrome or
+display), it offers instead to take each account's session from a request the
+operator copies from the browser ("Copy as cURL"); only its Cookie and
+Authorization are kept. Values entered or pasted stay in this process and are
+never written.
 
 The dialog contacts nothing, writes no file, and never widens a scope. Text from
 the assessment is untrusted (VER-005) and is shown without control characters.
@@ -50,6 +54,7 @@ import yaml
 
 from . import cli
 from .agent import DEFAULT_PROFILE, PROFILES
+from .auth import browser_login
 from .auth.paste import PasteError, ask_hidden, ask_hidden_block, session_from_curl
 from .limits import Limits
 from .preflight import printable as clean
@@ -173,7 +178,11 @@ def run_guided(args, *, interactive: bool, ask=None, out=print, environ=None, as
         if chosen is None:
             return cli.EXIT_BLOCKED
         secrets, may_paste = chosen
-        pasted = (_ask_pasted(d, args, guard, scope, plans, secrets) if may_paste else []) or None
+        pasted = None
+        if may_paste and (why := browser_login.unavailable()) is None:
+            _ask_browser(d, args, scope, plans)
+        elif may_paste:
+            pasted = _ask_pasted(d, args, guard, scope, plans, secrets, why=why) or None
         if not _ask_output(d, args):
             return cli.EXIT_BLOCKED
     except Cancelled:
@@ -317,6 +326,8 @@ def _ask_identities(d: Dialog, args, guard: ScopeGuard, environ, assessment: Pat
 
     if getattr(args, "account", None) or getattr(args, "admin_account", None):
         return secrets, False            # accounts on the command line; verify asks their passwords (VER-041)
+    if getattr(args, "browser_login", False):
+        return secrets, False            # signed in in the browser by the operator (VER-069)
     if args.identities:
         identities, errors = check(args.identities)
         if errors:
@@ -347,25 +358,36 @@ def _ask_identities(d: Dialog, args, guard: ScopeGuard, environ, assessment: Pat
         d.out("  set missing variables and start again, or choose another file or 'none'")
 
 
-def _ask_pasted(d: Dialog, args, guard: ScopeGuard, scope: dict, plans, secrets: dict) -> list[dict]:
-    """Identities with method session from requests the operator copies from the browser, when there is no
-    identities file and selected access-control findings need accounts (VER-010, VER-031): the roles their test
-    resources in the scope name or, without those, the accounts the run's comparisons use, one normal account and
-    in intrusive mode a second, offered only when they let a finding be tested."""
-    from .auth.accounts import NORMAL_ROLE
+def _ask_browser(d: Dialog, args, scope: dict, plans) -> None:
+    """When there is no identities file and selected access-control findings need accounts, offer to sign each in in
+    a Chrome window the run opens, where the operator signs in (VER-031, VER-069): the roles of cli._session_roles.
+    A yes sets --browser-login, so verify signs them in after the confirmation and the equivalent invocation
+    carries it."""
+    roles, need = cli._session_roles(args, cli._select(args, plans), scope, args.source)
+    if not need:
+        return
+    one = len(roles) == 1
+    d.out(f"{len(need)} access-control finding{' needs' if len(need) == 1 else 's need'} "
+          f"{'a signed-in user' if one else f'{len(roles)} signed-in users'}, and there is no identities file. "
+          f"After the confirmation the run can open a Chrome window at {clean(scope['base_url'])} for "
+          f"{'the' if one else 'each'} user, where you sign in yourself, also through single sign-on; it then takes "
+          "only that site's cookies and Authorization header, for this run only. The window's requests are your own "
+          "sign-in, outside the scope and limits of the run.")
+    names = [clean(r) for r in roles]
+    shown = names[0] if one else f"{', '.join(names[:-1])} and {names[-1]}"
+    args.browser_login = d.yes(f"Sign in {shown} in a browser?", default=True)
 
-    selected = [p for p in cli._select(args, plans) if p.status == "dynamic" and p.cls == "access-control"]
-    resources = [r for r in scope.get("test_resources", []) if any(p.id == r.get("finding_id") for p in selected)]
-    roles = sorted({str(r) for res in resources if not res.get("anonymous_only")
-                    for r in [*res.get("allowed_roles", []), *res.get("denied_roles", [])]} - {"anonymous"})
-    need = {r["finding_id"] for r in resources}
-    if not roles:
-        roles = [f"{NORMAL_ROLE}-{n}" for n in range(1, 3 if args.allow_intrusive else 2)]
-        need = {p.id for p in selected if cli._blocker(
-            p, identities=[{"role": r} for r in roles], browser=None, listener=None, scope=scope,
-            safe=not args.allow_intrusive, source=args.source) is None}
+
+def _ask_pasted(d: Dialog, args, guard: ScopeGuard, scope: dict, plans, secrets: dict, *,
+                why: str | None = None) -> list[dict]:
+    """Identities with method session from requests the operator copies from the browser, when there is no
+    identities file, the sign-in browser cannot open (`why`), and selected access-control findings need accounts
+    (VER-010, VER-031): the roles of cli._session_roles, offered only when they let a finding be tested."""
+    roles, need = cli._session_roles(args, cli._select(args, plans), scope, args.source)
     if not need:
         return []
+    if why:
+        d.out(f"A sign-in in a browser the run opens is not possible here: {clean(why)}.")
     target, one = scope["base_url"], len(roles) == 1
     d.out(f"{len(need)} access-control finding{' needs' if len(need) == 1 else 's need'} "
           f"{'a signed-in user' if one else f'{len(roles)} signed-in users'}, and there is no identities file. "
@@ -443,12 +465,14 @@ _FLAGS = (("print_results", "--print"), ("resume", "--resume"), ("overwrite", "-
           ("read_only", "--read-only"), ("declared_access_only", "--declared-access-only"),
           ("dry_run", "--dry-run"), ("headful", "--headful"), ("test_all", "--test-all"),
           ("show_costs", "--show-costs"), ("strict_severity", "--strict-severity"),
-          ("no_earlier_hints", "--no-earlier-hints"))
+          ("no_earlier_hints", "--no-earlier-hints"), ("browser_login", "--browser-login"))
 
 
 def equivalent_invocation(args) -> str:
     """The `verify` command line that runs the same settings without questions,
-    for CI: --non-interactive with --yes standing in for the confirmation (VER-002)."""
+    for CI: --non-interactive with --yes standing in for the confirmation (VER-002).
+    With --browser-login it keeps both out, because the sign-in needs a person at
+    the terminal (VER-028, VER-069)."""
     parts = ["appsec-verifier", "verify", "--assessment", str(args.assessment)]
     for attr, flag in _VALUE_OPTIONS:
         value = getattr(args, attr, None)
@@ -458,5 +482,6 @@ def equivalent_invocation(args) -> str:
         for value in getattr(args, attr, None) or []:
             parts += [flag, str(value)]
     parts += [flag for attr, flag in _FLAGS if getattr(args, attr, False)]
-    parts += ["--non-interactive", "--yes"]
+    if not getattr(args, "browser_login", False):
+        parts += ["--non-interactive", "--yes"]
     return " ".join(shlex.quote(p) for p in parts)
