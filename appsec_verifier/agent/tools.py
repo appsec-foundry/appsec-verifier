@@ -145,6 +145,29 @@ def _variant_catalog(variants: list[dict], cap: int = 6) -> str:
     return "; ".join(seen)
 
 
+_ACCESS_FORMS = ("resource", "owner", "reference", "signed_in", "existing")
+
+
+def _declaration_problems(plan: dict, cap: int = 4) -> str:
+    """What makes `plan` break the experiment schema, in plain words and at most `cap` problems, so one revision
+    can fix them all (VER-043). The step contract has already checked each argument; what is left are the
+    conditions between arguments, such as the fields a kind requires or the one form of an access-control plan."""
+    problems = []
+    for error in sorted(Draft202012Validator(PLAN_SCHEMA).iter_errors(plan), key=lambda e: list(map(str, e.path))):
+        where = "/".join(map(str, error.absolute_path))
+        if error.validator == "oneOf" and not where and plan.get("kind") == "access-control":
+            named = [f for f in _ACCESS_FORMS if f in plan]
+            text = ("an access-control plan names exactly one of " + ", ".join(_ACCESS_FORMS)
+                    + (f"; this one names {', '.join(named)}" if named else "; this one names none"))
+        elif error.validator == "required" and not where:
+            text = f"{error.message} for this plan" + (f" (kind {plan['kind']})" if plan.get("kind") else "")
+        else:
+            text = (f"{where}: " if where else "") + " ".join(str(error.message).split())[:160]
+        if text not in problems:
+            problems.append(text)
+    return "; ".join(problems[:cap])
+
+
 def _resolve_variant(variants: list[dict], supplied: str) -> tuple[dict | None, str]:
     """Match `supplied` to a declared variant id, forgivingly.
 
@@ -316,7 +339,7 @@ class AgentTools:
         if isinstance(plan.get("fixed"), dict) and "query" in plan["fixed"] and "params" not in plan["fixed"]:
             plan = {**plan, "fixed": {("params" if k == "query" else k): v for k, v in plan["fixed"].items()}}
         if not Draft202012Validator(PLAN_SCHEMA).is_valid(plan):
-            raise ToolError("invalid experiment declaration")
+            raise ToolError("invalid experiment declaration: " + _declaration_problems(plan))
         # VER-011: up to three candidate templates; the first is checked and run now, the others only when its
         # controls show that it did not form a valid statement, a server error or an engine error in an answer
         # (next_candidate). A returned-marker plan's candidates are its column counts. A write runs only the first:

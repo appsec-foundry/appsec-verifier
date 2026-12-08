@@ -532,7 +532,8 @@ _REFUSED = (
      r"|a GET the finding does not name", "a request this finding may not send"),
     (r"no recorded response|context field is unavailable|JSON pointer cannot be read",
      "a look-up of something that was not recorded"),
-    (r"invalid \S+ arguments|declare the observation|needs a baseline", "an incomplete test plan or step"),
+    (r"invalid \S+ arguments|invalid experiment declaration|declare the observation|needs a baseline",
+     "an incomplete test plan or step"),
     (r"navigation failed or was blocked", "a page the proof browser could not open"),
 )
 # An experiment's reason in plain words where the check's own wording is technical (agent/experiments.py).
