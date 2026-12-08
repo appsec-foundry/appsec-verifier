@@ -187,6 +187,8 @@ pipx inject appsec-verifier playwright==1.64.1
 pipx inject appsec-verifier 'anthropic>=0.87,<1'
 ```
 
+If pipx reports that the package requires a different Python, pipx is using an older interpreter; pass a newer one, for example `pipx install --python python3.12 git+https://github.com/appsec-foundry/appsec-verifier.git`.
+
 The proof browser uses the installed Google Chrome and starts it without network access, which needs Linux with `unshare` (util-linux) and unprivileged user namespaces. Elsewhere XSS findings cannot be confirmed. For the CLI profiles, install the CLI and log in (`claude`, `codex login`, `copilot login`).
 
 In a checkout, `make install` replaces your pipx installation with the latest `main` from GitHub, using Python 3.12; `appsec-verifier update` then follows `main`. It does not install the checkout itself.
