@@ -14,13 +14,18 @@ Prompted by the maintainer: Juice Shop runs still end `inconclusive` for many fi
 
 The common shape behind these exits: one agent gets one attempt of twelve steps for a variant. Orientation (context and source reads), refused steps and the proof itself share those steps, and every gate refuses with a rule, often without the form it would accept. A refusal costs a step and counts toward stagnation, so an agent that has to find the accepted form by trial runs out before it reaches the proof. An inconclusive result is final; nothing uses what the attempt learned.
 
-The example run's T-039 (key files served without authorisation) shows it. The assessment's variant declares `GET /encryptionkeys/:file` with no inputs:
+The example run's T-039 (key files served without authorisation) shows it. The route it tested was `/encryptionkeys/:file`, from a list that declared no input at the placeholder:
 
 1. `plan_test` with `/encryptionkeys/jwt.pub`: refused by the controller, "request may only use the finding's declared variant inputs: no inputs declared", because the segment at the placeholder counted as a path input.
 2. `http_request` of the file: refused, an exposure finding only reads through the comparison plan.
 3. `plan_test` with `/encryptionkeys/:file`: refused by the tool, "the comparison sends one concrete GET … every placeholder filled in".
 
-No form of the plan could be accepted. Reproduced offline on 6fd8bbd: both forms are still refused whenever a variant declares its request with an `inputs` list.
+No form of the plan could be accepted.
+
+Checked offline on 6fd8bbd, the dead end depends on where the route comes from:
+
+- A route the Verifier finds in a source registration now lists its placeholders as path inputs, so T-039 as it would run today with `--source` is already accepted on main. The November run predates that; this fix is not what helps T-039 there.
+- A route whose `inputs` list leaves its placeholder out is still refused in both forms on main: an assessment variant that names only body or query inputs on such a route, and a `derive_request` result whose inputs omit the placeholder. In the example assessments that is 3 of 52 Juice Shop variants (T-002 `PUT /rest/basket/{id}/coupon/{coupon}`, T-026 `PUT /api/Products/:id`, T-051 `PUT /rest/products/:id/reviews`) and 1 of 23 DVWA variants (T-035 `PUT /vulnerabilities/api/v2/user/{id}`), all writes, so they matter in intrusive runs. How often agents derive requests without the placeholder is not measured.
 
 ## Done: refusals that lead to an accepted form (fix, no new requirement)
 
@@ -28,11 +33,11 @@ These restore what VER-036 and VER-043 already promise, that a refusal names its
 
 | Change | Where | Test |
 | --- | --- | --- |
-| A test plan's concrete segment at a placeholder of its route fills the route and adds no input; it counts against the declared inputs only in `path_inputs`. Removes the T-039 dead end for every plan form on a route with a placeholder (comparison, existing record, injection plans whose sink is elsewhere). A request still has to carry every declared input, and an undeclared query input stays refused. | `Controller._target` | `test_a_variant_route_with_a_placeholder_takes_a_concrete_comparison_path`, `test_a_plan_fills_its_route_placeholder_but_adds_no_undeclared_input` |
+| A test plan's concrete segment at a placeholder of its route fills the route and adds no input; it counts against the declared inputs only in `path_inputs`. Removes the dead end for every plan form on such a route (comparison, existing record, injection plans whose sink is elsewhere); see above for which routes still had it. A request still has to carry every declared input, and an undeclared query input stays refused. | `Controller._target` | `test_a_variant_route_with_a_placeholder_takes_a_concrete_comparison_path`, `test_a_plan_fills_its_route_placeholder_but_adds_no_undeclared_input` |
 | "request does not match the accepted test plan" names the plan's request and the way out: send it, or declare a new plan for another request (T-010 step 10 in run 143). | `Controller._target` | `test_a_request_outside_the_accepted_plan_names_the_plan_and_the_way_out` |
 | "invalid experiment declaration" names up to four conditions the plan misses: a field its kind requires, the one form an access-control plan takes and which it named, a field that is not allowed. Before, the agent got the bare refusal and could only guess. | `AgentTools.plan_test`, `_declaration_problems` | `test_an_invalid_declaration_names_what_to_change`, `test_a_plan_without_any_access_form_names_the_forms` |
 
-Not covered: refusals whose accepted form the code cannot compute (a route the finding does not name, a write in safe mode) keep their current text, which already lists the allowed routes or the mode. Whether the fix moves results in a live run is not measured; a Juice Shop run with T-039 and T-010 will show it.
+Not covered: refusals whose accepted form the code cannot compute (a route the finding does not name, a write in safe mode) keep their current text, which already lists the allowed routes or the mode. Whether the fix moves results in a live run is not measured; an intrusive Juice Shop run with T-026, T-051 and T-010 will show it. The fix is small against the number of inconclusive results: the larger levers are the proposals below.
 
 ## Proposed next steps (need a requirement first)
 
