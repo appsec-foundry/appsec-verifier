@@ -968,3 +968,32 @@ def test_an_experiment_on_a_write_needs_intrusive_mode(tmp_path):
     # Intrusive mode accepts the same write-based plan.
     assert mk(safe=False).plan_test(**plan_write)["accepted"] is True
     assert mk(safe=True).plan_test(**{**plan_write, "method": "GET"})["accepted"] is True    # read is OK in safe
+
+
+def test_a_plan_fills_its_route_placeholder_but_adds_no_undeclared_input(tmp_path):
+    """The segment at a route placeholder names the record a plan tests; it adds no input to the finding's request,
+    so an injection plan on GET /api/items/7 is accepted for a variant on /api/items/:id whose sink is the query
+    input q. The request itself must still carry the declared sink, and an undeclared input stays refused."""
+    ctx = context(tmp_path)
+    ctx.plan.verification_context = {"variants": [{"id": "v", "request": {
+        "method": "GET", "path": "/api/items/:id", "inputs": [{"location": "query", "name": "q"}]}}]}
+    c = Controller(ctx)
+    c.before("plan_test", {"kind": "boolean", "path": "/api/items/7", "input_location": "params", "input_name": "q"})
+    with pytest.raises(ToolError, match="may only use the finding's declared variant inputs: query:q"):
+        c.before("plan_test", {"kind": "boolean", "path": "/api/items/7?other=1"})
+    with pytest.raises(ToolError, match="must carry the finding's declared variant inputs: query:q"):
+        c.before("http_request", {"path": "/api/items/7"})
+    c.before("http_request", {"path": "/api/items/7?q=benign"})
+
+
+def test_a_request_outside_the_accepted_plan_names_the_plan_and_the_way_out(tmp_path):
+    """T-010: the refusal names the plan's request, so the agent sends it or declares a new plan, instead of
+    trying the refused request again."""
+    ctx = context(tmp_path)
+    ctx.plan.verification_context = {"variants": [{"id": "v", "request": {"method": "GET", "path": "/api/Cards/:id"}},
+                                                  {"id": "w", "request": {"method": "GET", "path": "/api/Cards"}}]}
+    c = Controller(ctx)
+    c.plan = {"kind": "access-control", "path": "/api/Cards", "method": "GET", "existing": "account-1"}
+    with pytest.raises(ToolError, match=r"does not match the accepted test plan \(GET /api/Cards\); send that "
+                                        r"request, or declare a new plan_test"):
+        c.before("http_request", {"path": "/api/Cards/5"})

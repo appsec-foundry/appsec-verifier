@@ -807,3 +807,25 @@ def test_the_prompt_names_only_the_proofs_the_run_allows(identities, safe, scope
     assert expected in prompt and M not in prompt
     assert ("Own-resource proof" in prompt) == (expected == "Own-resource proof")
     assert ("Privileged-function proof" in prompt) == (expected == "Privileged-function proof")
+
+
+@pytest.mark.parametrize("extra, named", [
+    ({"reference": "admin-1", "change": CHANGE}, "'owner' is a required property for this plan (kind access-control)"),
+    ({"owner": "account-2", "reference": "admin-1"},
+     "an access-control plan names exactly one of resource, owner, reference, signed_in, existing; this one names "
+     "owner, reference"),
+    ({"owner": "account-2", "second_marker": "mine"}, "Additional properties are not allowed ('second_marker'"),
+])
+def test_an_invalid_declaration_names_what_to_change(tmp_path, extra, named):
+    """VER-043: a declaration the experiment schema refuses says why, so one revision can fix it, instead of the
+    bare refusal the agent could only guess at."""
+    with pytest.raises(ToolError, match="invalid experiment declaration: ") as refused:
+        _tools(tmp_path).plan_test(**_plan_args(**extra))
+    assert named in str(refused.value)
+
+
+def test_a_plan_without_any_access_form_names_the_forms(tmp_path):
+    args = {k: v for k, v in _plan_args(owner="account-2").items() if k != "owner"}
+    with pytest.raises(ToolError, match="names exactly one of resource, owner, reference, signed_in, existing; this "
+                                        "one names none"):
+        _tools(tmp_path).plan_test(**args)

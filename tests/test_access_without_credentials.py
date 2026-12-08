@@ -611,3 +611,20 @@ def test_the_report_says_why_a_comparison_has_its_verdict(tmp_path):
         assert closing in text and "**Expected access:**" not in text      # the rule line names it once
         roles = [line.split(" · ")[0].strip("*") for line in text.splitlines() if " · step " in line and "**" in line]
         assert roles == ["Normal request", "Attack", "Control"]
+
+
+@pytest.mark.parametrize("inputs", [[], [{"location": "query", "name": "format"}]])
+def test_a_variant_route_with_a_placeholder_takes_a_concrete_comparison_path(tmp_path, inputs):
+    """T-039 with a declared variant: the comparison needs one concrete path, and the segment that fills the
+    route's placeholder is not an undeclared input, so the plan is accepted instead of being refused in both forms.
+    An input the variant does not declare stays refused."""
+    tools = _tools(tmp_path, cwe="CWE-538")
+    tools.ctx.plan = replace(tools.ctx.plan, endpoints=(Endpoint("GET", "/encryptionkeys/:file", None),))
+    tools.ctx.plan.verification_context = {"variants": [{"id": "variant-001", "request": {
+        "method": "GET", "path": "/encryptionkeys/:file", "inputs": inputs}}]}
+    controller = Controller(tools.ctx)
+    plan = {**_args(), "path": "/encryptionkeys/jwt.pub"}
+    controller.before("plan_test", plan)
+    assert tools.plan_test(**plan)["accepted"] is True
+    with pytest.raises(ToolError, match="declared variant inputs"):
+        controller.before("plan_test", {**plan, "path": "/encryptionkeys/jwt.pub?other=1"})

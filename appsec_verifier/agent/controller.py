@@ -234,7 +234,10 @@ class Controller:
                 and not owner_write and not change_write and not listing and (
             not self._matches(self.plan["path"], route_path) or method != self.plan.get("method", "GET")
         )):
-            raise ToolError("request does not match the accepted test plan")
+            # Name the plan's request and the way out, so the agent does not try the refused request again.
+            raise ToolError(f"request does not match the accepted test plan "
+                            f"({self.plan.get('method', 'GET')} {_clip(self.plan['path'], 120)}); send that request, "
+                            f"or declare a new plan_test for another request of this finding")
         if name == "http_request" and self.plan:
             plan = self.plan
             if plan.get("kind") in ("boolean", "timing"):
@@ -299,10 +302,13 @@ class Controller:
             if name == "browser_check":
                 query |= {k for k, _ in parse_qsl(urlsplit(urlsplit(path).fragment).query)}
             # A path input is supplied by path_inputs or, like a query input in the URL, by a concrete segment at
-            # its placeholder in the route.
+            # its placeholder in the route. A plan names the record or file it tests by such a segment; that fills
+            # the route the finding names and adds no input to it, so it counts against a plan's declared inputs
+            # only when the plan names it in path_inputs. Otherwise a plan whose form needs a concrete path, such
+            # as the comparison without credentials (VER-057), could not be declared on a route with a placeholder.
+            filled = set(path_values(self._resolved(r["path"]), self._resolved(path)))
             supplied = {"query": query, "json": set(args.get("json") or {}), "form": set(args.get("form") or {}),
-                        "path": set(args.get("path_inputs") or {})
-                        | set(path_values(self._resolved(r["path"]), self._resolved(path)))}
+                        "path": set(args.get("path_inputs") or {}) | (filled if name != "plan_test" else set())}
             if name == "plan_test":
                 if all(supplied[k] <= names[k] for k in ("query", "json", "form", "path")):
                     return
