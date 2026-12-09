@@ -622,7 +622,7 @@ def test_marker_controls_builds_only_null_and_a_concatenated_marker():
 
 @pytest.mark.parametrize("template, reason", [
     ("1 || {{predicate}}", "contains no ||"),
-    ("2 && {{predicate}}", "starts with the baseline"),
+    ("2 && {{predicate}}", "must start with the baseline '1'"),
     ("1 + {{predicate}}", "join {{predicate}} to the baseline with &&"),
     ("1 && {{predicate}} && {{predicate}}", "exactly one {{predicate}} placeholder"),
 ])
@@ -642,12 +642,30 @@ def test_a_refused_quoted_javascript_template_points_to_a_control_pair_for_the_s
 
     with pytest.raises(ValueError) as refused:
         js_controls({"baseline": "1", "js_predicate_template": "abc' && {{predicate}} && 'x'=='x"})
-    assert "second context, declare your own positive and negative values without a template" in str(refused.value)
+    assert "second context, you may instead declare your own positive and negative values without a template" \
+        in str(refused.value)
     history = boolean_history()
     for h in history[1:]:
         h["_body"] = '{"result":"fixture-record"}'
     assert "another template or your own positive and negative values" in check(
         history, verdict="not-reproducible").rationale
+
+
+def test_a_template_that_does_not_start_with_the_baseline_is_refused_with_its_start_and_a_quoted_example():
+    """VER-011, VER-043: the refusal says which part failed and gives a quoted template for the plan's own
+    baseline that the same rule accepts; a template with || is refused for the ||, not for its start."""
+    from appsec_verifier.agent.experiments import js_controls
+
+    with pytest.raises(ValueError) as refused:
+        js_controls({"baseline": "7", "js_predicate_template": "abc' && {{predicate}} && 'xyz"})
+    message = str(refused.value)
+    assert "must start with the baseline '7'" in message and "yours starts with \"abc' &&\"" in message
+    example = message.split("For example ")[1].split(". For")[0]
+    assert example == "7' && {{predicate}} && 'x'=='x"
+    assert js_controls({"baseline": "7", "js_predicate_template": example})["negative"].startswith("7' && (")
+    with pytest.raises(ValueError) as widened:
+        js_controls({"baseline": "7", "js_predicate_template": "7 && {{predicate}} || 1"})
+    assert "contains no ||" in str(widened.value) and "start with" not in str(widened.value)
 
 
 def test_javascript_predicate_controls_are_fresh_and_complementary():

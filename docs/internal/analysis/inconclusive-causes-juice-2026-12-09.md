@@ -56,6 +56,17 @@ T-122 and T-037 test the same route (`/rest/products/:id/reviews`, `id` in the p
 
 The template did not start with the baseline `1`. The refusal states the rule as if it described the template it refuses, and it does not say which part failed. The agent then sent the quoted predicate by hand (refused: not one of the plan's sink values), cited a `read_response` step and ended inconclusive. The rule is right; the message is not.
 
+The template was the second example of the CWE-943 prompt, `abc' && {{predicate}} && 'x'=='x`. That example meets the rule only for a baseline `abc`, so the prompt contradicted the code and VER-011's table (`docs/specification.md`).
+
+Done as a fix (restores VER-011, no new requirement):
+
+- The prompt now gives both examples for baseline 1: `1 && {{predicate}}` and, quoted, `1' && {{predicate}} && 'x'=='x`. The prompt grows by 8 characters, to 24,768.
+- The refusal names the plan's baseline and the template's start, and gives a quoted example for that baseline.
+- A template with `||` gets its own refusal.
+- Tests check that the prompt's examples and the refusal's example pass `js_controls`.
+
+The rule is unchanged. Model cost is a few tokens per prompt and no extra step. Whether T-037 then ends with a checked verdict is for a targeted run (`--only T-037`) to show.
+
 Orientation before the plan is now the larger cost:
 
 - T-038 spent 13 read decisions and $2.53 without sending a test request.

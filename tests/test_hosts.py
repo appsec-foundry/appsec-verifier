@@ -266,6 +266,19 @@ def test_a_nosql_finding_is_offered_the_javascript_predicate_form():
     assert "uses js_predicate_template" not in other and '"js_predicate_template"' not in other
 
 
+def test_the_javascript_predicate_examples_of_the_prompt_pass_the_template_rule():
+    """VER-011: the examples the prompt gives for baseline 1 are templates js_controls accepts for that baseline;
+    a quoted example that did not start with the baseline was copied by an agent and refused."""
+    from appsec_verifier.agent.experiments import js_controls
+
+    nosql = _injection_ctx()
+    nosql.plan.cwe = "CWE-943"
+    text = system_prompt(nosql)
+    assert "for baseline 1, 1 && {{predicate}} or, quoted, 1' && {{predicate}} && 'x'=='x," in text
+    for template in ("1 && {{predicate}}", "1' && {{predicate}} && 'x'=='x"):
+        assert js_controls({"baseline": "1", "js_predicate_template": template})["positive"].startswith("1")
+
+
 def test_the_privileged_comparison_names_what_it_cannot_prove():
     """VER-010: without writes, an ownership or missing-authentication finding has no proof in this run, and no
     proof needs a looked-up user id; the agent hears that before trying plans the tools refuse."""
