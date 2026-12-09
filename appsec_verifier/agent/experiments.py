@@ -587,10 +587,15 @@ def js_controls(plan):
     template, baseline = plan["js_predicate_template"], str(plan.get("baseline", ""))
     if template.count("{{predicate}}") != 1:
         raise ValueError("a JavaScript predicate proof needs a template with exactly one {{predicate}} placeholder")
-    if "||" in template or not baseline or not template.startswith(baseline):
-        raise ValueError("the template starts with the baseline that finds a record and contains no ||; for a "
-                         "negative verdict's second context, declare your own positive and negative values "
-                         "without a template")
+    if "||" in template:
+        raise ValueError("the template contains no ||, so that no control widens the answer beyond the baseline's "
+                         "record; join {{predicate}} with && only")
+    if not baseline or not template.startswith(baseline):
+        start = template.split("{{predicate}}")[0].strip()[:40]
+        raise ValueError(f"the template must start with the baseline {baseline!r} that finds a record, also in a "
+                         f"quoted context; yours starts with {start!r}. For example {baseline}' && {{{{predicate}}}} "
+                         f"&& 'x'=='x. For a negative verdict's second context, you may instead declare your own "
+                         f"positive and negative values without a template")
     before, after = (part.strip() for part in template.split("{{predicate}}"))
     if not (before.endswith("&&") or after.startswith("&&")):
         raise ValueError("join {{predicate}} to the baseline with &&, for example 1 && {{predicate}}")
@@ -1225,6 +1230,12 @@ def injection_ready(ctx, history, steps):
                     "next": "revise the plan with a corrected template, or submit the verdict the evidence supports"
                     + ("" if plan.get("error_probe") or plan.get("name_template") or plan.get("kind") != "boolean"
                        else ". " + NEGATIVE_CONTEXTS)}
+    # VER-043: when the recorded experiments already meet a negative verdict, say which steps to cite, as for a
+    # confirmation; the experiment that just ran need not be one of them.
+    from .proof import negative_ready
+
+    if ready := negative_ready(ctx, history, (plan_step, steps)):
+        feedback["negative_ready"] = ready
     stop = stopped_control(ctx, plan, history, steps)
     if stop is not None:
         # The stopped control, not the count of recorded controls, is what the agent and the report need to know;

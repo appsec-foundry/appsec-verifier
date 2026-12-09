@@ -1,0 +1,78 @@
+# Measurement: why the variants of a current Juice Shop run end inconclusive (2026-12-09)
+
+Follows `inconclusive-results-2026-12-08.md`, whose proposals assumed that most inconclusive variants end at the step bound. Measured offline with `tests/tools/inconclusive_causes.py` on the maintainer's run of 2026-12-09 (Verifier 8e407b4e, after PR #3; safe mode; `claude` profile, Sonnet 5.5; cost limit $10; identities account-1 and account-2, no admin account; 66 results, 4 confirmed, 5 inconclusive, 57 not attempted; $6.55 of model calls in the action log). No target or model was contacted for this analysis. One run with five undecided variants is a small sample; the conclusions below hold for this run and need a second run, preferably intrusive and with an admin account, before they are generalised.
+
+## Causes
+
+All five inconclusive variants ended at the proof check, none at the step bound, by stagnation, at the cost share, at the time limit or in safe mode.
+
+| Variant | Class | Decisions | Plan at | Reads | Refused | Proof feedback | Verdict refused | What the check said last | Cause |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- | --- | --- |
+| T-037 v1 | injection | 9 | 2 | 0 | 0 | 2 | not-reproducible | the cited experiment of step 26 (a timing plan) has no true and false controls | negative verdict cites steps the check does not take |
+| T-038 v1 | injection | 12 | 7 | 1 | 1 | 2 | not-reproducible | step 5 precedes every plan (the same feedback twice) | negative verdict cites steps the check does not take, and one declared context only |
+| T-038 v2 | injection | 12 | 4 | 4 | 1 | 2 | not-reproducible | true and false controls answer differently, so no negative result | the evidence does not support a negative; correctly undecided |
+| T-054 v1 | access control | 10 | 8 | 0 | 1 | 2 | confirmed | a privileged comparison needs a privileged account | prerequisite: the run had no admin account |
+| T-058 v1 | access control | 12 | 1 | 3 | 2 | 1 | confirmed | cite account-1's read of its own record | prerequisite: no owner anchor (`whoami` answers an empty user, handover task 8); the step bound also cut the second repair |
+
+Decisions are model decisions of the agent loop; reads are `read_context`, `read_source`, `read_response`, `check_prerequisite` and similar; plan at is the decision of the first accepted plan. T-038 v1's first step was a model refusal (`model_refused`, cyber) that technical QA restarted (handover task 14); it cost one decision and the QA call.
+
+Grouped: 3 of 5 are injection negative verdicts the check refused, 2 of 5 are access-control proofs without a prerequisite the code can supply. Of the three negatives, T-037 and T-038 v1 were refused for which steps they cited, not for what the target answered; T-038 v2 was refused for what the target answered.
+
+## What the proposals of 2026-12-08 would have changed in this run
+
+| Measure | Variants affected | Variants rescued | Added model cost |
+| --- | --- | --- | --- |
+| a) Read allowance of about six outside the step bound, prompt "plan first" | T-038 v1 (+1 decision), T-038 v2 (+4), T-058 (+3) | none: T-038 v1 and v2 have no negative to prove (sanitised echo, differing controls), T-058 has no owner anchor | up to 8 more decisions in this run, about $0.70 at the run's $0.09 per decision |
+| b) Second attempt with a code-built summary | all 5 are eligible (rejected proof) | at most T-037, and only if the second agent cites what the first ignored; a code signal in the first attempt reaches the same at no extra call | about 2/3 of the first attempt per variant at a bound of 8: about $3.10 for this run, +47 % on the run's $6.55 |
+| c) Cost share by number of variants | none hit the share; T-038 used $2.23 of $2.50 for two variants | none | none |
+| d) QA follow-ups that cost steps no proof uses | QA asked in 4 of 5; one unused step in T-054; T-038 v1's 7 steps after QA are the restarted test itself | none | QA's review calls are part of the cost: for T-038 v1 $0.44 of $1.20 |
+
+None of a to d rescues a variant of this run. The measurement of 2026-11-22 (65 of 243 variants at the step bound) came from runs before the step reserve of an accepted plan (VER-015) and before PR #3; this run shows no variant at the step bound.
+
+## Where the levers are in this run
+
+1. **The agent does not act on precise feedback for a negative verdict; the code could say when the recorded steps already meet it.** T-038 v1 cited step 5, its own request before any plan, in all four verdicts ([5, 8–17]), although the feedback named step 5 twice; its controls also differed because the target echoed a sanitised id, so no citation would have made it a negative. T-037 removed step 1 after the first feedback but kept citing the timing plan of step 26 (steps 27–30) after the second feedback and after technical QA named the two boolean experiments to cite (steps 3–12 and 15–24, plans at steps 2 and 14). Those two experiments are on one input, in two declared contexts, with a stable non-empty baseline and every control answering 200 with the same empty `/data`, which is what `_injection_negative` asks. An offline replay through `check_proof`, with the history and control values from the action log and the recorded answers from `verification.yaml` (identical ETags for every answer of the same length), reproduces both refusals of the run word for word and accepts steps 3–12 and 15–24 as not reproducible: "the true and false controls answered alike in 2 declared contexts (step 2: `1 && {{predicate}}`; step 14: `1' && {{predicate}} && '1'=='1`); a syntax error the target answers like an empty result is not excluded". Either experiment alone is refused for want of a second context. Naming more conditions in the feedback (first idea of this analysis) would not have changed either variant. What VER-043 already promises for a confirmation, that the Verifier tells the agent when the recorded steps meet the proof (`proof_ready`), does not exist for a negative verdict: the experiment feedback at step 25 could have said that steps 3–12 and 15–24 meet a not-reproducible verdict.
+   Done as a fix (restores VER-043, no new requirement): the experiment feedback, and the proof feedback after a refused injection negative, carry `negative_ready` with the verdict and the steps to cite (`negative_ready` in `agent/proof.py`). Replayed on T-037 it appears at step 25 with steps 3–12 and 15–24, not after the first experiment, and again in the proof feedback. Whether the agent then cites them is for the next run to show.
+2. **Access-control prerequisites the run lacks.** T-054 needs an admin account (`--admin-account`), an option of the run; the report already says so. T-058 needs an owner anchor; handover tasks 8 (a session some applications read from a cookie) and 9 (records without an anchor) are the open causes and change credential use, so they need a requirement first.
+3. **Presentation of an inconclusive verdict.** Four of the five variants spent a decision and a model call on `presentation_request` after an inconclusive verdict that cites steps (VER-059). It rescues nothing and costs about $0.08 to $0.13 per variant; whether an inconclusive verdict needs a presentation is a separate question for VER-059.
+
+## Second run with the fix (branch at 1994b182, stopped by the operator)
+
+Same assessment, safe mode, Sonnet 5.5, $10 ceiling, now with an admin account (`admin-1`). The operator stopped the run after about 16 minutes at $8.75 of model cost, so it wrote no `verification.yaml`; `tests/tools/inconclusive_causes.py` now reads such a run from `agent-log.jsonl` alone (the terminal record's verdict and stop reason, the cited steps are not in the log). The three variants the stop ended (T-044, T-045, T-102: cause `time`, reason "the run was interrupted") are left out below.
+
+| Finding | 2026-12-09 | This run | Why |
+| --- | --- | --- | --- |
+| T-054 v1 | inconclusive | confirmed (7 decisions, $0.29) | the admin account the report asked for |
+| T-122 v1 | not attempted | not reproducible (36 steps, 9 decisions, $1.07) | `negative_ready` appeared in the experiment feedback of step 34 with steps 11–20 and 24–33; the next decision submitted exactly those and the proof passed |
+| T-037 v1 | inconclusive, proof rejected | inconclusive, proof rejected (12 decisions, 2 refused plans, $1.40) | see below: the second context never ran, so `negative_ready` had nothing to name |
+| T-038 v1 | inconclusive, proof rejected | inconclusive, agent gave up (12 decisions, 9 reads, no plan, $1.80) | searched the source eight times for an existing order id; both accounts have no orders, the admin got 403; QA then asked for the test the agent never sent |
+| T-038 v2 | inconclusive, proof rejected | inconclusive, finding cost (8 decisions, 5 reads, no plan, $0.73) | the same search again until the finding's $2.50 share ran out |
+| T-058 v1 | inconclusive, proof rejected | inconclusive, agent gave up (12 decisions, $0.99) | decisions 4–10 looked for account-1's own id (`whoami` 11 bytes, empty); the agent then read user 1 as account-1 without an own-record control |
+
+T-122 and T-037 test the same route (`/rest/products/:id/reviews`, `id` in the path) with the same first plan (`1 && {{predicate}}`). They part at the second context:
+
+- T-122 declared `1' && {{predicate}} && '1'=='1`, which was accepted.
+- T-037 declared `abc' && {{predicate}} && 'xyz`, which was refused with "the template starts with the baseline that finds a record and contains no ||; for a negative verdict's second context, declare your own positive and negative values without a template" (`js_controls` in `agent/experiments.py`).
+
+The template did not start with the baseline `1`. The refusal states the rule as if it described the template it refuses, and it does not say which part failed. The agent then sent the quoted predicate by hand (refused: not one of the plan's sink values), cited a `read_response` step and ended inconclusive. The rule is right; the message is not.
+
+The template was the second example of the CWE-943 prompt, `abc' && {{predicate}} && 'x'=='x`. That example meets the rule only for a baseline `abc`, so the prompt contradicted the code and VER-011's table (`docs/specification.md`).
+
+Done as a fix (restores VER-011, no new requirement):
+
+- The prompt now gives both examples for baseline 1: `1 && {{predicate}}` and, quoted, `1' && {{predicate}} && 'x'=='x`. The prompt grows by 8 characters, to 24,768.
+- The refusal names the plan's baseline and the template's start, and gives a quoted example for that baseline.
+- A template with `||` gets its own refusal.
+- Tests check that the prompt's examples and the refusal's example pass `js_controls`.
+
+The rule is unchanged. Model cost is a few tokens per prompt and no extra step. Whether T-037 then ends with a checked verdict is for a targeted run (`--only T-037`) to show.
+
+Orientation before the plan is now the larger cost:
+
+- T-038 spent 13 read decisions and $2.53 without sending a test request.
+- T-064 took 8 decisions before its plan, though it was confirmed.
+- T-008 needed 4 reads and 2 refused plans before its first accepted plan; on 2026-12-09 its first decision was the accepted plan.
+
+## Not measured
+
+Whether the findings are exploitable on this Juice Shop instance (several NoSQL paths depend on the application's challenge settings); intrusive runs; runs with an admin account; other targets. The DVWA runs of 2026-11-13 to 2026-11-15 predate the step reserve and PR #3 and were not used.

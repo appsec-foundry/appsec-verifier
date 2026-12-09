@@ -482,6 +482,13 @@ class AgentProbe:
 
                     if needs := _proof_needs(self.cls, governing_plan(history)[1]):
                         feedback["needs"] = needs
+                    if self.cls == "injection" and result.proof.get("claimed") in ("not-reproducible",
+                                                                                   "blocked-by-control"):
+                        from .proof import negative_ready
+
+                        # VER-043: a refused negative names the steps that already meet one, if any do.
+                        if ready := negative_ready(ctx, history):
+                            feedback["negative_ready"] = ready
                     _log(ctx, step, tool="proof_feedback", result=feedback)
                     history.append({"tool": "proof_feedback", "args": {}, "result": feedback})
                     continue

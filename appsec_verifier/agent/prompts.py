@@ -391,12 +391,12 @@ def _class_rules(ctx) -> str:
         if getattr(ctx.plan, "cwe", None) == "CWE-943":
             return _injection_rules() + (
                 "A NoSQL input spliced into a server-side JavaScript predicate such as $where, for example a path "
-                "segment, uses js_predicate_template: the baseline that finds a record, then && and one {{predicate}} "
-                "placeholder, such as 1 && {{predicate}} or abc' && {{predicate}} && 'x'=='x, never ||. The tool "
-                "generates fresh complementary predicates; the true ones must repeat the baseline's answer, the false "
-                "ones suppress it. Such an input has no engine-error probe. A query parameter may instead take "
-                "operator_challenge=nosql: the controls travel in bracket notation (q[$in][]=…), which Express 4 "
-                "and PHP turn into an object. ")
+                "segment, uses js_predicate_template: the baseline value itself, then && and one {{predicate}} "
+                "placeholder; for baseline 1, 1 && {{predicate}} or, quoted, 1' && {{predicate}} && 'x'=='x, never "
+                "||. The tool generates fresh complementary predicates; the true ones must repeat the baseline's "
+                "answer, the false ones suppress it. Such an input has no engine-error probe. A query parameter "
+                "may instead take operator_challenge=nosql: the controls travel in bracket notation (q[$in][]=…), "
+                "which Express 4 and PHP turn into an object. ")
         if getattr(ctx.plan, "cwe", None) in ("CWE-94", "CWE-95"):
             # VER-066: the name test, offered only where it applies.
             return _injection_rules() + (
