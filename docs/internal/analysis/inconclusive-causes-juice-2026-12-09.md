@@ -36,6 +36,32 @@ None of a to d rescues a variant of this run. The measurement of 2026-11-22 (65 
 2. **Access-control prerequisites the run lacks.** T-054 needs an admin account (`--admin-account`), an option of the run; the report already says so. T-058 needs an owner anchor; handover tasks 8 (a session some applications read from a cookie) and 9 (records without an anchor) are the open causes and change credential use, so they need a requirement first.
 3. **Presentation of an inconclusive verdict.** Four of the five variants spent a decision and a model call on `presentation_request` after an inconclusive verdict that cites steps (VER-059). It rescues nothing and costs about $0.08 to $0.13 per variant; whether an inconclusive verdict needs a presentation is a separate question for VER-059.
 
+## Second run with the fix (branch at 1994b182, stopped by the operator)
+
+Same assessment, safe mode, Sonnet 5.5, $10 ceiling, now with an admin account (`admin-1`). The operator stopped the run after about 16 minutes at $8.75 of model cost, so it wrote no `verification.yaml`; `tests/tools/inconclusive_causes.py` now reads such a run from `agent-log.jsonl` alone (the terminal record's verdict and stop reason, the cited steps are not in the log). The three variants the stop ended (T-044, T-045, T-102: cause `time`, reason "the run was interrupted") are left out below.
+
+| Finding | 2026-12-09 | This run | Why |
+| --- | --- | --- | --- |
+| T-054 v1 | inconclusive | confirmed (7 decisions, $0.29) | the admin account the report asked for |
+| T-122 v1 | not attempted | not reproducible (36 steps, 9 decisions, $1.07) | `negative_ready` appeared in the experiment feedback of step 34 with steps 11–20 and 24–33; the next decision submitted exactly those and the proof passed |
+| T-037 v1 | inconclusive, proof rejected | inconclusive, proof rejected (12 decisions, 2 refused plans, $1.40) | see below: the second context never ran, so `negative_ready` had nothing to name |
+| T-038 v1 | inconclusive, proof rejected | inconclusive, agent gave up (12 decisions, 9 reads, no plan, $1.80) | searched the source eight times for an existing order id; both accounts have no orders, the admin got 403; QA then asked for the test the agent never sent |
+| T-038 v2 | inconclusive, proof rejected | inconclusive, finding cost (8 decisions, 5 reads, no plan, $0.73) | the same search again until the finding's $2.50 share ran out |
+| T-058 v1 | inconclusive, proof rejected | inconclusive, agent gave up (12 decisions, $0.99) | decisions 4–10 looked for account-1's own id (`whoami` 11 bytes, empty); the agent then read user 1 as account-1 without an own-record control |
+
+T-122 and T-037 test the same route (`/rest/products/:id/reviews`, `id` in the path) with the same first plan (`1 && {{predicate}}`). They part at the second context:
+
+- T-122 declared `1' && {{predicate}} && '1'=='1`, which was accepted.
+- T-037 declared `abc' && {{predicate}} && 'xyz`, which was refused with "the template starts with the baseline that finds a record and contains no ||; for a negative verdict's second context, declare your own positive and negative values without a template" (`js_controls` in `agent/experiments.py`).
+
+The template did not start with the baseline `1`. The refusal states the rule as if it described the template it refuses, and it does not say which part failed. The agent then sent the quoted predicate by hand (refused: not one of the plan's sink values), cited a `read_response` step and ended inconclusive. The rule is right; the message is not.
+
+Orientation before the plan is now the larger cost:
+
+- T-038 spent 13 read decisions and $2.53 without sending a test request.
+- T-064 took 8 decisions before its plan, though it was confirmed.
+- T-008 needed 4 reads and 2 refused plans before its first accepted plan; on 2026-12-09 its first decision was the accepted plan.
+
 ## Not measured
 
 Whether the findings are exploitable on this Juice Shop instance (several NoSQL paths depend on the application's challenge settings); intrusive runs; runs with an admin account; other targets. The DVWA runs of 2026-11-13 to 2026-11-15 predate the step reserve and PR #3 and were not used.

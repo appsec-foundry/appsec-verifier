@@ -111,3 +111,18 @@ def test_the_summary_names_each_cause_once(tmp_path, capsys):
     assert causes.main([str(run)]) == 0
     out = capsys.readouterr().out
     assert "Undecided variants: 1" in out and out.count("| attempts-without-plan | 1 |") == 1
+
+
+def test_a_stopped_run_without_a_report_is_read_from_the_action_log_alone(tmp_path):
+    records = [
+        _record("T-1", 1, 0, tool="read_source", note="n", model=[{"usd": 0.1}]),
+        _record("T-1", 2, 1, verdict="confirmed", rationale="ok", limits_hit=None),
+        _record("T-2", 1, 2, tool="plan_test", args={"variant": "v2"}, result={"accepted": True}, note="n"),
+        _record("T-2", 2, 3, stopped="finding-cost", reason="per-finding spend cap reached"),
+        _record("T-3", 1, 4, tool="search_source", note="n"),
+    ]
+    (tmp_path / "agent-log.jsonl").write_text("".join(json.dumps(r) + "\n" for r in records), encoding="utf-8")
+    rows = _by_finding(causes.classify(tmp_path, include_all=True))
+    assert rows["T-1"]["cause"] == "decided"
+    assert (rows["T-2"]["variant"], rows["T-2"]["cause"], rows["T-2"]["plan_at"]) == ("v2", "finding-cost", 1)
+    assert (rows["T-3"]["verdict"], rows["T-3"]["cause"], rows["T-3"]["reads"]) == ("aborted", "aborted", 1)

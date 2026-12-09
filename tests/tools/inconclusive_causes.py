@@ -1,5 +1,7 @@
 """Classify each undecided variant of a run by why it ended, from verification.yaml and agent-log.jsonl.
 
+A run stopped before it wrote verification.yaml is read from agent-log.jsonl alone.
+
 Offline and read-only: reads the two files of one run directory, contacts nothing, calls no model. Every
 inconclusive variant, and every variant a write refused in safe mode after its agent ran, gets exactly one cause:
 
@@ -15,6 +17,7 @@ inconclusive variant, and every variant a write refused in safe mode after its a
     prerequisite           a runtime prerequisite or an access rule was missing
     probe-failed           the Verifier itself failed
     agent-gave-up          the agent's own inconclusive verdict, none of the above
+    aborted                the run ended before this agent run did (log-only analysis)
 
 Per variant it also counts, from the action log: model decisions, decisions up to and including the first
 accepted plan, orientation reads, refused steps, QA follow-ups and the steps after them that the result's proof
@@ -182,6 +185,8 @@ def cause(result: dict, m: dict | None) -> tuple[str, str]:
     rationale = " ".join(str(result.get("rationale") or "").split())
     observations = [str(o) for o in result.get("observations") or []]
     proof = result.get("proof") or {}
+    if result.get("verdict") == "aborted":
+        return "aborted", ""
     if limit == "attempts":
         planned = (m or {}).get("plan_at") is not None or bool(proof.get("kind"))
         return ("attempts-with-plan" if planned else "attempts-without-plan"), ""
@@ -212,10 +217,29 @@ def cause(result: dict, m: dict | None) -> tuple[str, str]:
     return "agent-gave-up", ""
 
 
+def _from_log(segs: dict[str, list[list[dict]]]) -> list[dict]:
+    """Results rebuilt from the action log alone, for a run stopped before it wrote verification.yaml: the verdict,
+    rationale and limit of each run's terminal record (a stop's reason counts as its limit), the variant of its
+    first plan, and `aborted` for a run without one. The proof's cited steps are not in the log."""
+    out = []
+    for fid, runs in segs.items():
+        for seg in runs:
+            end = next((r for r in seg if _terminal(r)), None) or {}
+            plan = next((r for r in seg if r.get("tool") == "plan_test"), None) or {}
+            verdict = end.get("verdict") or ("inconclusive" if "stopped" in end else "aborted")
+            limit = end.get("limits_hit") or end.get("stopped")
+            out.append({"finding_ref": {"id": fid, "variant": (plan.get("args") or {}).get("variant")},
+                        "verdict": verdict, "limits_hit": None if limit is True else limit,
+                        "rationale": end.get("rationale") or end.get("reason") or "", "_seg": seg})
+    return out
+
+
 def classify(run_dir: Path, *, include_all: bool = False) -> list[dict]:
-    doc = yaml.safe_load((run_dir / "verification.yaml").read_text(encoding="utf-8"))
+    """Without verification.yaml (a stopped run) the results come from the action log alone (_from_log)."""
     log_path = run_dir / "agent-log.jsonl"
     segs = segments(_records(log_path)) if log_path.exists() else {}
+    report = run_dir / "verification.yaml"
+    doc = yaml.safe_load(report.read_text(encoding="utf-8")) if report.exists() else {"results": _from_log(segs)}
     variants_per_finding = Counter((r.get("finding_ref") or {}).get("id") for r in doc.get("results") or [])
     rows = []
     for r in doc.get("results") or []:
@@ -223,8 +247,8 @@ def classify(run_dir: Path, *, include_all: bool = False) -> list[dict]:
         fid = ref.get("id")
         timing = r.get("timing") or {}
         start, end = _time(timing.get("started")), _time(timing.get("finished"))
-        seg = None
-        if start and end:
+        seg = r.get("_seg")
+        if seg is None and start and end:
             for s in segs.get(fid, []):
                 first = _time(next((x.get("time") for x in s if x.get("step") is not None), s[0].get("time")))
                 if first and start <= first <= end:
@@ -232,7 +256,8 @@ def classify(run_dir: Path, *, include_all: bool = False) -> list[dict]:
                     break
         cited = set((r.get("proof") or {}).get("steps") or [])
         m = metrics(seg, cited) if seg else None
-        undecided = r.get("verdict") == "inconclusive" or (r.get("limits_hit") == "safe-mode" and seg)
+        undecided = r.get("verdict") in ("inconclusive", "aborted") \
+            or (r.get("limits_hit") == "safe-mode" and seg)
         if not undecided and not include_all:
             continue
         kind, group = cause(r, m) if undecided else ("decided", r.get("verdict"))
