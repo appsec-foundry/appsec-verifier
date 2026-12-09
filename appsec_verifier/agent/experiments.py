@@ -1225,6 +1225,12 @@ def injection_ready(ctx, history, steps):
                     "next": "revise the plan with a corrected template, or submit the verdict the evidence supports"
                     + ("" if plan.get("error_probe") or plan.get("name_template") or plan.get("kind") != "boolean"
                        else ". " + NEGATIVE_CONTEXTS)}
+    # VER-043: when the recorded experiments already meet a negative verdict, say which steps to cite, as for a
+    # confirmation; the experiment that just ran need not be one of them.
+    from .proof import negative_ready
+
+    if ready := negative_ready(ctx, history, (plan_step, steps)):
+        feedback["negative_ready"] = ready
     stop = stopped_control(ctx, plan, history, steps)
     if stop is not None:
         # The stopped control, not the count of recorded controls, is what the agent and the report need to know;

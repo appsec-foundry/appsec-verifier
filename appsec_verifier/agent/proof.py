@@ -491,49 +491,9 @@ def _injection_negative(ctx, history, result, cited):
     2xx alike for not-reproducible, with one repeatable rejection for blocked-by-control. A context is the
     declared template, or the control pair the agent chose. The proof names the contexts, and that a syntax
     error the target answers like an empty result is not excluded."""
-    experiments: dict[int, list[int]] = {}
-    for n in sorted(cited):
-        if history[n - 1].get("tool") != "http_request":
-            return _downgrade(result, f"step {n} is not an answered request; cite only the experiments' requests "
-                              f"({_answered_steps(history, after_plan=True)})")
-        start, _ = latest_plan(history[:n - 1])
-        if not start:
-            return _downgrade(result, f"step {n} precedes every plan; cite the controls of declared experiments")
-        experiments.setdefault(start, []).append(n)
-    inputs, contexts = set(), {}
-    for start, steps in experiments.items():
-        plan, groups, error = experiment_groups(plan_view(history, steps), steps, getattr(ctx, "accepted_plans", None))
-        if plan.get("error_probe"):
-            # VER-053/VER-054: the engine-error probe triages reachability; a probe that raised no engine error is
-            # not a checked negative, so a negative verdict rests on boolean experiments instead.
-            return _downgrade(result, "the engine-error probe has no checked negative form; cite boolean "
-                              "experiments for a negative verdict")
-        if plan.get("name_set"):
-            # VER-066: an evaluator that answers every name alike may still evaluate; no negative form either.
-            return _downgrade(result, "the name test has no checked negative form; cite boolean experiments for a "
-                              "negative verdict")
-        if not error and plan.get("kind") != "boolean":
-            return _downgrade(result, f"the experiment of step {start} has no true and false controls; a negative "
-                              "verdict cites boolean experiments")
-        if error or len(groups.get("baseline") or []) < 2 or any(len(g) < 2 for g in groups.values()):
-            return _downgrade(result, error or "repeat the baseline and each control before drawing a negative "
-                              "conclusion")
-        problem = _no_split(ctx, plan, groups, result.verdict)
-        if problem:
-            return _downgrade(result, f"{problem} (experiment of step {start})")
-        inputs.add(token([plan.get("path"), plan.get("method", "GET"), plan.get("input_location"),
-                          plan.get("input_name")]))
-        declared = next((plan[k] for k in _TEMPLATES if plan.get(k)), None)
-        context = token(declared) if declared is not None else token([plan.get("positive"), plan.get("negative")])
-        contexts.setdefault(context, (start, declared if declared is not None
-                                      else f"{plan.get('positive')} / {plan.get('negative')}"))
-    if len(inputs) != 1:
-        return _downgrade(result, "cite experiments on one input; each input needs its own negative result")
-    if len(contexts) < 2:
-        return _downgrade(result, "a negative verdict needs true and false controls that answer alike in at least "
-                          "two declared contexts on the same input, such as a numeric and a quoted one; declare "
-                          "another plan for the second, another template or your own positive and negative values, "
-                          "and cite both experiments")
+    problem, contexts = _injection_negative_problem(ctx, history, result.verdict, cited)
+    if problem:
+        return _downgrade(result, problem)
     exchanges, error = _cited_exchanges(ctx, history, cited, 2)
     if error:
         return _downgrade(result, error)
@@ -546,6 +506,94 @@ def _injection_negative(ctx, history, result, cited):
                              f"declared contexts ({named}); a syntax error the target answers like an empty result "
                              "is not excluded")
     return result
+
+
+def _injection_negative_problem(ctx, history, verdict, cited) -> tuple[str | None, dict]:
+    """The rule of `_injection_negative`, without writing evidence: the first condition the cited steps miss, or
+    None, and the declared contexts (context token -> (plan step, context)) they cover."""
+    experiments: dict[int, list[int]] = {}
+    for n in sorted(cited):
+        if history[n - 1].get("tool") != "http_request":
+            return (f"step {n} is not an answered request; cite only the experiments' requests "
+                    f"({_answered_steps(history, after_plan=True)})"), {}
+        start, _ = latest_plan(history[:n - 1])
+        if not start:
+            return f"step {n} precedes every plan; cite the controls of declared experiments", {}
+        experiments.setdefault(start, []).append(n)
+    inputs, contexts = set(), {}
+    for start, steps in experiments.items():
+        problem, entry = _negative_experiment(ctx, history, start, steps, verdict)
+        if problem:
+            return problem, {}
+        inputs.add(entry["input"])
+        contexts.setdefault(entry["context"], (start, entry["label"]))
+    if len(inputs) != 1:
+        return "cite experiments on one input; each input needs its own negative result", {}
+    if len(contexts) < 2:
+        return ("a negative verdict needs true and false controls that answer alike in at least two declared "
+                "contexts on the same input, such as a numeric and a quoted one; declare another plan for the "
+                "second, another template or your own positive and negative values, and cite both experiments"), {}
+    return None, contexts
+
+
+def _negative_experiment(ctx, history, start, steps, verdict) -> tuple[str | None, dict]:
+    """One experiment of an injection's negative verdict, the controls `steps` of the plan at `start`: the
+    condition it misses, or None and its input, context token and context label."""
+    plan, groups, error = experiment_groups(plan_view(history, steps), steps, getattr(ctx, "accepted_plans", None))
+    if plan.get("error_probe"):
+        # VER-053/VER-054: the engine-error probe triages reachability; a probe that raised no engine error is
+        # not a checked negative, so a negative verdict rests on boolean experiments instead.
+        return ("the engine-error probe has no checked negative form; cite boolean experiments for a negative "
+                "verdict"), {}
+    if plan.get("name_set"):
+        # VER-066: an evaluator that answers every name alike may still evaluate; no negative form either.
+        return "the name test has no checked negative form; cite boolean experiments for a negative verdict", {}
+    if not error and plan.get("kind") != "boolean":
+        return (f"the experiment of step {start} has no true and false controls; a negative verdict cites boolean "
+                "experiments"), {}
+    if error or len(groups.get("baseline") or []) < 2 or any(len(g) < 2 for g in groups.values()):
+        return error or "repeat the baseline and each control before drawing a negative conclusion", {}
+    problem = _no_split(ctx, plan, groups, verdict)
+    if problem:
+        return f"{problem} (experiment of step {start})", {}
+    declared = next((plan[k] for k in _TEMPLATES if plan.get(k)), None)
+    context = token(declared) if declared is not None else token([plan.get("positive"), plan.get("negative")])
+    return None, {"input": token([plan.get("path"), plan.get("method", "GET"), plan.get("input_location"),
+                                  plan.get("input_name")]),
+                  "context": context,
+                  "label": declared if declared is not None else f"{plan.get('positive')} / {plan.get('negative')}"}
+
+
+def negative_ready(ctx, history, current=None) -> dict | None:
+    """VER-043, VER-013: the steps that already meet an injection's negative verdict, so the agent is told which to
+    cite, as a confirmation's are (proof_ready). Pure: it sets no verdict and writes no evidence; the cited steps
+    are checked again when the verdict comes. Candidates are the controls of every completed experiment, and
+    `current` (plan step, control steps) for the one whose feedback is being built; an experiment that misses the
+    rule is left out, as the agent may leave it out, and the rest must meet it as a whole. Not-reproducible is
+    tried before blocked-by-control. None when no choice of the recorded experiments meets it."""
+    from .experiments import experiment_steps
+
+    runs = {n: experiment_steps(history, n) for n, h in enumerate(history, 1)
+            if h.get("tool") == "plan_test" and (h.get("result") or {}).get("accepted") is True}
+    if current is not None:
+        runs[current[0]] = sorted(current[1])
+    runs = {n: steps for n, steps in runs.items() if steps}
+    for verdict in ("not-reproducible", "blocked-by-control"):
+        by_input: dict[str, list[int]] = {}
+        for start, steps in sorted(runs.items()):
+            try:
+                problem, entry = _negative_experiment(ctx, history, start, steps, verdict)
+            except (KeyError, TypeError, ValueError):
+                continue
+            if not problem:
+                by_input.setdefault(entry["input"], []).extend(steps)
+        for steps in by_input.values():
+            cited = sorted(steps)
+            if _injection_negative_problem(ctx, history, verdict, cited)[0] is None:
+                return {"verdict": verdict, "steps": cited,
+                        "next": f"these steps already meet a {verdict} verdict: to submit it, cite exactly them in "
+                                "proof_steps; another experiment is needed only to confirm"}
+    return None
 
 
 def _no_split(ctx, plan, groups, verdict) -> str | None:

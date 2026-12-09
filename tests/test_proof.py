@@ -584,3 +584,103 @@ def test_every_proof_form_the_check_records_is_described_and_every_description_i
               "listed-record"}                       # an existing record shown by the lists (VER-067)
     assert forms == set(PROOF_FORMS)
     assert proof_form("access-control", {"change": {"method": "PUT"}, "owner": "a"}) == "record-change"
+
+
+# ── a negative verdict the recorded experiments already meet (VER-043, VER-013) ───────────────────────────────────
+
+_ITEMS = '{"items":[{"id":7,"name":"seven"}]}'
+_NO_ITEMS = '{"items":[]}'
+
+
+def _negative_fixture(quoted_true=_NO_ITEMS, *, timing=True):
+    """Two boolean experiments on one path input, a numeric and a quoted context, whose true and false controls
+    answer alike with an empty list while the baseline lists one record; then a timing plan the agent added.
+    Generic data, the shape of the run of 2026-12-09 (inconclusive-causes-juice-2026-12-09.md)."""
+    history, responses, accepted = [], {}, {}
+
+    def plan(kind, **extra):
+        args = {"kind": kind, "hypothesis": "id reaches an evaluated predicate", "path": "/api/items/:id",
+                "method": "GET", "input_location": "path", "input_name": "id", "role": "alice", "baseline": "7",
+                "pointer": "/items", **extra}
+        history.append({"tool": "plan_test", "args": args, "result": {"accepted": True, "experiment": args}})
+        accepted[len(history)] = args
+        return args
+
+    def controls(args, groups, bodies):
+        steps = []
+        for _ in range(2):
+            for group in groups:
+                history.append({"tool": "http_request", "experiment": True,
+                                "args": {"path": "/api/items/:id", "method": "GET", "role": "alice",
+                                         "path_inputs": {"id": args[group]}},
+                                "result": {"role": "alice", "status": 200, "length": 10}})
+                responses[len(history)] = {"body": bodies.get(group, _NO_ITEMS), "complete": True}
+                steps.append(len(history))
+        history.append({"tool": "experiment", "args": {}, "result": {"proof": "missing", "steps": steps}})
+        return steps
+
+    groups = ("baseline", "positive", "negative", "positive_other", "negative_other")
+    numeric = plan("boolean", js_predicate_template="7 && {{predicate}}", positive="7 && (1===1)",
+                   negative="7 && (1===2)", positive_other="7 && (2!==1)", negative_other="7 && (2!==2)")
+    first = controls(numeric, groups, {"baseline": _ITEMS})
+    quoted = plan("boolean", js_predicate_template="7' && {{predicate}} && 'a'=='a",
+                  positive="7' && (3===3) && 'a'=='a", negative="7' && (3===4) && 'a'=='a",
+                  positive_other="7' && (4!==3) && 'a'=='a", negative_other="7' && (4!==4) && 'a'=='a")
+    second = controls(quoted, groups, {"baseline": _ITEMS, "positive": quoted_true, "positive_other": quoted_true})
+    third = []
+    if timing:
+        delay = plan("timing", positive="7 && sleep(2000)")
+        third = controls(delay, ("baseline", "positive"), {"baseline": _ITEMS})
+    return history, responses, accepted, first, second, third
+
+
+def _neg_ctx(tmp_path, responses, accepted):
+    return _ctx("injection", evidence_dir=tmp_path / "evidence", responses=responses, accepted_plans=accepted)
+
+
+def test_the_steps_that_already_meet_a_negative_verdict_are_named_without_a_plan_that_cannot_carry_it(tmp_path):
+    """VER-043: as for a confirmation, the agent is told which recorded steps meet a negative verdict. The timing
+    plan cannot carry one and is left out; the named steps pass the check the verdict then meets, and citing the
+    timing plan with them is still refused, so the rule itself is unchanged."""
+    from appsec_verifier.agent.proof import negative_ready
+
+    history, responses, accepted, first, second, third = _negative_fixture()
+    ctx = _neg_ctx(tmp_path, responses, accepted)
+    ready = negative_ready(ctx, history)
+    assert ready["verdict"] == "not-reproducible" and ready["steps"] == [*first, *second]
+    assert "cite exactly them" in ready["next"]
+    res = check_proof(ctx, history, ProbeResult(verdict="not-reproducible"), ready["steps"])
+    assert res.verdict == "not-reproducible" and "2 declared contexts" in res.proof["scope"]
+    refused = check_proof(_neg_ctx(tmp_path, responses, accepted), history,
+                          ProbeResult(verdict="not-reproducible"), [*first, *second, *third])
+    assert refused.verdict == "inconclusive" and "has no true and false controls" in refused.proof["missing"][0]
+
+
+def test_no_negative_is_named_for_one_context_or_for_controls_that_answer_differently(tmp_path):
+    from appsec_verifier.agent.proof import negative_ready
+
+    history, responses, accepted, first, *_ = _negative_fixture(timing=False)
+    one = history[:first[-1] + 1]          # the numeric experiment and its record only
+    assert negative_ready(_neg_ctx(tmp_path, responses, accepted), one) is None
+    # In the quoted context the true controls list the record: a split, so no negative result for that context,
+    # and the numeric one alone is not enough.
+    history, responses, accepted, *_ = _negative_fixture(quoted_true=_ITEMS, timing=False)
+    assert negative_ready(_neg_ctx(tmp_path, responses, accepted), history) is None
+
+
+def test_the_experiment_feedback_names_a_negative_the_recorded_experiments_meet(tmp_path):
+    """The feedback after the second context's controls (agent/loop.py report_experiment) carries the steps, while
+    the experiment itself still reports no confirming proof."""
+    from appsec_verifier.agent.experiments import injection_ready
+
+    history, responses, accepted, first, second, _ = _negative_fixture(timing=False)
+    history = history[:-1]                 # the feedback for the quoted experiment is being built
+    ctx = _neg_ctx(tmp_path, responses, accepted)
+    ctx.plan.cwe = "CWE-943"
+    feedback = injection_ready(ctx, history, second)
+    assert feedback["proof"] == "missing"
+    assert feedback["negative_ready"]["steps"] == [*first, *second]
+    history, responses, accepted, first, *_ = _negative_fixture(timing=False)
+    ctx = _neg_ctx(tmp_path, responses, accepted)
+    ctx.plan.cwe = "CWE-943"
+    assert "negative_ready" not in injection_ready(ctx, history[:first[-1]], first)
