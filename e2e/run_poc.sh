@@ -19,8 +19,8 @@ out="$(mkdir -p "${3:-$here/out/$poc-$variant}" && cd "${3:-$here/out/$poc-$vari
 mode="${E2E_MODE:-live}"
 [ -d "$dir" ] || { echo "no PoC $poc in $here/pocs" >&2; exit 2; }
 # shellcheck source=/dev/null
-source "$dir/poc.env"
-port_var="POC_PORT_$variant"; port="${!port_var:?variant $variant has no port in poc.env}"
+source "$dir/poc.sh"
+port_var="POC_PORT_$variant"; port="${!port_var:?variant $variant has no port in poc.sh}"
 
 export TARGET="http://127.0.0.1:$port" PORT="$port"
 export WINDOW_FROM="$(date -u -d '-5 min' +%Y-%m-%dT%H:%M:%SZ)" WINDOW_UNTIL="$(date -u -d '+3 hours' +%Y-%m-%dT%H:%M:%SZ)"

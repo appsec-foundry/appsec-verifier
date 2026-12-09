@@ -14,7 +14,7 @@ Never expose these apps: they are vulnerable on purpose and bind to 127.0.0.1 on
 | `app/` | the target's source and Dockerfile; the variant comes from the environment variable `VARIANT` |
 | `assessment.yaml` | the findings, in the shape AppSec Analyzer writes, with the requests they name |
 | `identities.yaml`, `scope.yaml` | test accounts and scope; `run_poc.sh` fills in the port and a test window |
-| `poc.env` | port per variant, the category to test, the fixture accounts' credentials |
+| `poc.sh` | port per variant, the category to test, the fixture accounts' credentials |
 | `check.py` | checks, without the Verifier, that the variant behaves as it claims |
 | `expected.yaml` | per variant and finding: `must_be`, `must_not_be` (fail the run) and `hoped_for` (warning) |
 
