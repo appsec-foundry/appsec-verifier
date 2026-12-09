@@ -73,6 +73,30 @@ Orientation before the plan is now the larger cost:
 - T-064 took 8 decisions before its plan, though it was confirmed.
 - T-008 needed 4 reads and 2 refused plans before its first accepted plan; on 2026-12-09 its first decision was the accepted plan.
 
+### T-038 across both runs
+
+The finding is a quoted `$where` sink (`/rest/track-order/:id`, `id` in the path).
+
+**Run of 2026-12-09.** Both variants sent a quoted template within five decisions, using a made-up id (`testorder123`, `abc123`). The route answered every id with the id echoed and every non-word character stripped (`abc123488645488645xx`). As a result:
+
+- In v1 the true and false controls answered alike but unlike the baseline.
+- In v2 they differed only by the echoed numbers.
+- Neither was a negative the check accepts. Technical QA read the stripping as the sanitising branch, and the finding's source gates its vulnerable branch behind an application setting.
+
+**This run.** No variant sent a request to the finding's route:
+
+- v1 spent nine decisions (one source read, eight content searches, $0.82) looking for an existing order id. It then asked `/rest/order-history` (empty) and reached the step bound, with QA asking for the test it never sent.
+- v2 read and searched four times, then asked the order history of both accounts (empty) and the admin's (403), and hit the finding's $2.50 share.
+
+Searches rose from $0.04 to $0.12 a decision as the context grew. The action log keeps no match count for `search_source`, so whether the searches found anything is not recorded.
+
+**Generic causes:**
+
+1. Nothing tells an agent that has read for several decisions without touching the finding's route that an answer to the plain request is itself evidence, here an echo of a not-found id.
+2. An echoed, sanitised input makes the controls of a negative differ by the echo alone. That is a proof question and is not addressed here.
+
+**Effect of a fix for cause 1.** It would save decisions; it would not rescue a verdict on this instance, since the 2026-12-09 run shows the route reached that way still ends inconclusive.
+
 ## Not measured
 
 Whether the findings are exploitable on this Juice Shop instance (several NoSQL paths depend on the application's challenge settings); intrusive runs; runs with an admin account; other targets. The DVWA runs of 2026-11-13 to 2026-11-15 predate the step reserve and PR #3 and were not used.
