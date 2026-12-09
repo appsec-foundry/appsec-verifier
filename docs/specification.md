@@ -374,11 +374,11 @@ On a terminal the output is in colour and starts with the logo. The results take
 ```
 appsec-verifier preflight --assessment ./appsec-assessment.yaml --scope ./scope.yaml \
   [--url URL] [--identities ./identities.yaml] [--source DIR] [--profile P] [--model M] \
-  [--offline] [--json] [--yes] [--non-interactive] \
+  [--offline] [--allow-intrusive] [--json] [--yes] [--non-interactive] \
   [--test-model (--cost-limit USD | --max-calls 1) [--show-costs]]
 ```
 
-Runs the checks `verify` runs before its first finding and tests no finding. Each check prints one line: `✓` passed, `⚠` works with a caveat, `✗` failed, `·` not checked or not applicable. `--account`, `--admin-account`, `--login-url` and `--browser-login` work as in `verify`; with `--offline` the login endpoint is checked without asking for passwords.
+Runs the checks `verify` runs before its first finding and tests no finding. Each check prints one line: `✓` passed, `⚠` works with a caveat, `✗` failed, `·` not checked or not applicable. `--account`, `--admin-account`, `--login-url` and `--browser-login` work as in `verify`; the test plan is that of a safe-mode run, with `--allow-intrusive` that of `verify --allow-intrusive` (no write request is sent), and with `--source` it counts the routes of the checkout as `verify` does; with `--offline` the login endpoint is checked without asking for passwords.
 
 | Check | What it does | Contacts |
 | --- | --- | --- |

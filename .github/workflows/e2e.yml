@@ -33,8 +33,8 @@ on:
         type: boolean
         default: false
       cost_limit:
-        description: "Cost limit per variant run in USD"
-        default: "3"
+        description: "Cost limit per variant run in USD (empty: the PoC's own, POC_COST in poc.sh, else 3)"
+        default: ""
 
 permissions:
   contents: read
@@ -51,6 +51,7 @@ jobs:
     outputs:
       matrix: ${{ steps.list.outputs.matrix }}
       live: ${{ steps.list.outputs.live }}
+      live_matrix: ${{ steps.list.outputs.live_matrix }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -64,19 +65,24 @@ jobs:
           python3 - <<'EOF'
           import json, os, pathlib, re
           want = os.environ["POC"]
-          include = []
+          include, live_include = [], []
           for d in sorted(pathlib.Path("e2e/pocs").iterdir()):
               if not (d / "expected.yaml").is_file() or want not in ("all", d.name):
                   continue
               # The variant names: the keys two spaces in under `variants:` (no PyYAML on the bare runner).
+              # POC_LIVE_ON_REQUEST=1 in poc.sh: a costly target runs live only when it is named, never with "all".
+              on_request = re.search(r"(?m)^POC_LIVE_ON_REQUEST=1\b", (d / "poc.sh").read_text())
               for variant in re.findall(r"(?m)^  ([A-Za-z0-9_-]+):\s*$", (d / "expected.yaml").read_text()):
                   include.append({"poc": d.name, "variant": variant})
+                  if not on_request or want == d.name:
+                      live_include.append({"poc": d.name, "variant": variant})
           if not include:
               raise SystemExit(f"no PoC matches {want!r}")
-          live = os.environ["LIVE_INPUT"] == "true" or "[e2e-live]" in os.environ["COMMIT_MESSAGE"]
+          live = (os.environ["LIVE_INPUT"] == "true" or "[e2e-live]" in os.environ["COMMIT_MESSAGE"]) and bool(live_include)
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
               out.write(f"matrix={json.dumps({'include': include})}\n")
               out.write(f"live={'true' if live else 'false'}\n")
+              out.write(f"live_matrix={json.dumps({'include': live_include or include})}\n")
           print(include, "live" if live else "dry only")
           EOF
 
@@ -115,7 +121,7 @@ jobs:
       fail-fast: false
       # One at a time: the runs share the key's spending limit, and a failure shows up before the next starts.
       max-parallel: 1
-      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+      matrix: ${{ fromJSON(needs.plan.outputs.live_matrix) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -130,7 +136,7 @@ jobs:
       - name: Run the Verifier against the target
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          E2E_COST: ${{ inputs.cost_limit || '3' }}
+          E2E_COST: ${{ inputs.cost_limit || '' }}
         run: |
           if [ -z "$ANTHROPIC_API_KEY" ]; then
             echo "::error::The secret ANTHROPIC_API_KEY is missing in the environment e2e-live (Settings → Environments)."
@@ -139,7 +145,9 @@ jobs:
           e2e/run_poc.sh "${{ matrix.poc }}" "${{ matrix.variant }}" "$RUNNER_TEMP/out"
       - name: Summary
         if: always()
-        run: cat "$RUNNER_TEMP/out/evaluation.md" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || echo "no evaluation" >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          cat "$RUNNER_TEMP/out/evaluation.md" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || echo "no evaluation" >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/out/gaps.md" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
       - name: Keep the report and evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

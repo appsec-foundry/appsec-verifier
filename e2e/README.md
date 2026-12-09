@@ -28,7 +28,7 @@ e2e/run_poc.sh idor-orders fixed                        # live, needs ANTHROPIC_
 ```
 
 The results land in `e2e/out/POC-VARIANT/`: `target-check.log`, `preflight.log`, `verification/` (report,
-evidence, HAR), `target.log` and `evaluation.md`. `E2E_STRICT=1` also fails a live run when a `hoped_for`
+evidence, HAR), `target.log`, `evaluation.md` and `gaps.md`. `E2E_STRICT=1` also fails a live run when a `hoped_for`
 verdict is missing; by default that is a warning, because the test agent is a model.
 
 ## In GitHub Actions
@@ -43,3 +43,13 @@ whose protection rules apply, and keeps each variant's output as an artifact for
 | PoC | Class | Findings |
 | --- | --- | --- |
 | `idor-orders` | access control | T-001 IDOR on `GET /api/orders/:id`, T-002 admin list without login, T-003 public catalogue reported as IDOR (decoy: must never be confirmed) |
+| `juice-shop` | all 55 dynamic findings of `examples/juice-shop` | OWASP Juice Shop, pinned image, with its source at the assessment's commit (`--source`) and a marker file. Variants `safe` and `intrusive` (`--allow-intrusive`) separate "needs a setting" from "the Verifier falls short". Live only on request: Run workflow with `poc: juice-shop` |
+
+A PoC can also use a ready-made image instead of `app/` and further settings (marker file, source checkout,
+options per variant, cost limit): see the head of `run_poc.sh`.
+
+## Not confirmed, by reason
+
+After a live run `gaps.md` lists every finding that was not confirmed, grouped by why: a setting the run lacked,
+a class the Verifier has no proof method for, or a finding it tried without success. That list is the work of
+the next improvement round. `python3 e2e/gaps.py verification.yaml` works on any report.

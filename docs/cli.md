@@ -313,7 +313,7 @@ The browser sign-in needs Playwright (`pipx inject appsec-verifier playwright==1
 appsec-verifier preflight --assessment ./appsec-assessment.yaml --scope ./scope.yaml --identities ./identities.yaml
 ```
 
-Runs the checks `verify` runs before its first finding and tests no finding. Each check prints one line: `✓` passed, `⚠` works with a caveat, `✗` failed, `·` not checked. Then follows the test plan, with what each untestable finding needs and the lines to copy into a scope file. The target and the logins are contacted only after you confirm or with `--yes`. `--offline` contacts nothing. `--test-model` also sends one fixed prompt to the model and needs its own limit, `--cost-limit` or, for `codex-cli` and `copilot-cli`, `--max-calls 1`. `--json` prints the result for scripts. The exit code is 0 when no check failed and 2 otherwise.
+Runs the checks `verify` runs before its first finding and tests no finding. Each check prints one line: `✓` passed, `⚠` works with a caveat, `✗` failed, `·` not checked. Then follows the test plan, with what each untestable finding needs and the lines to copy into a scope file; it is the plan of a safe-mode run, or with `--allow-intrusive` that of `verify --allow-intrusive`, and with `--source` it counts the routes of the checkout as `verify` does. `--allow-intrusive` sends no write request here. The target and the logins are contacted only after you confirm or with `--yes`. `--offline` contacts nothing. `--test-model` also sends one fixed prompt to the model and needs its own limit, `--cost-limit` or, for `codex-cli` and `copilot-cli`, `--max-calls 1`. `--json` prints the result for scripts. The exit code is 0 when no check failed and 2 otherwise.
 
 ### `scope`
 

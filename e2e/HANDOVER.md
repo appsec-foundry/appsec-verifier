@@ -1,6 +1,6 @@
 # Handover: Verifier gegen Test-Apps verbessern
 
-Stand: 2026-12-09, Branch `claude/keen-bell-jsqnl7` (Commits `0b1e540`, `50b757e`). Es gibt keinen PR.
+Stand: 2026-12-09 (Session 2), Branch `claude/keen-bell-jsqnl7`. Es gibt keinen PR.
 
 ## Ziel des Nutzers
 
@@ -52,21 +52,25 @@ Eine Runde läuft so:
     `main`.
 
   Der Nutzer richtet das ein. Noch wurde kein Live-Lauf gemacht.
-- **Das originale Juice-Shop-Assessment fehlt.** Im Repo liegt nur
-  `examples/juice-shop/result/security-assessment.annotated.yaml`. Den Nutzer fragen oder prüfen, ob die
-  annotierte Version als `--assessment` taugt. Für DVWA liegt das Original vor:
-  `examples/dvwa/security-assessment.yaml` (DVWA-Ergebnisse gibt es nur als Evidence, ohne
-  `verification.yaml`).
-- **Nächster sinnvoller Schritt (dem Nutzer vorgeschlagen, noch nicht bestätigt):** den Workflow und
-  `run_poc.sh` um „echte“ Ziele erweitern:
-  - Juice Shop und DVWA mit ihrem Assessment, Scope und Identities aus `examples/`.
-  - Am Ende eine Übersicht „nicht bestätigt, nach Grund“ (Felder `verdict`, `limits_hit`, `eligibility`,
-    `rationale` in `verification.yaml`).
-- **Befund aus dem alten Juice-Shop-Lauf** (`examples/juice-shop/result/verification.yaml`):
-  - 69 Findings, davon 7 bestätigt.
-  - 20 Access-Control-Findings wurden nicht versucht, 19 davon wegen des sicheren Modus (Schreibanfragen). Ein
-    erster Lauf mit `--allow-intrusive` gegen einen Wegwerf-Container trennt Einstellung von echten
-    Verifier-Lücken.
+- **Juice Shop ist als Ziel eingebaut** (`e2e/pocs/juice-shop/`, Session 2):
+  - Die annotierte Assessment-Datei taugt als `--assessment` (55 dynamische Findings).
+  - Image per Digest gepinnt, Quellcode am Commit des Assessments (`33518f5`) als `--source`, Marker-Datei per
+    `docker cp`. Accounts jim/bender (öffentliche Fixture-Passwörter).
+  - Varianten `safe` und `intrusive`. Testplan offline: safe 31/55, intrusive **55/55** (ohne Source 21 bzw. 31).
+    Die meisten „not-attempted“ des alten Laufs lagen also an Einstellungen, nicht am Verifier.
+  - Live nur auf Anfrage (`POC_LIVE_ON_REQUEST=1`, Workflow mit `poc: juice-shop`), Kostenlimit 25 USD je
+    Variante. Mit „all“ und `[e2e-live]` läuft nur `idor-orders`.
+  - `e2e/gaps.py` schreibt nach jedem Live-Lauf `gaps.md`: nicht bestätigt, nach Grund gruppiert.
+  - Noch kein Live-Lauf. Die eigentliche Frage des Nutzers (findet und bestätigt das Modell die Lücken?)
+    beantwortet erst der.
+- **Verifier-Änderungen in Session 2:**
+  - `preflight --allow-intrusive` zeigt den Plan eines intrusiven Laufs; der Plan von `preflight` zählt jetzt
+    auch `--source` mit (vorher immer safe und ohne Source, also anders als `verify`).
+  - Eine Option des falschen Befehls meldete „did you mean“ mit sich selbst; jetzt: „… is an option of verify“.
+- **DVWA:** Original-Assessment liegt in `examples/dvwa/security-assessment.yaml`, noch nicht eingebaut.
+- **Nächster Schritt:** Live-Lauf Juice Shop `intrusive` (kostet bis 25 USD), sobald der Key da ist; dann
+  `gaps.md` auswerten. Dabei sind „Verifier: no proof method“ (25 Findings: JWT, XXE, MD5, …) die größte
+  Gruppe, die nur Code-Arbeit löst.
 
 ## Fakten zur Umgebung (Cloud-Session)
 
@@ -81,7 +85,7 @@ Eine Runde läuft so:
 - **Verifier lokal installieren:**
   `python3.12 -m venv … && pip install --require-hashes -r requirements.lock && pip install --no-deps -e .`
   (für Tests `requirements-dev.lock`).
-- **Testsuite:** 2900 passed. `tests/test_callback.py::test_a_local_target_without_a_callback_gets_one_on_a_free_loopback_port`
+- **Testsuite:** 2904 passed. `tests/test_callback.py::test_a_local_target_without_a_callback_gets_one_on_a_free_loopback_port`
   scheitert hier, weil der Container kein IPv6 hat. Das hängt nicht mit unseren Änderungen zusammen.
 - **Ohne Key:** `verify --dry-run` und ein Online-`preflight` prüfen beide den Key bei der Modell-API. Ohne
   Key geht nur `preflight --offline`, mit `--profile anthropic-api` und einem Platzhalter-Key, den es offline
