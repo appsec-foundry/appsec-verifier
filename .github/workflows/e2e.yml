@@ -7,9 +7,11 @@ name: End-to-end PoCs
 #       behaves as its variant claims and that the Verifier reads the PoC's files and plans its tests.
 #       No model, no key, no cost.
 # live: the real run with the model. Only when started by hand (Actions → End-to-end PoCs → Run workflow,
-#       live: true) or when the head commit's message contains [e2e-live]. Needs the secret
-#       ANTHROPIC_API_KEY in the environment e2e-live; that environment's protection rules (e.g. required
-#       reviewers) apply to every live run.
+#       live: true) or when the head commit's message contains [e2e-live]. Needs one secret in the
+#       environment e2e-live: CLAUDE_CODE_OAUTH_TOKEN (a Claude subscription, from `claude setup-token`;
+#       profile claude) or ANTHROPIC_API_KEY (API billing; profile anthropic-api). With both, the
+#       subscription is used. That environment's protection rules (e.g. required reviewers) apply to every
+#       live run.
 
 on:
   push:
@@ -119,7 +121,7 @@ jobs:
     environment: e2e-live
     strategy:
       fail-fast: false
-      # One at a time: the runs share the key's spending limit, and a failure shows up before the next starts.
+      # One at a time: the runs share one subscription or key, and a failure shows up before the next starts.
       max-parallel: 1
       matrix: ${{ fromJSON(needs.plan.outputs.live_matrix) }}
     steps:
@@ -133,13 +135,26 @@ jobs:
         run: |
           python -m pip install --require-hashes -r requirements.lock
           python -m pip install --no-deps --no-build-isolation -e .
+      - name: Install the Claude CLI (profile claude, for a subscription)
+        env:
+          HAS_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
+        # Pinned: the version is part of what a run measures.
+        run: |
+          if [ "$HAS_TOKEN" = true ]; then npm install -g --no-fund --no-audit @anthropic-ai/claude-code@2.1.337; fi
       - name: Run the Verifier against the target
         env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           E2E_COST: ${{ inputs.cost_limit || '' }}
         run: |
-          if [ -z "$ANTHROPIC_API_KEY" ]; then
-            echo "::error::The secret ANTHROPIC_API_KEY is missing in the environment e2e-live (Settings → Environments)."
+          if [ -n "$CLAUDE_CODE_OAUTH_TOKEN" ]; then
+            # The subscription: the Claude CLI must not see an API key, or it bills that instead.
+            unset ANTHROPIC_API_KEY
+            export E2E_PROFILE=claude
+          elif [ -n "$ANTHROPIC_API_KEY" ]; then
+            export E2E_PROFILE=anthropic-api
+          else
+            echo "::error::Neither CLAUDE_CODE_OAUTH_TOKEN nor ANTHROPIC_API_KEY is set in the environment e2e-live (Settings → Environments)."
             exit 1
           fi
           e2e/run_poc.sh "${{ matrix.poc }}" "${{ matrix.variant }}" "$RUNNER_TEMP/out"

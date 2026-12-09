@@ -6,8 +6,9 @@
 #
 # Environment:
 #   E2E_MODE      live (default): verify with the model; dry: preflight and --dry-run only, no model, no key
-#   E2E_PROFILE   model profile for live runs (default anthropic-api, needs ANTHROPIC_API_KEY)
-#   E2E_COST      cost limit per run in USD (default 3)
+#   E2E_PROFILE   model profile for live runs: anthropic-api (default, needs ANTHROPIC_API_KEY) or claude
+#                 (the Claude CLI: its login, or a subscription's CLAUDE_CODE_OAUTH_TOKEN)
+#   E2E_COST      cost limit per run in USD; with a subscription it caps the calls at API prices
 #   E2E_STRICT    1: a hoped-for verdict that is missing fails the run as well
 #
 # poc.sh sets the PoC's port per variant (POC_PORT_<variant>) and may set:

@@ -46,12 +46,12 @@ Eine Runde läuft so:
 
 ## Offen und blockiert
 
-- **API-Key fehlt noch.** Empfohlen und mit dem Nutzer besprochen:
-  - Bei Anthropic einen eigenen Workspace und Key mit Monatslimit (20–30 USD) anlegen.
-  - In GitHub das Environment `e2e-live` ohne Required reviewer anlegen, Deployment-Branches `claude/*` und
-    `main`.
-
-  Der Nutzer richtet das ein. Noch wurde kein Live-Lauf gemacht.
+- **Zugang zum Modell fehlt noch.** Entschieden (Session 2): die **Claude-Subscription** des Nutzers, kein
+  API-Key. Der Nutzer erzeugt mit `claude setup-token` einen Token und legt ihn im GitHub-Environment
+  `e2e-live` (Deployment-Branches `claude/*`, `main`) als Secret `CLAUDE_CODE_OAUTH_TOKEN` ab. Der Workflow
+  installiert dann Claude Code (gepinnt) und nutzt das Profil `claude`; `ANTHROPIC_API_KEY` geht weiterhin.
+  Hinweis an den Nutzer: Läufe verbrauchen sein Abo-Kontingent; Juice Shop besser, wenn er Claude nicht braucht.
+  Noch wurde kein Live-Lauf gemacht.
 - **Juice Shop ist als Ziel eingebaut** (`e2e/pocs/juice-shop/`, Session 2):
   - Die annotierte Assessment-Datei taugt als `--assessment` (55 dynamische Findings).
   - Image per Digest gepinnt, Quellcode am Commit des Assessments (`33518f5`) als `--source`, Marker-Datei per

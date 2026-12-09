@@ -24,7 +24,7 @@ Needs Docker, Python 3.12 and the Verifier installed from this checkout.
 
 ```sh
 E2E_MODE=dry e2e/run_poc.sh idor-orders vulnerable      # target check and offline preflight, no model
-e2e/run_poc.sh idor-orders fixed                        # live, needs ANTHROPIC_API_KEY
+e2e/run_poc.sh idor-orders fixed                        # live, needs ANTHROPIC_API_KEY, or E2E_PROFILE=claude
 ```
 
 The results land in `e2e/out/POC-VARIANT/`: `target-check.log`, `preflight.log`, `verification/` (report,
@@ -35,8 +35,8 @@ verdict is missing; by default that is a warning, because the test agent is a mo
 
 `.github/workflows/e2e.yml` runs every PoC dry on each push to a `claude/**` branch that touches the Verifier
 or `e2e/`. A live run starts by hand (Actions → End-to-end PoCs → Run workflow, `live: true`) or with
-`[e2e-live]` in the head commit's message. It reads `ANTHROPIC_API_KEY` from the environment `e2e-live`,
-whose protection rules apply, and keeps each variant's output as an artifact for 14 days.
+`[e2e-live]` in the head commit's message. It reads one secret from the environment `e2e-live`: `CLAUDE_CODE_OAUTH_TOKEN` for a Claude subscription (create it with `claude setup-token`; the run uses the Claude CLI, profile `claude`) or `ANTHROPIC_API_KEY` for API billing (profile `anthropic-api`). With both, the subscription wins. The environment's protection rules apply to every
+live run, and each variant's output is kept as an artifact for 14 days.
 
 ## Current PoCs
 
