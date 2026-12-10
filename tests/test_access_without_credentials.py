@@ -111,6 +111,17 @@ def test_a_comparison_without_the_full_contrast_stays_inconclusive(history, reas
     assert result.verdict == "inconclusive" and reason in result.rationale
 
 
+def test_an_answer_anyone_reads_that_differs_names_the_entry_that_can_prove_it():
+    """VER-057, as for /metrics in a Juice Shop run of 2026-12-10: counters made the two answers differ, so the
+    comparison cannot hold; the reason names the operator's entry that can prove it. A refusal or the account's own
+    session gets no such hint."""
+    hint = "test_resources entry with anonymous_only: true"
+    changed = _check(comparison(anonymous=SECRET.replace("}", ', "requests": 2}', 1)))
+    assert changed.verdict == "inconclusive" and hint in changed.rationale
+    assert hint not in _check(comparison(anonymous_status=401, anonymous='{"error":"login"}')).rationale
+    assert hint not in _check(_change(comparison(), 2, identity="account-1")).rationale
+
+
 @pytest.mark.parametrize("verdict", ["not-reproducible", "blocked-by-control"])
 def test_the_comparison_supports_no_negative_verdict(verdict):
     result = _check(comparison(anonymous_status=401, anonymous='{"error":"login"}'), verdict=verdict)

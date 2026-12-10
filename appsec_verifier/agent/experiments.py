@@ -1775,8 +1775,14 @@ def signed_in_check(ctx, history, cited, *, negative=False, blocked=False):
     if not anonymous:
         return "cite the request without credentials"
     if not any(200 <= status < 300 and d in digests and i not in ids for status, i, d in anonymous):
-        return (f"the request without credentials did not receive the identical answer {account} received; an "
-                "answer that changes between requests or names the signed-in user is never identical")
+        problem = (f"the request without credentials did not receive the identical answer {account} received; an "
+                   "answer that changes between requests or names the signed-in user is never identical")
+        if any(200 <= status < 300 and d and i not in ids for status, i, d in anonymous):
+            # VER-057: content anyone can read that changes between requests, such as metrics, is proven by the
+            # operator's entry, never by a text the agent picks; the reason names that entry for the next run.
+            problem += ("; if it changes between requests, a test_resources entry with anonymous_only: true and a "
+                        "text the answer always shows can prove it")
+        return problem
     controls = [(status, d) for role, p, status, _, _, d in reads if role is None and p == control]
     if not controls:
         return "cite the request to the random path next to the finding's"

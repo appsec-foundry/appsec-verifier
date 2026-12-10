@@ -766,6 +766,25 @@ def test_the_evidence_review_shows_its_own_time_and_the_run_spend_off_the_varian
     assert _rows(out)[-1].endswith(" · 0s · run $1.63 of $10.00 · Not needed: another variant confirmed it.")
 
 
+def test_a_step_a_fallback_model_chose_names_that_model(monkeypatch):
+    """VER-017: when the fallback model answered after the chosen one refused, the step names it, not `model`."""
+    monkeypatch.setenv("COLUMNS", "200")
+    out, clock = io.StringIO(), Clock()
+    progress = RunProgress(out, model="claude-sonnet-5-5", clock=clock, env={})
+    progress.begin([_plan()])
+    progress.finding(_plan())
+    progress.activity(1, 12)
+    progress.activity(1, 12, "http_request", {"path": "/a"})
+    progress.step({"step": 1, "tool": "http_request", "args": {"path": "/a"}, "result": {"status": 200},
+                   "answered_by": "claude-sonnet-5"})
+    assert _rows(out)[-1].endswith("GET /a → 200 · Sonnet 5 0s")
+    progress.step({"step": 2, "tool": "read_source", "args": {"path": "a.ts"}, "result": {},
+                   "answered_by": "claude-sonnet-5"})
+    assert "answered by Sonnet 5" in _rows(out)[-1]
+    progress.step({"step": 3, "tool": "read_source", "args": {"path": "b.ts"}, "result": {}})
+    assert "Sonnet 5" not in _rows(out)[-1]
+
+
 def test_with_costs_shown_entries_give_the_running_total_and_the_status_line_the_run_spend(monkeypatch):
     """The cost runs along with the run, not only at a finding's end; each amount is the run's total so far,
     not what one step cost."""

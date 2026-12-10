@@ -87,6 +87,22 @@ properties:
             type: string
             enum: [interactive, ci-flag]
           at: { type: [string, "null"], description: ISO-8601 UTC time of confirmation. }
+      model_calls:
+        type: integer
+        minimum: 0
+        description: Model calls the run made, reviews included (VER-017).
+      model_fallbacks:
+        type: array
+        description: |
+          Model calls a fallback model answered after the chosen model refused,
+          per fallback model and refusal category (VER-017).
+        items:
+          type: object
+          required: [model, calls]
+          properties:
+            model: { type: string }
+            refusal_category: { type: string }
+            calls: { type: integer, minimum: 1 }
       limits:
         type: object
         description: Execution bounds enforced during the run (VER-015).

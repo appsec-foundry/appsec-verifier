@@ -212,6 +212,7 @@ class RunBudget:
         self._finding_costs = {}  # VER-051: all variants and reviews share the finding's spend.
         self.ask_ceiling = None         # interactive run: budget -> a higher ceiling the operator typed, or None
         self.ceiling_raises: list[dict] = []    # {"from": USD, "to": USD} per raise the operator approved
+        self.fallbacks: dict[tuple, int] = {}   # (fallback model, refusal category) -> calls it answered (VER-017)
 
     @property
     def _finding_id(self):
@@ -322,6 +323,29 @@ class RunBudget:
         the cost ceiling (None when it is unbounded)."""
         allowance = getattr(self._local, "allowance", None)
         return allowance if allowance is not None else self.remaining_cost()
+
+    def holds_rest(self) -> bool:
+        """Whether this thread's model call was given all that is left under the cost ceiling, not a share."""
+        return getattr(self._local, "allowance", None) is None
+
+    def call_reached_ceiling(self) -> None:
+        """A call stopped at the rest of the ceiling it was given has reached the ceiling (VER-015): ask for a
+        higher one where the run may, else stop at the cost limit."""
+        with self.lock:
+            self._ceiling_reached("cost ceiling reached: a model call stopped at the rest of it")
+
+    def note_fallback(self, fallback: dict) -> None:
+        """Count a call the host's fallback model answered after the chosen model refused (VER-017)."""
+        key = (str(fallback.get("fallback_model") or "unknown"), fallback.get("refusal_category") or None)
+        with self.lock:
+            self.fallbacks[key] = self.fallbacks.get(key, 0) + 1
+
+    def fallback_summary(self) -> list[dict]:
+        """The calls each fallback model answered, most first: ``{model, refusal_category, calls}``."""
+        with self.lock:
+            items = sorted(self.fallbacks.items(), key=lambda kv: (-kv[1], kv[0][0], kv[0][1] or ""))
+        return [{"model": model, **({"refusal_category": category} if category else {}), "calls": calls}
+                for (model, category), calls in items]
 
     def remaining_cost(self) -> float | None:
         """USD left under the cost ceiling, or None when it is unbounded."""
