@@ -50,6 +50,11 @@ The full test suite passes except `tests/test_callback.py::test_a_local_target_w
    - **Evidence-review correction rounds without effect:** about $0.30–0.50 per confirmed finding.
    - **`presentation_request` after an inconclusive verdict:** about $0.08–0.13 per variant (VER-059).
 
+## Queued after the full run of 2026-12-10
+
+- **Running findings in the progress display (VER-026).** With findings tested in parallel, the rows of the running findings (`_unit_row` in `appsec_verifier/progress.py`) start in the detail column with no time and no id, right under the last log line, so they read as a continuation of that line's finding (seen as "T-038 step 22" followed by rows for T-038, T-045, T-102, T-105). Give the block its own label in the id column or set it off from the log. Display only; no agent behaviour or model cost.
+- **The model the display names.** "Sonnet 5.5 plans" is the configured model (`self._model`); when the fallback model answered after a refusal the display still names the configured one. Decide whether the display, like the action log, names the model that answered.
+
 ## Operator's targeted run
 
 The operator installs the branch with `pipx runpip appsec-verifier install --force-reinstall --no-deps --no-cache-dir "git+https://github.com/appsec-foundry/appsec-verifier.git@claude/tender-wright-7hm35y"`; `make install` installs main. `appsec-verifier --version` shows the commit. A targeted run is the full command with `--only T-037 --output DIR` and `--cost-limit 10` (the finding's cap is 25 % of the ceiling; `--cost-limit 3` capped run a at $0.75, see the analysis), with the accounts given as `--account USER=VAR` and `--admin-account USER=VAR`, passwords in environment variables, and `--source` pointing at the application's checkout. A run stopped with Ctrl-C writes only `agent-log.jsonl`, which the analysis tool reads on its own.
