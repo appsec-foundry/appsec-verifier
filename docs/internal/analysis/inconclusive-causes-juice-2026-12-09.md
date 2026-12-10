@@ -173,6 +173,33 @@ Of the 16 variants that ran to their end, 9 were decided and 7 stayed inconclusi
 
 **What this run says about the fixes.** T-037 ended not reproducible in two of three runs with 48ef92c; the third stopped at a $0.75 share. T-122 ended not reproducible in one of two runs with `negative_ready`. The fixes work when the agent declares the second context; whether it does varies from run to run.
 
+## Second full run of 2026-12-10 (Verifier e24fd826)
+
+Same command, assessment and accounts as the first full run. At $10 the run asked for a higher cost limit (the VER-015 fix) and the operator typed $40; it spent $15.15 in 275 model calls and about 27 minutes, and every testable variant ran. 134 results: 9 confirmed, 17 inconclusive, 108 not attempted (the same 108 as before: no proof method, safe mode, no proof browser, a scope prerequisite). No call failed with `budget_exhausted`.
+
+The new outputs work as specified: `meta.model_calls: 275`, `meta.model_fallbacks: [{model: claude-sonnet-5, refusal_category: cyber, calls: 92}]`, and the reason for T-109 and T-114 now names the `test_resources` entry with `anonymous_only: true`.
+
+| Variant | First full run | This run | Cause |
+| --- | --- | --- | --- |
+| T-037 v1 | not reproducible | inconclusive, 1 decision | the first call was refused (`model_refused`, cyber) and no fallback answered; QA's review then failed as well |
+| T-122 v1 | inconclusive, proof rejected | inconclusive, stagnation | three experiments, none with the second context |
+| T-072 v1 | budget stop | confirmed | |
+| T-131 | budget stop | inconclusive, refused at decision 7 | `model_refused` (cyber) |
+| T-130, T-135 | budget stop | inconclusive, proof rejected | the check asks for account-1's read of its own record; T-135 found `whoami` empty |
+| T-058 v1 | inconclusive | inconclusive, agent gave up | `whoami` empty, no own-record anchor |
+| T-129 | budget stop | inconclusive, proof rejected | cited a step that is not a request |
+| T-137 | budget stop | inconclusive | QA left the intended restriction unresolved |
+| T-128 v1 | budget stop | inconclusive, agent gave up | needs two accounts whose e-mails collide after masking |
+| T-033 v1, v2, T-039 | budget stop | inconclusive | v2 needs a write (safe mode); v1 stopped at the run's 30 minutes; T-039 the challenge gate |
+| T-038 v1, v2, T-044, T-109, T-114 | inconclusive | inconclusive | as before |
+
+Net: one more confirmation (T-072), one checked negative lost (T-037 to a refusal). The fixes of this branch change what the report says, not how many verdicts the agent reaches.
+
+Two causes now carry several variants each:
+
+1. **Model refusals.** 92 of 275 calls fell back to Sonnet 5; two variants ended at a refusal no fallback answered (T-037, T-131). Not a code task: the account's access for authorised security testing is the lever.
+2. **No own-record anchor.** T-058, T-130 and T-135 fail on the read of account-1's own record. Juice Shop's `/rest/user/whoami` reads the session from the `token` cookie while the Verifier sends the token as a header (handover task 8 of 2026-11-22). A generic rule for when a token login also sends the token as a cookie changes credential use and needs a requirement first.
+
 ## Not measured
 
 Whether the findings are exploitable on this Juice Shop instance (several NoSQL paths depend on the application's challenge settings); intrusive runs; runs with an admin account; other targets. The DVWA runs of 2026-11-13 to 2026-11-15 predate the step reserve and PR #3 and were not used.

@@ -54,6 +54,10 @@ The full test suite passes except `tests/test_callback.py::test_a_local_target_w
 
 Recorded in the analysis. 9 of 16 variants that ran to their end were decided. A call stopped at the rest of the cost ceiling is now the cost limit (VER-015 fix). `/metrics` (T-109, T-114) is checked and needs no proof change: VER-057 states that an answer that changes between requests is never identical and that a `test_resources` entry with a stable text proves it instead (`anonymous_only: true`, the exposure comparison of `access_observation.py`); an agent-chosen text would loosen a code-checked proof. Done: when the request without a login got a 2xx answer with content that is not the account's identical one, the reason (experiment feedback, proof check, report) now names that entry (`signed_in_check` in `agent/experiments.py`, VER-057). Open after it: injection calls running on the fallback model (63 of 64).
 
+## Second full run of 2026-12-10
+
+Recorded in the analysis: the cost question, the fallback count and the `/metrics` hint work; verdicts unchanged in sum. Next candidates: the session cookie for token logins (T-058, T-130, T-135; needs a requirement, see handover task 8 of 2026-11-22) and the account's access for authorised security testing (refusals; not code).
+
 ## Queued after the full run of 2026-12-10
 
 - **Done: running findings in the progress display (VER-026).** The first row now shows `running` in the ID column; the rows still start in the DETAIL column as in AppSec Analyzer. With findings tested in parallel, the rows of the running findings (`_unit_row` in `appsec_verifier/progress.py`) start in the detail column with no time and no id, right under the last log line, so they read as a continuation of that line's finding (seen as "T-038 step 22" followed by rows for T-038, T-045, T-102, T-105). Give the block its own label in the id column or set it off from the log. Display only; no agent behaviour or model cost.
