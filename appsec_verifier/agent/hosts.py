@@ -346,6 +346,8 @@ class HostPlanner:
                          **(reply.fallback or {})})
         if reply.breach:
             host.broken = reply.breach
+        if reply.fallback and hasattr(ctx.budget, "note_fallback"):
+            ctx.budget.note_fallback(reply.fallback)
         if reply.usd is not None:
             ctx.budget.note_cost(reply.usd)
         # What this call cost and, where the host reports them, its token counts; the next action-log record of

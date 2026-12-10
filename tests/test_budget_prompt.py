@@ -227,6 +227,32 @@ def test_the_report_records_each_raise():
     assert "cost_limit_raises" not in unraised["meta"]["limits"] and "Cost limit" not in to_markdown(unraised)
 
 
+def test_the_report_names_the_calls_a_fallback_model_answered():
+    """VER-017, as in a Juice Shop run of 2026-12-10: 72 of 188 calls, nearly every injection call, were answered
+    by the fallback model after a cyber refusal, and only the action log showed it."""
+    budget = RunBudget(Limits())
+    budget.calls = 188
+    for _ in range(72):
+        budget.note_fallback({"fallback_model": "claude-sonnet-5", "refusal_category": "cyber"})
+    doc = run_verification(assessment_path=Path("a.yaml"), scope={"base_url": "https://app.example.com"},
+                           scope_path=None, plans=[], limits=Limits(), identities=[], budget=budget,
+                           registry=ProbeRegistry({}),
+                           verifier_version="t", target_base="https://app.example.com", authorization={})
+    assert doc["meta"]["model_calls"] == 188
+    assert doc["meta"]["model_fallbacks"] == [{"model": "claude-sonnet-5", "refusal_category": "cyber", "calls": 72}]
+    assert ("- **Fallback model:** 72 of 188 model calls answered by claude-sonnet-5 after a refusal (cyber)"
+            in to_markdown(doc))
+    jsonschema = pytest.importorskip("jsonschema")
+    schema = yaml.safe_load((Path(__file__).resolve().parent.parent / "schemas" / "verification.schema.yaml")
+                            .read_text())
+    jsonschema.validate(doc, schema)
+    plain = run_verification(assessment_path=Path("a.yaml"), scope={"base_url": "https://app.example.com"},
+                             scope_path=None, plans=[], limits=Limits(), identities=[],
+                             registry=ProbeRegistry({}), verifier_version="t",
+                             target_base="https://app.example.com", authorization={})
+    assert "model_fallbacks" not in plain["meta"] and "Fallback model" not in to_markdown(plain)
+
+
 def _verify(tmp_path, monkeypatch, *answers):
     """Three findings, one after another, spend USD 0.20 per step under a USD 1 ceiling: each stays under its
     USD 0.50 finding cap (VER-051), and the third reaches the run ceiling without bypassing the finding cap.

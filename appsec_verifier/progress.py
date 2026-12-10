@@ -610,7 +610,12 @@ class RunProgress:
             note = _clip(record["note"]) if isinstance(record.get("note"), str) else ""
             args = record.get("args") if isinstance(record.get("args"), dict) else {}
             action = _action(str(record["tool"]), args) if "tool" in record else ""
-            took = f"model{_NBSP}{duration(self._took[1])}" if self._took and self._took[0] == number else ""
+            # VER-017: a fallback model that answered after the chosen one refused is named in place of "model".
+            fallback = record.get("answered_by") if isinstance(record.get("answered_by"), str) else ""
+            who = short_model(fallback).replace(" ", _NBSP) if fallback else "model"
+            took = f"{who}{_NBSP}{duration(self._took[1])}" if self._took and self._took[0] == number else ""
+            if fallback and not took:
+                took = f"answered{_NBSP}by{_NBSP}{short_model(fallback).replace(' ', _NBSP)}"
             cost = self._run_cost() if record.get("stopped") or record.get("refused") or action else []
             self._noted = self._noted or bool(record.get("stopped") or record.get("refused"))
             if record.get("tool") == "proof_feedback":

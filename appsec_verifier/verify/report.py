@@ -767,6 +767,16 @@ def _run_lines(doc: dict, analyzer_report: str | None = None) -> list[str]:
              else "- **Scope:** no scope file; only the target's host and port",
              "- **Authorisation:** " + (f"confirmed ({_inline(auth.get('mode'))}) at {_when(auth.get('at'))}"
                                        if auth.get("confirmed") else "not confirmed")]
+    fallbacks = [f for f in meta.get("model_fallbacks") or []
+                 if isinstance(f, dict) and isinstance(f.get("calls"), int) and f.get("model")]
+    if fallbacks:       # VER-017: the run's verdicts rest partly on another model than the one chosen
+        total = meta.get("model_calls")
+        parts = [f"{f['calls']}" + (f" of {total}" if isinstance(total, int) and total else "")
+                 + f" model calls answered by {_inline(f['model'])}"
+                 + (f" after a refusal ({_inline(f['refusal_category'])})" if f.get("refusal_category")
+                    else " after a refusal")
+                 for f in fallbacks]
+        lines.append("- **Fallback model:** " + "; ".join(parts))
     if meta.get("previous_generated"):
         lines.append(f"- **Continues:** the report of {_when(meta['previous_generated'])}")
     if meta.get("interrupted"):

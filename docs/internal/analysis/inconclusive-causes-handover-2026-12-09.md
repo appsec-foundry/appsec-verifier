@@ -57,7 +57,7 @@ Recorded in the analysis. 9 of 16 variants that ran to their end were decided. A
 ## Queued after the full run of 2026-12-10
 
 - **Done: running findings in the progress display (VER-026).** The first row now shows `running` in the ID column; the rows still start in the DETAIL column as in AppSec Analyzer. With findings tested in parallel, the rows of the running findings (`_unit_row` in `appsec_verifier/progress.py`) start in the detail column with no time and no id, right under the last log line, so they read as a continuation of that line's finding (seen as "T-038 step 22" followed by rows for T-038, T-045, T-102, T-105). Give the block its own label in the id column or set it off from the log. Display only; no agent behaviour or model cost.
-- **The model the display names.** "Sonnet 5.5 plans" is the configured model (`self._model`); when the fallback model answered after a refusal the display still names the configured one. Decide whether the display, like the action log, names the model that answered.
+- **Done: the model that answered (VER-017).** A step the fallback model chose names it in the console in place of `model`; the report's run facts give `Fallback model: N of M model calls answered by … after a refusal (…)`, and `verification.yaml` carries `meta.model_calls` and `meta.model_fallbacks`. The status line's `Sonnet 5.5 plans` still names the chosen model, since it is shown before the call answers. Was: "Sonnet 5.5 plans" is the configured model (`self._model`); when the fallback model answered after a refusal the display still names the configured one. Decide whether the display, like the action log, names the model that answered.
 
 ## Operator's targeted run
 

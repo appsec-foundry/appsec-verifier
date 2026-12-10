@@ -658,6 +658,8 @@ def test_a_claude_answer_from_the_fallback_model_is_taken_and_logged():
     assert HostPlanner(host).next_step(ctx, [])["tool"] == "http_request"
     assert ctx.model_calls[-1]["fallback_model"] == "claude-sonnet-5-5"
     assert ctx.model_calls[-1]["refusal_category"] == "cyber"
+    # VER-017: the run counts the calls a fallback answered, for the report's run facts.
+    assert ctx.budget.fallback_summary() == [{"model": "claude-sonnet-5-5", "refusal_category": "cyber", "calls": 1}]
 
 
 def test_a_refusal_a_later_turn_overcame_does_not_name_a_later_failure():
