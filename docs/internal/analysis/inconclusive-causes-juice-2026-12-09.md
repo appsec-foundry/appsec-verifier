@@ -97,6 +97,28 @@ Searches rose from $0.04 to $0.12 a decision as the context grew. The action log
 
 **Effect of a fix for cause 1.** It would save decisions; it would not rescue a verdict on this instance, since the 2026-12-09 run shows the route reached that way still ends inconclusive.
 
+## Targeted run T-037 a (2026-12-10, Verifier d213dcd8)
+
+`--only T-037`, safe mode, `claude` profile, `--cost-limit 3`, accounts and admin account as in the second run. Result: inconclusive, stopped by the finding's spend cap after 18 steps, 8 model calls and $0.79. The run says nothing about 48ef92c: the agent never declared a second context.
+
+| Step | What happened |
+| --- | --- |
+| 1 | `read_source` of `routes/showProductReviews.ts` |
+| 2–3 | plan `1 && {{predicate}}`, refused once for a missing observation, then accepted with pointer `/data/0` |
+| 4–13 | baseline `1` answers 200 with 395 bytes, every true and false control 200 with 30 bytes |
+| 14 | experiment: "the true predicates produced an empty observation"; the feedback names the second context a negative needs |
+| 15 | `read_response` of steps 5 and 6 |
+| 16 | the agent submits inconclusive; technical QA returns two questions (check whether the challenge is enabled; rule out a parse error) |
+| 17 | `search_source` for `noSqlCommandChallenge` |
+| 18 | per-finding spend cap of $0.75 reached |
+
+Causes:
+
+1. **The cap of the test setup.** The finding's share is 25 % of the run ceiling, so `--cost-limit 3` gives $0.75, against $2.50 in both Juice Shop runs. T-037 spent $1.40 in the second run. Technical QA's review call alone cost $0.26 here. The handover's `--cost-limit 3` was the wrong advice for a targeted run; run b uses `--cost-limit 10`, which keeps the cap comparable and spends only what one finding needs.
+2. **The agent read the empty controls as a missing prerequisite,** not as the first half of a negative. It reasoned that the disabled challenge coerces the id with `Number()`; QA's questions then led it to the source, away from the second plan the experiment feedback asked for.
+3. **Pointer `/data/0` cannot carry a negative.** In the boolean check an absent field counts as no value (`_observe_or_absent`, VER-011), but the negative check (`_no_split` in `agent/proof.py`) reads it with `observe` and refuses "the selected JSON field is absent in a control answer". A second context with the same pointer would therefore not have produced `negative_ready`; the agent would first have to switch to `/data` with `revise_observation`, which no feedback suggests for a negative. Both runs of 2026-12-09 used `/data`, where the controls show `[]`. Whether the negative check should read an absent field as the boolean check does is a proof-rule question and is not changed here.
+4. **Every model call fell back.** All 8 calls carry `fallback_model: claude-sonnet-5` with `refusal_category: cyber`: the chosen Sonnet 5.5 refused each one and Sonnet 5 answered. The run therefore measures Sonnet 5, not Sonnet 5.5. The earlier logs of 2026-12-09 are not in the repository, so whether they fell back too is not checked here.
+
 ## Not measured
 
 Whether the findings are exploitable on this Juice Shop instance (several NoSQL paths depend on the application's challenge settings); intrusive runs; runs with an admin account; other targets. The DVWA runs of 2026-11-13 to 2026-11-15 predate the step reserve and PR #3 and were not used.

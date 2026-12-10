@@ -37,7 +37,7 @@ The full test suite passes except `tests/test_callback.py::test_a_local_target_w
 
 ## Next steps
 
-1. **Waiting for the operator: two targeted runs of T-037 with 48ef92c or later**, outputs `/tmp/juice-t037-a` and `/tmp/juice-t037-b`. The operator uploads `agent-log.jsonl` and, if present, `verification.yaml`.
+1. **Run a is recorded in the analysis (stopped at a $0.75 cap, no second context, every call answered by the fallback model); waiting for run b with `--cost-limit 10`.** Originally: two targeted runs of T-037 with 48ef92c or later**, outputs `/tmp/juice-t037-a` and `/tmp/juice-t037-b`. The operator uploads `agent-log.jsonl` and, if present, `verification.yaml`.
    - Measure with the analysis tool.
    - Success means the second plan starts with the baseline (`1' && …`), is accepted, `negative_ready` appears, and the verdict is a checked `not-reproducible`.
    - Record the result in the analysis document.
@@ -55,4 +55,4 @@ The full test suite passes except `tests/test_callback.py::test_a_local_target_w
 
 ## Operator's targeted run
 
-The operator installs the branch with `pipx runpip appsec-verifier install --force-reinstall --no-deps --no-cache-dir "git+https://github.com/appsec-foundry/appsec-verifier.git@claude/tender-wright-7hm35y"`; `make install` installs main. `appsec-verifier --version` shows the commit. A targeted run is the full command with `--only T-037 --output DIR` and `--cost-limit 3`, with the accounts given as `--account USER=VAR` and `--admin-account USER=VAR`, passwords in environment variables, and `--source` pointing at the application's checkout. A run stopped with Ctrl-C writes only `agent-log.jsonl`, which the analysis tool reads on its own.
+The operator installs the branch with `pipx runpip appsec-verifier install --force-reinstall --no-deps --no-cache-dir "git+https://github.com/appsec-foundry/appsec-verifier.git@claude/tender-wright-7hm35y"`; `make install` installs main. `appsec-verifier --version` shows the commit. A targeted run is the full command with `--only T-037 --output DIR` and `--cost-limit 10` (the finding's cap is 25 % of the ceiling; `--cost-limit 3` capped run a at $0.75, see the analysis), with the accounts given as `--account USER=VAR` and `--admin-account USER=VAR`, passwords in environment variables, and `--source` pointing at the application's checkout. A run stopped with Ctrl-C writes only `agent-log.jsonl`, which the analysis tool reads on its own.
