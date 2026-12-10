@@ -52,7 +52,7 @@ The full test suite passes except `tests/test_callback.py::test_a_local_target_w
 
 ## Full run of 2026-12-10
 
-Recorded in the analysis. 9 of 16 variants that ran to their end were decided. A call stopped at the rest of the cost ceiling is now the cost limit (VER-015 fix). Open after it, in this order: unauthenticated reads of changing content such as `/metrics` (T-109, T-114), which the identical-answer comparison cannot prove, a proof-rule question that needs a requirement; injection calls running on the fallback model (63 of 64).
+Recorded in the analysis. 9 of 16 variants that ran to their end were decided. A call stopped at the rest of the cost ceiling is now the cost limit (VER-015 fix). `/metrics` (T-109, T-114) is checked and needs no proof change: VER-057 states that an answer that changes between requests is never identical and that a `test_resources` entry with a stable text proves it instead (`anonymous_only: true`, the exposure comparison of `access_observation.py`); an agent-chosen text would loosen a code-checked proof. What is missing is that neither the experiment feedback nor the report names that remedy (proposed, not approved). Open after it: injection calls running on the fallback model (63 of 64).
 
 ## Queued after the full run of 2026-12-10
 
