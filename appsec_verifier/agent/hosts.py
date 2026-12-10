@@ -363,6 +363,12 @@ class HostPlanner:
                 pass
         if reply.breach:
             raise HostCallError(f"{host.label} confinement check failed: {reply.breach}")
+        if reply.error and reply.error.startswith("budget_exhausted") and getattr(host, "caps_call_cost", False) \
+                and ctx.budget.remaining_cost() is not None and ctx.budget.holds_rest():
+            # VER-015: the CLI stopped the call at the rest of the cost ceiling, so the ceiling is reached; this is
+            # the cost limit, not a failed call. A ceiling the operator raises lets the call run once more.
+            ctx.budget.call_reached_ceiling()
+            raise _PassingFailure(f"{host.label} call stopped at the former cost limit")
         if reply.error and images:
             host.images_refused = True   # later reviews of this run send text only (VER-042)
         if reply.error:

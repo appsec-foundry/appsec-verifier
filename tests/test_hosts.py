@@ -399,6 +399,42 @@ def test_a_failure_that_does_not_pass_is_not_repeated(error):
     assert len(host.calls) == 1
 
 
+class CappedHost(ScriptedHost):
+    """A host whose CLI stops a call at the allowance it is given, as `claude` does."""
+    profile, caps_call_cost = "claude", True
+
+
+def test_a_capped_call_stopped_at_the_rest_of_the_ceiling_is_the_cost_limit_not_a_failed_call():
+    """VER-015, as in a Juice Shop run of 2026-12-10: at $9.99 of $10 three calls in a row stopped at the USD 0.01
+    left, the run stopped its model calls as if the host had failed, and ten variants ended inconclusive with no
+    limit named and no question asked. Such a call reaches the ceiling: the run stops at the cost limit."""
+    ctx = _ctx(Limits(cost_limit_usd=1.0))
+    ctx.budget.note_cost(0.99)
+    host = CappedHost([HostReply(error="budget_exhausted (exit 1)")])
+    with pytest.raises(LimitExceeded) as stopped:
+        HostPlanner(host).next_step(ctx, [])
+    assert stopped.value.kind == "cost" and len(host.calls) == 1
+    assert getattr(host, "failed_calls", 0) == 0 and host.broken is None
+
+
+def test_a_ceiling_the_operator_raises_lets_the_stopped_call_run_once_more():
+    ctx = _ctx(Limits(cost_limit_usd=1.0))
+    ctx.budget.note_cost(0.99)
+    ctx.budget.ask_ceiling = lambda budget: 2.0
+    host = CappedHost([HostReply(error="budget_exhausted (exit 1)"), HostReply(step=_wire("http_request", path="/x"))])
+    assert HostPlanner(host).next_step(ctx, [])["tool"] == "http_request"
+    assert len(host.calls) == 2 and ctx.budget.ceiling_raises == [{"from": 1.0, "to": 2.0}]
+
+
+def test_a_capped_call_stopped_at_its_share_is_still_a_failed_call(monkeypatch):
+    """Only a call given all that is left reaches the ceiling; one stopped at its share beside other calls did not."""
+    ctx = _ctx(Limits(cost_limit_usd=1.0))
+    monkeypatch.setattr(ctx.budget, "holds_rest", lambda: False)
+    host = CappedHost([HostReply(error="budget_exhausted (exit 1)")])
+    assert HostPlanner(host).next_step(ctx, [])["verdict"]["verdict"] == "inconclusive"
+    assert host.failed_calls == 1
+
+
 def test_the_second_try_needs_a_call_left_and_a_host_that_still_runs():
     """Refused: no retry beyond the model call cap, and none once the host is stopped for the run."""
     step = HostReply(step=_wire("http_request", path="/x"))

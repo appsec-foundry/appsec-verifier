@@ -137,7 +137,7 @@ The selected `quick` findings are tested first, then the others, and last the fi
 
 | Flag | Meaning |
 | --- | --- |
-| `--cost-limit USD` | Model spend for the run. Reaching it stops the run (exit 3), in a terminal after the question below, and so does a model call that reports no usable cost. Rejected with `codex-cli` and `copilot-cli`, which report no cost. |
+| `--cost-limit USD` | Model spend for the run. Reaching it stops the run (exit 3), in a terminal after the question below, and so does a model call that reports no usable cost. With `claude`, a call its CLI stops at all that is left of the limit has reached it: that is the cost limit, not a failed model call. Rejected with `codex-cli` and `copilot-cli`, which report no cost. |
 | `--max-requests N` | Total requests to the target. Refused requests are not counted. |
 | `--max-attempts N` | Agent steps per finding; each step is one model call that proposes a tool call or the verdict. Default 12. A finding variant's first accepted test plan keeps the steps its proof needs from the plan on, also past this bound: the requests its access-control proof cites plus three, for the verdict, one correction and a spare step, and three for a plan whose requests the Verifier sends itself, such as an injection experiment's controls; a revised plan adds none (VER-015). The plan's answer names every request its access-control proof cites. Reaching the bound ends unfinished testing with `limits_hit: attempts`; a previously checked result survives an unfinished QA follow-up, with its open objections. |
 | `--max-calls N` | Model calls for the run, for every profile. A call tried once more after a host or server error, a timeout or a lost connection counts as a call. |

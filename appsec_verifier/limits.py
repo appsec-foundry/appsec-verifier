@@ -323,6 +323,16 @@ class RunBudget:
         allowance = getattr(self._local, "allowance", None)
         return allowance if allowance is not None else self.remaining_cost()
 
+    def holds_rest(self) -> bool:
+        """Whether this thread's model call was given all that is left under the cost ceiling, not a share."""
+        return getattr(self._local, "allowance", None) is None
+
+    def call_reached_ceiling(self) -> None:
+        """A call stopped at the rest of the ceiling it was given has reached the ceiling (VER-015): ask for a
+        higher one where the run may, else stop at the cost limit."""
+        with self.lock:
+            self._ceiling_reached("cost ceiling reached: a model call stopped at the rest of it")
+
     def remaining_cost(self) -> float | None:
         """USD left under the cost ceiling, or None when it is unbounded."""
         if not self.limits.cost_limit_usd:

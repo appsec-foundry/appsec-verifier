@@ -50,6 +50,10 @@ The full test suite passes except `tests/test_callback.py::test_a_local_target_w
    - **Evidence-review correction rounds without effect:** about $0.30–0.50 per confirmed finding.
    - **`presentation_request` after an inconclusive verdict:** about $0.08–0.13 per variant (VER-059).
 
+## Full run of 2026-12-10
+
+Recorded in the analysis. 9 of 16 variants that ran to their end were decided. A call stopped at the rest of the cost ceiling is now the cost limit (VER-015 fix). Open after it, in this order: the progress display below; unauthenticated reads of changing content such as `/metrics` (T-109, T-114), which the identical-answer comparison cannot prove, a proof-rule question that needs a requirement; injection calls running on the fallback model (63 of 64).
+
 ## Queued after the full run of 2026-12-10
 
 - **Running findings in the progress display (VER-026).** With findings tested in parallel, the rows of the running findings (`_unit_row` in `appsec_verifier/progress.py`) start in the detail column with no time and no id, right under the last log line, so they read as a continuation of that line's finding (seen as "T-038 step 22" followed by rows for T-038, T-045, T-102, T-105). Give the block its own label in the id column or set it off from the log. Display only; no agent behaviour or model cost.
