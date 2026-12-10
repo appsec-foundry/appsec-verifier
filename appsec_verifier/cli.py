@@ -153,7 +153,8 @@ def _load_assessment(path: Path) -> tuple[dict | None, list, list[str]]:
 
 def report_exists(output) -> bool:
     """Whether the output directory already holds a report; only --overwrite replaces it."""
-    return any((Path(output) / name).is_file() for name in ("verification.yaml", "verification.html", "verification.md"))
+    return any((Path(output) / name).is_file()
+               for name in ("verification.yaml", "verification.html", "verification.md"))
 
 
 def _default_output(args, doc: dict, assessment: Path, target: str) -> Path:
@@ -846,9 +847,9 @@ def _verify(args: argparse.Namespace, invocation: str | None, default_yes: bool,
     from .output_files import check_destination
     out_dir = Path(args.output)
     try:
-        for name in ("verification.yaml", "verification.html", "verification.md", "agent-log.jsonl", "console.log", "evidence",
-                     "failed-findings.json", f"{assessment.stem}.annotated.md", f"{assessment.stem}.annotated.yaml",
-                     f"{assessment.stem}.annotated.html"):
+        for name in ("verification.yaml", "verification.html", "verification.md", "agent-log.jsonl", "console.log",
+                     "evidence", "failed-findings.json", f"{assessment.stem}.annotated.md",
+                     f"{assessment.stem}.annotated.yaml", f"{assessment.stem}.annotated.html"):
             check_destination(out_dir / name)
     except OSError as exc:
         return _blocked("Unsafe output directory", [str(exc)], "choose a directory without linked output files")
@@ -1386,8 +1387,9 @@ def cmd_preflight(args: argparse.Namespace) -> int:
 def _preflight_plan(st, doc, plans, scope, identities, target, *, safe=True,
                     source=None) -> tuple[Check | None, list[str]]:
     """The test plan `verify` would show for these inputs, for every finding, in safe mode unless
-    --allow-intrusive and with the routes of --source (VER-008, VER-032): a check line that warns when a finding cannot be tested, and the plan
-    itself, which findings it tests and what the others need. Contacts nothing."""
+    --allow-intrusive and with the routes of --source (VER-008, VER-032): a check line that warns when a
+    finding cannot be tested, and the plan itself, which findings it tests and what the others need. Contacts
+    nothing."""
     from .agent import AGENT_CLASSES
     from .tools.browser import BrowserUnavailable, ProofBrowser
 
