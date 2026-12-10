@@ -91,12 +91,15 @@ def test_each_undecided_variant_gets_one_cause_and_variants_of_a_finding_stay_ap
         _result("T-4", None, "inconclusive", 50, 51, limits_hit=None,
                 observations=["Model call failed: Claude CLI call failed: model_refused"]),
         _result("T-5", None, "confirmed", 52, 53, limits_hit=None),
+        _result("T-6", None, "inconclusive", 54, 55, limits_hit=None,
+                observations=["Model call failed: Claude CLI call failed: budget_exhausted (exit 1)"]),
     ]
     rows = causes.classify(_run(tmp_path, records, results))
     found = {(r["finding"], r["variant"]): r for r in rows}
     assert {key: row["cause"] for key, row in found.items()} == {
         ("T-1", "variant-a"): "attempts-with-plan", ("T-1", "variant-b"): "attempts-without-plan",
-        ("T-2", None): "proof-rejected", ("T-3", None): "finding-cost", ("T-4", None): "model-refused"}
+        ("T-2", None): "proof-rejected", ("T-3", None): "finding-cost", ("T-4", None): "model-refused",
+        ("T-6", None): "run-limit"}
     a, b = found["T-1", "variant-a"], found["T-1", "variant-b"]
     assert (a["decisions"], a["plan_at"], a["reads_before_plan"], a["refused"]) == (6, 4, 3, 1)
     assert (b["decisions"], b["plan_at"], b["reads"], b["refused"]) == (2, None, 1, 1)

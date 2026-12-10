@@ -144,6 +144,31 @@ What this shows:
 
 Runs a and b together: with the finding's usual share the agent reaches a checked negative; with a $0.75 share it does not get to the second context. Two runs are still a small sample.
 
+## Full run of 2026-12-10 (Verifier d213dcd8)
+
+Same assessment as the T-037 runs (`20261209-175251`), safe mode, `claude` profile, `--cost-limit 10`, account-1, account-2 and admin-1, four findings in parallel. 134 results: 8 confirmed, 1 not reproducible, 17 inconclusive, 108 not attempted; $9.99 of model calls in 188 calls. The run of 2026-12-09 had 66 results from an assessment this document does not name, so totals are not compared; the variants both runs tested are.
+
+The run ended at its cost ceiling after about 21 minutes. The `claude` CLI stops a call at the allowance it is given; near the ceiling the allowance left was too small, three calls in a row failed with `budget_exhausted`, the Verifier stopped all model calls, and the ten variants under test or about to start ended inconclusive with "Claude CLI stopped for this run". The report names no limit for them and the cost question of VER-015 was not asked. `tests/tools/inconclusive_causes.py` had counted them as `model-refused`; it now counts them as `run-limit` (cost).
+
+| Variant | 2026-12-09 | This run | Cause |
+| --- | --- | --- | --- |
+| T-037 v1 | inconclusive | not reproducible (12 decisions, $1.10) | two contexts and `negative_ready`, as in targeted run b |
+| T-054 v1 | inconclusive | confirmed ($0.31) | admin account |
+| T-122 v1 | not attempted (not reproducible in the stopped run) | inconclusive, proof rejected ($1.45) | one context only (`1 && …`), then `check_prerequisite` and a cited timing plan; the second context of targeted run b never came. QA named the missing second context |
+| T-038 v1 | inconclusive | inconclusive, proof rejected ($1.26) | a plan this time (decision 6); the complementary true forms answered differently: the echo |
+| T-038 v2 | inconclusive | inconclusive, finding cost ($1.31) | first plan at decision 10 |
+| T-058 v1 | inconclusive | inconclusive, agent gave up ($0.80) | no own-record anchor |
+| T-044 | not attempted | inconclusive, proof rejected ($0.23) | the readable file is `jwt.pub`, a public key; QA called it non-sensitive. Correctly undecided |
+| T-109, T-114 | not attempted | inconclusive ($0.14, $0.11) | `/metrics` answers without credentials, but its counters change between requests, so the identical-answer comparison can never hold |
+
+Of the 16 variants that ran to their end, 9 were decided and 7 stayed inconclusive. Of those seven, three are target-bound (T-038 ×2, T-044), one needs a requirement (T-058), one is the agent not declaring a second context (T-122), and two are a proof rule that cannot fit changing content (T-109, T-114).
+
+**The fallback model.** 72 of 188 calls fell back to Sonnet 5 after a cyber refusal of Sonnet 5.5. They are almost all injection calls: T-008, T-037, T-038 and T-122 made 64 calls, 63 of them on the fallback; access-control findings made almost none. The four injection findings cost $6.50 of the $10.
+
+**Cost without effect.** Technical QA's reviews cost about $1.40; `check_prerequisite` $0.67; `presentation_request` and its feedback $0.61.
+
+**What this run says about the fixes.** T-037 ended not reproducible in two of three runs with 48ef92c; the third stopped at a $0.75 share. T-122 ended not reproducible in one of two runs with `negative_ready`. The fixes work when the agent declares the second context; whether it does varies from run to run.
+
 ## Not measured
 
 Whether the findings are exploitable on this Juice Shop instance (several NoSQL paths depend on the application's challenge settings); intrusive runs; runs with an admin account; other targets. The DVWA runs of 2026-11-13 to 2026-11-15 predate the step reserve and PR #3 and were not used.

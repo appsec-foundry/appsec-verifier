@@ -11,7 +11,8 @@ inconclusive variant, and every variant a write refused in safe mode after its a
     proof-rejected         a verdict failed the proof check and no repair passed
     finding-cost           the finding's share of the cost ceiling
     time                   the run's time limit or authorisation window
-    run-limit              the run's cost, model-call or request cap
+    run-limit              the run's cost, model-call or request cap, also a model call stopped at its
+                           budget (budget_exhausted) though the report names no limit
     model-refused          a model call failed or the model refused (no limit)
     safe-mode              the test needed a write this run does not send
     prerequisite           a runtime prerequisite or an access rule was missing
@@ -206,6 +207,9 @@ def cause(result: dict, m: dict | None) -> tuple[str, str]:
         return "probe-failed", rationale
     if any(o.startswith("Model call failed: ") for o in observations):
         failed = next(o for o in observations if o.startswith("Model call failed: "))
+        if "budget_exhausted" in failed:
+            # The model host stopped at the call allowance the cost ceiling left; the report names no limit.
+            return "run-limit", "cost (model call budget exhausted)"
         return "model-refused", "refused" if "model_refused" in failed else "failed"
     if any(o.startswith("Runtime prerequisite") and "not met" in o for o in observations) \
             or any("access restriction" in str(x) for x in proof.get("missing") or []):
