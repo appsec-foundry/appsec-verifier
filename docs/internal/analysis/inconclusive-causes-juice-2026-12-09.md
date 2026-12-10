@@ -119,6 +119,31 @@ Causes:
 3. **Pointer `/data/0` cannot carry a negative.** In the boolean check an absent field counts as no value (`_observe_or_absent`, VER-011), but the negative check (`_no_split` in `agent/proof.py`) reads it with `observe` and refuses "the selected JSON field is absent in a control answer". A second context with the same pointer would therefore not have produced `negative_ready`; the agent would first have to switch to `/data` with `revise_observation`, which no feedback suggests for a negative. Both runs of 2026-12-09 used `/data`, where the controls show `[]`. Whether the negative check should read an absent field as the boolean check does is a proof-rule question and is not changed here.
 4. **Every model call fell back.** All 8 calls carry `fallback_model: claude-sonnet-5` with `refusal_category: cyber`: the chosen Sonnet 5.5 refused each one and Sonnet 5 answered. The run therefore measures Sonnet 5, not Sonnet 5.5. The earlier logs of 2026-12-09 are not in the repository, so whether they fell back too is not checked here.
 
+## Targeted run T-037 b (2026-12-10, Verifier d213dcd8)
+
+Same command as run a with `--cost-limit 10` (finding cap $2.50). Result: **not reproducible, proof checked**, 36 steps, 11 model calls, $1.27 (the second run of 2026-12-09: inconclusive, $1.40).
+
+| Step | What happened |
+| --- | --- |
+| 1 | the first decision ended without a test; technical QA called it a tooling or model failure and sent the agent back (as T-038 v1 on 2026-12-09) |
+| 2 | `read_source` |
+| 3–8 | timing plan `0\|\|sleep(3000)`, no delay; experiment "negative-only" |
+| 9 | plan with both prompt examples as a list, refused by the schema (no `baseline`, no observation) |
+| 10–21 | plan `1' && {{predicate}} && 'x'=='x`, baseline `1`, pointer `/data`, **accepted**; all controls 200 with `[]` |
+| 22 | `read_response` |
+| 23–34 | plan `1 && {{predicate}}`, accepted; same answers; the experiment feedback carries `negative_ready` with steps 11–20 and 24–33 |
+| 35–36 | the agent submits not-reproducible citing exactly those steps; the check accepts it in two declared contexts |
+
+What this shows:
+
+- **48ef92c works as intended here.** The quoted context is the prompt's new example, character for character, and the plan was accepted at the first attempt with a baseline.
+- **`negative_ready` led straight to the verdict**, as for T-122: one decision after the feedback.
+- **The order is not the one the success criterion assumed** (quoted first, numeric second); the check does not care, and neither should the criterion.
+- **Cost that rescues nothing:** the timing plan ($0.05 and 4 requests), the restart at step 1 (about $0.10), the schema refusal ($0.06), `presentation_request` after a negative verdict ($0.13), and technical QA's review ($0.46, the largest single call). QA again asked for `check_prerequisite` and to exclude a swallowed syntax error; the proof's scope already states the latter.
+- **10 of 11 model calls fell back** to Sonnet 5 after a cyber refusal of Sonnet 5.5, as in run a. The result is Sonnet 5's.
+
+Runs a and b together: with the finding's usual share the agent reaches a checked negative; with a $0.75 share it does not get to the second context. Two runs are still a small sample.
+
 ## Not measured
 
 Whether the findings are exploitable on this Juice Shop instance (several NoSQL paths depend on the application's challenge settings); intrusive runs; runs with an admin account; other targets. The DVWA runs of 2026-11-13 to 2026-11-15 predate the step reserve and PR #3 and were not used.

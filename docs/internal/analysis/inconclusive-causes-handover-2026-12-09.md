@@ -37,10 +37,7 @@ The full test suite passes except `tests/test_callback.py::test_a_local_target_w
 
 ## Next steps
 
-1. **Run a is recorded in the analysis (stopped at a $0.75 cap, no second context, every call answered by the fallback model); waiting for run b with `--cost-limit 10`.** Originally: two targeted runs of T-037 with 48ef92c or later**, outputs `/tmp/juice-t037-a` and `/tmp/juice-t037-b`. The operator uploads `agent-log.jsonl` and, if present, `verification.yaml`.
-   - Measure with the analysis tool.
-   - Success means the second plan starts with the baseline (`1' && …`), is accepted, `negative_ready` appears, and the verdict is a checked `not-reproducible`.
-   - Record the result in the analysis document.
+1. **Done: the T-037 runs.** Run a stopped at a $0.75 cap before a second context; run b ended not reproducible with a checked proof, via the new prompt example and `negative_ready`. Both are recorded in the analysis, with two findings for later: every model call fell back to Sonnet 5 after a cyber refusal, and the negative check refuses a pointer whose field is absent in the controls (`/data/0`), which the boolean check reads as no value.
 2. **Decision 2, proposed and not approved: a note after orientation steps (T-038).** This is an addition to VER-043, held until the T-037 runs are evaluated so that one change is tested at a time.
    - Draft: after three decisions in a row of `read_context`, `read_source`, `find_source`, `search_source` or `derive_request` since the last request or accepted plan, the third result carries a note.
    - The note says that an answer of the finding's route to the plain request, or to a value of the agent's own choice, is itself evidence (an empty answer, an error, an echo), and that a plan or that request comes next unless the proof needs a specific source line.
