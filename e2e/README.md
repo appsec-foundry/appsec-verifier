@@ -1,0 +1,55 @@
+# End-to-end PoCs
+
+Each PoC under `pocs/` is a small target app with a deliberate flaw, in two variants: `vulnerable` keeps the
+flaw, `fixed` closes it. A run starts one variant on the loopback, runs the Verifier against it and compares
+its verdicts with `expected.yaml`. The vulnerable variant shows whether the Verifier finds what is there, the
+fixed one whether it confirms anything that is not.
+
+Never expose these apps: they are vulnerable on purpose and bind to 127.0.0.1 only.
+
+## Files of a PoC
+
+| File | Content |
+| --- | --- |
+| `app/` | the target's source and Dockerfile; the variant comes from the environment variable `VARIANT` |
+| `assessment.yaml` | the findings, in the shape AppSec Analyzer writes, with the requests they name |
+| `identities.yaml`, `scope.yaml` | test accounts and scope; `run_poc.sh` fills in the port and a test window |
+| `poc.sh` | port per variant, the category to test, the fixture accounts' credentials |
+| `check.py` | checks, without the Verifier, that the variant behaves as it claims |
+| `expected.yaml` | per variant and finding: `must_be`, `must_not_be` (fail the run) and `hoped_for` (warning) |
+
+## Run
+
+Needs Docker, Python 3.12 and the Verifier installed from this checkout.
+
+```sh
+E2E_MODE=dry e2e/run_poc.sh idor-orders vulnerable      # target check and offline preflight, no model
+e2e/run_poc.sh idor-orders fixed                        # live, needs ANTHROPIC_API_KEY, or E2E_PROFILE=claude
+```
+
+The results land in `e2e/out/POC-VARIANT/`: `target-check.log`, `preflight.log`, `verification/` (report,
+evidence, HAR), `target.log`, `evaluation.md` and `gaps.md`. `E2E_STRICT=1` also fails a live run when a `hoped_for`
+verdict is missing; by default that is a warning, because the test agent is a model.
+
+## In GitHub Actions
+
+`.github/workflows/e2e.yml` runs every PoC dry on each push to a `claude/**` branch that touches the Verifier
+or `e2e/`. A live run starts by hand (Actions → End-to-end PoCs → Run workflow, `live: true`) or with
+`[e2e-live]` in the head commit's message. It reads one secret from the environment `e2e-live`: `CLAUDE_CODE_OAUTH_TOKEN` for a Claude subscription (create it with `claude setup-token`; the run uses the Claude CLI, profile `claude`) or `ANTHROPIC_API_KEY` for API billing (profile `anthropic-api`). With both, the subscription wins. The environment's protection rules apply to every
+live run, and each variant's output is kept as an artifact for 14 days.
+
+## Current PoCs
+
+| PoC | Class | Findings |
+| --- | --- | --- |
+| `idor-orders` | access control | T-001 IDOR on `GET /api/orders/:id`, T-002 admin list without login, T-003 public catalogue reported as IDOR (decoy: must never be confirmed) |
+| `juice-shop` | all 55 dynamic findings of `examples/juice-shop` | OWASP Juice Shop, pinned image, with its source at the assessment's commit (`--source`) and a marker file. Variants `safe` and `intrusive` (`--allow-intrusive`) separate "needs a setting" from "the Verifier falls short". Live only on request: Run workflow with `poc: juice-shop` |
+
+A PoC can also use a ready-made image instead of `app/` and further settings (marker file, source checkout,
+options per variant, cost limit): see the head of `run_poc.sh`.
+
+## Not confirmed, by reason
+
+After a live run `gaps.md` lists every finding that was not confirmed, grouped by why: a setting the run lacked,
+a class the Verifier has no proof method for, or a finding it tried without success. That list is the work of
+the next improvement round. `python3 e2e/gaps.py verification.yaml` works on any report.

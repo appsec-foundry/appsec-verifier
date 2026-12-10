@@ -654,3 +654,31 @@ def test_the_settings_explain_the_colours_of_the_results_before_the_first_findin
     for text, role in (("verified: a weakness to fix", "critical"), ("undecided: check again", "warn"),
                        ("not verified: not shown by the tests, may still exist", "muted")):
         assert st(text, role) in legend, text
+
+
+def test_preflight_shows_the_plan_of_an_intrusive_run_when_asked(tmp_path, monkeypatch, capsys):
+    """`preflight --allow-intrusive` plans as `verify --allow-intrusive` would: T-2 names only a POST."""
+    import yaml
+
+    for name, doc in (("a.yaml", {"threats": THREATS}), ("s.yaml", SCOPE)):
+        (tmp_path / name).write_text(yaml.safe_dump(doc))
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "offline-placeholder")
+    files = ["--assessment", str(tmp_path / "a.yaml"), "--scope", str(tmp_path / "s.yaml"),
+             "--profile", "anthropic-api", "--offline"]
+    cli.main(["preflight", *files])
+    safe = " ".join(capsys.readouterr().out.split())
+    cli.main(["preflight", *files, "--allow-intrusive"])
+    intrusive = " ".join(capsys.readouterr().out.split())
+    assert "intrusive mode" in safe and "T-2" in safe[safe.index("Not testable"):]
+    assert "intrusive mode" not in intrusive and "T-2" not in intrusive[intrusive.index("Not testable"):]
+
+
+def test_preflight_refuses_an_intrusive_plan_the_scope_forbids(tmp_path, monkeypatch, capsys):
+    import yaml
+
+    for name, doc in (("a.yaml", {"threats": THREATS}), ("s.yaml", {**SCOPE, "allow_state_change": False})):
+        (tmp_path / name).write_text(yaml.safe_dump(doc))
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "offline-placeholder")
+    rc = cli.main(["preflight", "--assessment", str(tmp_path / "a.yaml"), "--scope", str(tmp_path / "s.yaml"),
+                   "--profile", "anthropic-api", "--offline", "--allow-intrusive"])
+    assert rc == cli.EXIT_BLOCKED and "the scope file forbids write requests" in capsys.readouterr().out

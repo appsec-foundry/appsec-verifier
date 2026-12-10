@@ -1316,8 +1316,15 @@ def cmd_preflight(args: argparse.Namespace) -> int:
     if args.source:
         add(check_source(args.source, list(repository_labels(doc or {}).values())))
     plan: list[str] = []
+    if args.allow_intrusive and (scope or {}).get("allow_state_change") is False:
+        add(Check("Mode", "fail", "--allow-intrusive, but the scope file forbids write requests "
+                                  "(allow_state_change: false)"))
     if not failed(checks):
-        plan_check, plan = _preflight_plan(st, doc, plans, scope, identities, target)
+        from .agent.source_reader import SourceReader
+
+        source = SourceReader(args.source) if args.source else None
+        plan_check, plan = _preflight_plan(st, doc, plans, scope, identities, target,
+                                           safe=not args.allow_intrusive, source=source)
         if plan_check:
             add(plan_check)
 
@@ -1376,9 +1383,10 @@ def cmd_preflight(args: argparse.Namespace) -> int:
     return _preflight_result(args, checks, out, plan)
 
 
-def _preflight_plan(st, doc, plans, scope, identities, target) -> tuple[Check | None, list[str]]:
-    """The test plan `verify` would show for these inputs, for every finding and in safe mode
-    (VER-008, VER-032): a check line that warns when a finding cannot be tested, and the plan
+def _preflight_plan(st, doc, plans, scope, identities, target, *, safe=True,
+                    source=None) -> tuple[Check | None, list[str]]:
+    """The test plan `verify` would show for these inputs, for every finding, in safe mode unless
+    --allow-intrusive and with the routes of --source (VER-008, VER-032): a check line that warns when a finding cannot be tested, and the plan
     itself, which findings it tests and what the others need. Contacts nothing."""
     from .agent import AGENT_CLASSES
     from .tools.browser import BrowserUnavailable, ProofBrowser
@@ -1404,7 +1412,8 @@ def _preflight_plan(st, doc, plans, scope, identities, target) -> tuple[Check | 
                 browser=None if browser_missing else True,
                 listener=listener,
                 scope=scope,
-                safe=True,
+                safe=safe,
+                source=source,
             )
         )
     }
@@ -2326,11 +2335,22 @@ class _Parser(argparse.ArgumentParser):
     def error(self, message):
         if message.startswith("unrecognized arguments: "):
             known = self._option_names()
-            meant = [match[0] for arg in message.split(": ", 1)[1].split()
-                     if arg.startswith("--") and (match := difflib.get_close_matches(arg.split("=")[0], known, 1))]
+            unknown = [arg.split("=")[0] for arg in message.split(": ", 1)[1].split() if arg.startswith("--")]
+            # An option of another command is no typo: say which command takes it, not "did you mean" itself.
+            elsewhere = [f"{arg} is an option of {' and '.join(owners)}" for arg in unknown
+                         if (owners := self._commands_with(arg))]
+            meant = [match[0] for arg in unknown
+                     if not self._commands_with(arg) and (match := difflib.get_close_matches(arg, known, 1))]
             if meant:
                 message += f"; did you mean {', '.join(meant)}?"
+            if elsewhere:
+                message += f"; {', '.join(elsewhere)}"
         self.exit(EXIT_BLOCKED, f"{self.format_usage()}{self.prog}: error: {message}\n{self.hint}\n")
+
+    def _commands_with(self, option: str) -> list[str]:
+        """The commands of this parser that take `option`, for an option given to the wrong command."""
+        return [name for action in self._actions if isinstance(action, argparse._SubParsersAction)
+                for name, sub in action.choices.items() if option in sub._option_names()]
 
     def _option_names(self) -> list[str]:
         """The long options of this parser and its commands, for the suggestion after an unknown one."""
@@ -2395,8 +2415,11 @@ def build_parser() -> argparse.ArgumentParser:
                     help="URL to check (default: base_url of the scope); must lie inside the scope")
     pf.add_argument("--identities", metavar="FILE", help="test accounts by role; each login is tried once")
     pf.add_argument("--source", metavar="DIR",
-                    help="checkout of the application's source code; checked for readability")
+                    help="checkout of the application's source code; checked for readability, and its routes "
+                         "count in the test plan as in verify")
     _add_account_options(pf)
+    pf.add_argument("--allow-intrusive", action="store_true",
+                    help="show the test plan verify --allow-intrusive would run; sends no write request")
     pf.add_argument("--profile", choices=_PROFILE_CHOICES, metavar="PROFILE", help=f"model profile: {_PROFILE_HELP}")
     pf.add_argument("--model", help="model of the profile (default: the profile's model)")
     pf.add_argument("--offline", action="store_true",

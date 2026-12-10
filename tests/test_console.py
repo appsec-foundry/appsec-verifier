@@ -314,6 +314,15 @@ def test_an_abbreviated_option_is_an_error_that_names_the_option_meant(argv, err
     assert exit_.value.code == cli.EXIT_BLOCKED and error in capsys.readouterr().err.splitlines()
 
 
+def test_an_option_of_another_command_names_that_command(capsys):
+    """`preflight --dry-run` used to answer "did you mean --dry-run?"."""
+    with pytest.raises(SystemExit) as exit_:
+        cli.main(["preflight", "--assessment", "a.yaml", "--url", "http://x", "--dry-run"])
+    assert exit_.value.code == cli.EXIT_BLOCKED
+    assert ("appsec-verifier: error: unrecognized arguments: --dry-run; --dry-run is an option of verify"
+            in capsys.readouterr().err.splitlines())
+
+
 def test_the_documented_aliases_still_work():
     args = cli.build_guided_parser().parse_args(["a.yaml", "--target", "http://x", "--ci"])
     assert (args.target, args.non_interactive) == ("http://x", True)
