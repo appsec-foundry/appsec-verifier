@@ -95,6 +95,7 @@ from .verify.report import (
     why_not_confirmed,
 )
 
+UNITS_LABEL = "running"     # the ID column of the first row of findings under test (VER-026)
 SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 _ANSI = re.compile(r"\033\[[0-9;]*m")
 # As the report's squares (verify/report.py, VER-013): red a verified weakness, yellow undecided, grey not verified by
@@ -976,15 +977,17 @@ class RunProgress:
                 self._frame += 1
                 self._status(self._row(SPINNER[self._frame % len(SPINNER)],
                                        [_line(where, spend, activity, age)], now, live=True, named=not units),
-                             [self._unit_row(unit, now, max(len(u["name"]) for u in units)) for unit in units])
+                             [self._unit_row(unit, now, max(len(u["name"]) for u in units), first=i == 0)
+                              for i, unit in enumerate(units)])
             elif now - self.last >= self.HEARTBEAT_SECONDS:
                 names = ", ".join(f"{unit['name'].partition(' ')[0]} step {unit['step']}/{unit['of']}"
                                   for unit in units if unit["of"])
                 self._record("·", _line(spend, (activity + (f": {names}" if names else "")) or "working", age))
 
-    def _unit_row(self, unit: dict, now: float, name_width: int = 36) -> str:
+    def _unit_row(self, unit: dict, now: float, name_width: int = 36, *, first: bool = False) -> str:
         """A finding under test beside others, as AppSec Analyzer shows a component analysed beside others: a
-        spinner, its id and title, a bar of the steps its agent has taken, what runs now and for how long."""
+        spinner, its id and title, a bar of the steps its agent has taken, what runs now and for how long. The
+        first row shows `running` in the ID column, so the rows do not read as part of the entry above (VER-026)."""
         st = self.st
         filled = round(self.BAR_WIDTH * min(unit["step"], unit["of"]) / unit["of"]) if unit["of"] else 0
         bar = st("━" * filled, "accent") + st("─" * (self.BAR_WIDTH - filled), "muted")
@@ -1001,7 +1004,10 @@ class RunProgress:
         spin = st(SPINNER[self._frame % len(SPINNER)], "accent")
         name = st(_clip(unit["name"], width).ljust(width), "bold")
         age = duration(now - unit["at"])
-        return f"{'':{start}}{spin} {name}  {bar}  {_clip(unit['text'], max(10, room - width - len(age) - 3))} · {age}"
+        lead = f"{'':{start}}"
+        if first and start > 10 + len(UNITS_LABEL):
+            lead = " " * 10 + st(UNITS_LABEL, "muted") + " " * (start - 10 - len(UNITS_LABEL))
+        return f"{lead}{spin} {name}  {bar}  {_clip(unit['text'], max(10, room - width - len(age) - 3))} · {age}"
 
     def _spend(self, *, qualified: bool = True) -> list[tuple]:
         """The run's spend against its cost limit, ``$0.42 of $10.00``, the amount highlighted as in AppSec

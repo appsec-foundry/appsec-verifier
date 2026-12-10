@@ -522,7 +522,11 @@ def test_the_status_line_names_each_finding_under_test(monkeypatch):
     assert "2 running · 0 of 2 done" in rows[2] and "T-1" not in rows[2]
     # As in AppSec Analyzer each finding's row starts in the DETAIL column, where the status line's bar starts.
     plain = [re.sub(r"\033\[[0-9;?]*[A-Za-z]|\r", "", row) for row in rows]
-    assert [len(row) - len(row.lstrip()) for row in plain[:2]] == [plain[2].index("─")] * 2
+    detail = plain[2].index("─")
+    assert [row[detail - 1:detail] for row in plain[:2]] == [" "] * 2 and all(row[detail] != " " for row in plain[:2])
+    # The first row names the block in the ID column, so it does not read as part of the entry above (VER-026).
+    assert plain[0][:detail].strip() == "running" and plain[0].index("running") == 10
+    assert plain[1][:detail].strip() == ""
 
 
 def test_verify_parallel_runs_the_agent_loop_and_its_requests_in_worker_threads(tmp_path, monkeypatch, capsys):
