@@ -198,7 +198,7 @@ Net: one more confirmation (T-072), one checked negative lost (T-037 to a refusa
 Two causes now carry several variants each:
 
 1. **Model refusals.** 92 of 275 calls fell back to Sonnet 5; two variants ended at a refusal no fallback answered (T-037, T-131). Not a code task: the account's access for authorised security testing is the lever.
-2. **No own-record anchor.** T-058, T-130 and T-135 fail on the read of account-1's own record. Juice Shop's `/rest/user/whoami` reads the session from the `token` cookie while the Verifier sends the token as a header (handover task 8 of 2026-11-22). A generic rule for when a token login also sends the token as a cookie changes credential use and needs a requirement first.
+2. **No own-record anchor.** T-058, T-130 and T-135 fail on the read of account-1's own record. Checked step by step, the cookie would not rescue all three: T-135's accounts own no complaint, and creating one is a write (safe mode refused `POST /api/Complaints`); T-130 read basket item 1, which neither account owns, and an empty `whoami` is only one reason it found none of its own; T-058 had the ids in its own read of `/api/Users` (6,911 bytes, both accounts) and did not use them. So the cookie rule below would help at most T-058 and perhaps T-130. Juice Shop's `/rest/user/whoami` reads the session from the `token` cookie while the Verifier sends the token as a header (handover task 8 of 2026-11-22). A generic rule for when a token login also sends the token as a cookie changes credential use and needs a requirement first.
 
 ## Not measured
 
