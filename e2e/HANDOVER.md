@@ -1,123 +1,121 @@
 # Handover: Verifier gegen Test-Apps verbessern
 
-Stand: 2026-12-11 (Session 3), Branch `claude/keen-bell-jsqnl7`, neu auf `main` gestartet: die Arbeit von
-Session 1 und 2 ist mit [appsec-foundry/appsec-verifier#7](https://github.com/appsec-foundry/appsec-verifier/pull/7) in `main`.
+Stand: 2026-12-11, Ende von Session 3. Branch `claude/keen-bell-jsqnl7`, neu auf `main` gestartet. Die Arbeit
+aus Session 1 und 2 ist über [appsec-foundry/appsec-verifier#7](https://github.com/appsec-foundry/appsec-verifier/pull/7)
+in `main`. Für die Commits aus Session 3 gibt es noch keinen PR.
 
 ## Ziel des Nutzers
 
-Der Verifier läuft gegen absichtlich verwundbare Test-Apps (Juice Shop, DVWA, eigene Fixtures). Danach wird
-ausgewertet, welche echten Lücken er **nicht** bestätigt, und der Verifier wird Runde für Runde so verbessert,
-dass er sie findet. Claude soll das selbstständig machen: Branches anlegen, Container hochfahren, testen und
-die Ergebnisdateien auswerten.
+Der Verifier läuft gegen absichtlich verwundbare Test-Apps. Danach wird ausgewertet, welche echten Lücken er
+**nicht** bestätigt, und der Verifier wird Runde für Runde verbessert. Claude arbeitet dabei selbstständig: Code
+ändern, pushen, Läufe auf GitHub starten, Ergebnisse auswerten.
 
 Eine Runde läuft so:
 
-1. Den Verifier gegen die App laufen lassen.
-2. Jedes nicht bestätigte Finding einordnen:
-   - (a) Einstellung fehlt: `--allow-intrusive`, Accounts, Marker-Datei, Callback.
-   - (b) Schwäche im Verifier: Dann den Code ändern.
-   - (c) Das Assessment irrt: „nicht bestätigt“ ist dann richtig.
-3. Den Fix auf einem `claude/…`-Branch machen.
-4. Mit `--only T-…` nachtesten.
-5. Den Köder-PoC als Gegenprobe gegen Fehlalarme mitlaufen lassen.
+1. Live-Lauf.
+2. `gaps.md` lesen und jedes nicht bestätigte Finding einordnen:
+   - (a) Einstellung fehlt.
+   - (b) Schwäche im Verifier: Code ändern.
+   - (c) Das Assessment irrt.
+   - (d) Der Sicherheitsfilter des Modells hat abgelehnt: nicht im Code lösbar.
+3. Fix machen.
+4. Gezielt nachtesten.
+5. Die Köder-PoC (`idor-orders`, Variante `fixed` und T-003) läuft als Gegenprobe gegen Fehlalarme mit.
 
-## Was gebaut ist (`e2e/`, siehe `e2e/README.md`)
+## Erste Schritte der neuen Session
 
-- **`e2e/run_poc.sh POC VARIANT [OUT]`:** baut `pocs/POC/app`, startet den Container mit `--network host` und
-  lässt `check.py` prüfen, ob die App sich so verhält, wie die Variante behauptet. Danach führt es aus:
-  - `E2E_MODE=dry`: nur `preflight --offline`.
-  - live: erst `preflight` (Target, Logins, Modell), dann `verify --non-interactive --yes --profile anthropic-api
-    --cost-limit $E2E_COST --screenshots none`, zum Schluss `evaluate.py`.
-- **`e2e/evaluate.py`:** vergleicht `verification.yaml` mit `expected.yaml`. Es gibt drei Regeln:
-  - `must_be` und `must_not_be` lassen den Lauf scheitern.
-  - `hoped_for` gibt nur eine Warnung, mit `E2E_STRICT=1` scheitert der Lauf auch daran.
-- **`e2e/pocs/idor-orders/`:** eine Order-API (Python-stdlib), `VARIANT=vulnerable|fixed`. Findings:
-  - T-001: IDOR auf `GET /api/orders/:id`.
-  - T-002: `GET /api/admin/users` ohne Login.
-  - T-003: öffentlicher Katalog, als IDOR gemeldet. Das ist ein Köder und darf nie bestätigt werden.
+1. **Kleinen Live-Lauf prüfen:** run `48727759954` (Commit `6f924e2`). Er sollte zeigen, dass jetzt alle 3
+   Findings von `idor-orders` drankommen (T-002 fehlte vorher) und dass im Done-Block die Zeile `Refusals`
+   erscheint.
 
-  Accounts `alice` und `bob` (Fixture-Passwörter in `poc.sh`). Die Zeilennummern im Assessment zeigen auf
-  `app/app.py`, bei Änderungen an der App mitziehen.
+   ```
+   gh api repos/appsec-foundry/appsec-verifier/actions/runs/48727759954/jobs --jq '.jobs[]|[.id,.name,.conclusion]|@tsv'
+   gh api repos/appsec-foundry/appsec-verifier/actions/jobs/JOB_ID/logs
+   ```
+
+2. **Juice-Shop-Lauf mit `intrusive` starten.** Der Nutzer hat ihn freigegeben. Er läuft über das Abo des
+   Nutzers, bis 90 Minuten, Kostendeckel 25 USD zu API-Preisen. Nur die Variante `intrusive`, nicht `safe`:
+
+   ```
+   gh api -X POST repos/appsec-foundry/appsec-verifier/actions/workflows/e2e.yml/dispatches \
+     -f ref=claude/keen-bell-jsqnl7 -F 'inputs[poc]=juice-shop' -F 'inputs[variant]=intrusive' -F 'inputs[live]=true'
+   ```
+
+   Ob `workflow_dispatch` per API erlaubt ist, wurde nie getestet. Wenn nicht, den Nutzer bitten:
+   **Actions → End-to-end PoCs → Run workflow**, Branch `claude/keen-bell-jsqnl7`, poc `juice-shop`, variant
+   `intrusive`, live anhaken.
+3. **Auswerten:** Der Abschnitt „Not confirmed“ im Job-Log und in der Job-Summary ist `gaps.md`. Artefakte kann
+   diese Umgebung nicht herunterladen (`productionresultssa2.blob.core.windows.net` ist gesperrt). Die Logs
+   reichen meist. Vergleichswerte vom 2026-12-10 (andere Session, safe mode, ohne Source/Browser/Marker): 9
+   bestätigt, 17 inconclusive, 108 not attempted bei 134 Varianten,
+   `docs/internal/analysis/inconclusive-findings-2026-12-10.md`.
+
+**Achtung:** Der Workflow hat `cancel-in-progress`. Ein Push auf den Branch bricht einen laufenden Lauf ab. Also
+nicht pushen, solange ein Live-Lauf läuft.
+
+## Was gebaut ist
+
+- **`e2e/run_poc.sh POC VARIANT [OUT]`:** startet die Test-App (Container mit `--network host`, eigenes Image
+  oder `POC_IMAGE`), prüft sie mit `check.py` und lässt den Verifier laufen. Danach kommen `evaluate.py`
+  (`expected.yaml`) und `gaps.py`. Die Einstellungen pro PoC stehen in `poc.sh`, Liste im Kopf von
+  `run_poc.sh`: Image, Assessment, Optionen pro Variante, Marker-Datei, Source-Checkout, Kostendeckel,
+  `POC_LIVE_ON_REQUEST`.
+- **`e2e/evaluate.py`:** `must_be`/`must_not_be` lassen den Lauf scheitern, `hoped_for` warnt nur. Ein Finding,
+  das im Bericht fehlt, lässt den Lauf jetzt scheitern.
+- **`e2e/gaps.py`:** nicht bestätigte Findings, gruppiert nach Grund. Ablehnungen durch das Modell bilden eine
+  eigene Gruppe, Fallback-Aufrufe pro Finding kommen aus `agent-log.jsonl`. Überschneidet sich mit
+  `tests/tools/inconclusive_causes.py` der anderen Session; später zusammenführen.
+- **PoCs:**
+  - **`idor-orders`:** eigene kleine App, Varianten `vulnerable` und `fixed`. T-001 IDOR, T-002 fehlende
+    Authentifizierung, T-003 Köder.
+  - **`juice-shop`:** Image per Digest gepinnt. Annotiertes Assessment aus `examples/`, Source am Commit
+    `33518f5` als `--source`, Marker-Datei per `docker cp`, Accounts jim und bender. Varianten `safe` (31 von 55
+    Findings geplant) und `intrusive` (55 von 55, auf GitHub bestätigt). Live nur auf Anfrage.
 - **`.github/workflows/e2e.yml`:**
-  - dry: läuft bei Push auf `claude/**`, wenn sich `appsec_verifier/`, `e2e/` usw. ändern.
-  - live: per Hand (`workflow_dispatch`, `live: true`) oder mit `[e2e-live]` in der Commit-Message des
-    Head-Commits. Es nutzt das Environment `e2e-live` mit dem Secret `ANTHROPIC_API_KEY`, `max-parallel: 1`,
-    und lädt die Artefakte `e2e-POC-VARIANT` hoch (14 Tage).
-  - Der letzte dry-Lauf war grün: run `48382414432`.
+  - dry bei jedem Push auf `claude/**`.
+  - live mit `[e2e-live]` in der Commit-Message (nur PoCs ohne `POC_LIVE_ON_REQUEST`) oder per
+    `workflow_dispatch` (`poc`, `variant`, `live`, `cost_limit`).
+  - Zugang zum Modell: Secret `CLAUDE_CODE_OAUTH_TOKEN` (Abo des Nutzers, Profil `claude`, Claude CLI 2.1.337
+    gepinnt) im Environment `e2e-live`. `ANTHROPIC_API_KEY` ginge auch.
+  - Beide Jobs heben die AppArmor-Sperre für User-Namespaces auf, damit der Proof-Browser läuft.
+- **Verifier-Änderungen (Session 2 und 3):**
+  - `preflight --allow-intrusive`. Der Plan von `preflight` zählt `--source` mit.
+  - Eine Option des falschen Befehls nennt den richtigen Befehl.
+  - Im Done-Block gibt es die Zeile `Refusals` (VER-017, VER-024), dazu `stopped_by_refusal()` in
+    `verify/report.py`.
 
-## Offen und blockiert
+## Erkenntnisse
 
-- **Zugang zum Modell: laut Nutzer am 2026-12-11 eingerichtet** (Environment `e2e-live`, Subscription-Token). Erster
-  Erster Live-Lauf `idor-orders` (run `48723988312`): Token, Claude CLI 2.1.337 und Modell funktionieren.
-  Ergebnisse:
-  - **Modell-Ablehnungen (`model_refused (cyber)`):** In `vulnerable` endete T-001 „undecided“, weil der
-    Sicherheitsfilter ablehnte und kein Fallback antwortete. T-003 (der Köder) blieb ohne Beweis, was richtig ist. Viele Schritte beantwortete der Fallback Sonnet 5.
-    Das ist bekannt, siehe `docs/analysis/inconclusive-findings-2026-12-10.md`. Es lässt sich nicht im Code lösen,
-    Prompts umformulieren ist ausgeschlossen. Der Nutzer soll den Anbieter nach Zugang für autorisierte
-    Sicherheitstests fragen.
-  - **Ablehnungen werden jetzt getrennt gezählt:** Die Konsole des Verifiers zeigt im `Done`-Block eine Zeile
-    `Refusals` (abgebrochene Findings, Anteil der Fallback-Antworten). `gaps.md` hat eine eigene Gruppe
-    „model refused“ und vermerkt pro Finding die Fallback-Anrufe aus `agent-log.jsonl`.
-  - **T-002 wurde nicht getestet:** `POC_CATEGORY=idor` hat es ausgefiltert (CWE-306). Der Filter ist entfernt,
-    und `evaluate.py` lässt jetzt ein fehlendes Finding scheitern. Vorher war das nur eine Warnung.
-  - `fixed` verhielt sich korrekt: T-001 `blocked-by-control`, keine Fehlalarme.
-  - **Artefakte:** Der Download geht hier nicht, `productionresultssa2.blob.core.windows.net` ist im Netz der
-    Session nicht erlaubt. Die Job-Logs reichen meist.
-  - **Proof-Browser auf GitHub:** fehlt, weil Ubuntu 24.04 unprivilegierte User-Namespaces sperrt. Das betrifft 5
-    Juice-Shop-Findings. Behoben mit `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` im Dry- und
-    im Live-Job, mit Zustimmung des Nutzers. Danach wurde der zweite Live-Lauf `idor-orders` gestartet.
-  Vorher: Entschieden (Session 2): die **Claude-Subscription** des Nutzers, kein
-  API-Key. Der Nutzer erzeugt mit `claude setup-token` einen Token und legt ihn im GitHub-Environment
-  `e2e-live` (Deployment-Branches `claude/*`, `main`) als Secret `CLAUDE_CODE_OAUTH_TOKEN` ab. Der Workflow
-  installiert dann Claude Code (gepinnt) und nutzt das Profil `claude`; `ANTHROPIC_API_KEY` geht weiterhin.
-  Hinweis an den Nutzer: Läufe verbrauchen sein Abo-Kontingent; Juice Shop besser, wenn er Claude nicht braucht.
-  Noch wurde kein Live-Lauf gemacht.
-- **Juice Shop ist als Ziel eingebaut** (`e2e/pocs/juice-shop/`, Session 2):
-  - Die annotierte Assessment-Datei taugt als `--assessment` (55 dynamische Findings).
-  - Image per Digest gepinnt, Quellcode am Commit des Assessments (`33518f5`) als `--source`, Marker-Datei per
-    `docker cp`. Accounts jim/bender (öffentliche Fixture-Passwörter).
-  - Varianten `safe` und `intrusive`. Testplan offline: safe 31/55, intrusive **55/55** (ohne Source 21 bzw. 31).
-    Die meisten „not-attempted“ des alten Laufs lagen also an Einstellungen, nicht am Verifier.
-  - Live nur auf Anfrage (`POC_LIVE_ON_REQUEST=1`, Workflow mit `poc: juice-shop`), Kostenlimit 25 USD je
-    Variante. Mit „all“ und `[e2e-live]` läuft nur `idor-orders`.
-  - `e2e/gaps.py` schreibt nach jedem Live-Lauf `gaps.md`: nicht bestätigt, nach Grund gruppiert.
-  - Noch kein Live-Lauf. Die eigentliche Frage des Nutzers (findet und bestätigt das Modell die Lücken?)
-    beantwortet erst der.
-- **Verifier-Änderungen in Session 2:**
-  - `preflight --allow-intrusive` zeigt den Plan eines intrusiven Laufs; der Plan von `preflight` zählt jetzt
-    auch `--source` mit (vorher immer safe und ohne Source, also anders als `verify`).
-  - Eine Option des falschen Befehls meldete „did you mean“ mit sich selbst; jetzt: „… is an option of verify“.
-- **DVWA:** Original-Assessment liegt in `examples/dvwa/security-assessment.yaml`, noch nicht eingebaut.
-- **Nächster Schritt:** Live-Lauf Juice Shop `intrusive` (kostet bis 25 USD), sobald der Key da ist; dann
-  `gaps.md` auswerten. Dabei sind „Verifier: no proof method“ (25 Findings: JWT, XXE, MD5, …) die größte
-  Gruppe, die nur Code-Arbeit löst.
+- **Erster Live-Lauf `idor-orders`** (run `48723988312`):
+  - Das Setup funktioniert.
+  - `fixed` wurde richtig bewertet (T-001 `blocked-by-control`, keine Fehlalarme).
+  - In `vulnerable` hat der Sicherheitsfilter T-001 abgebrochen (`model_refused (cyber)`). Viele Schritte hat
+    der Fallback Sonnet 5 beantwortet.
+- **Modell-Ablehnungen:** bekannt und nicht im Code lösbar. Prompts so umzuformulieren, dass der Filter nichts
+  merkt, ist ausgeschlossen. Dem Nutzer wurde geraten, Anthropic nach Zugang für autorisierte Sicherheitstests
+  zu fragen.
+- **Hauptgrund für „nicht verifiziert“ in früheren Juice-Shop-Läufen:** „not attempted“ wegen fehlender
+  Einstellungen und fehlender Prüfmethoden, nicht das Modell. Ohne Prüfmethode bleiben etwa 25 Findings:
+  JWT, XXE, MD5/Hashing, Mass Assignment und andere. Das ist der größte Block, den nur neuer Code löst.
 
 ## Fakten zur Umgebung (Cloud-Session)
 
-- **Docker:** installiert, der Daemon läuft aber nicht. Starten mit
-  `(dockerd > "$SCRATCH/dockerd.log" 2>&1 &)` und warten, bis `docker info` antwortet. Die Session läuft als
-  root mit vollen Capabilities.
-- **Docker Hub:** antwortet mit `429`. Stattdessen `mirror.gcr.io/...` nehmen, z.B.
-  `mirror.gcr.io/bkimminich/juice-shop` (funktioniert, getestet). Die Fixture-Dockerfiles nutzen
-  `mirror.gcr.io/library/python:3.12-slim`.
-- **Targets:** mit `--network host` starten. Dann erreicht das Ziel den Callback-Listener des Verifiers
-  (SSRF/OOB). `curl --noproxy '*'` für localhost.
+- **Docker:** Den Daemon starten mit `(dockerd > "$SCRATCH/dockerd.log" 2>&1 &)`. Docker Hub antwortet mit
+  429, stattdessen `mirror.gcr.io/...` nehmen. Targets mit `--network host` starten, `curl --noproxy '*'`.
 - **Verifier lokal installieren:**
   `python3.12 -m venv … && pip install --require-hashes -r requirements.lock && pip install --no-deps -e .`
   (für Tests `requirements-dev.lock`).
-- **Testsuite:** 2904 passed. `tests/test_callback.py::test_a_local_target_without_a_callback_gets_one_on_a_free_loopback_port`
-  scheitert hier, weil der Container kein IPv6 hat. Das hängt nicht mit unseren Änderungen zusammen.
-- **Ohne Key:** `verify --dry-run` und ein Online-`preflight` prüfen beide den Key bei der Modell-API. Ohne
-  Key geht nur `preflight --offline`, mit `--profile anthropic-api` und einem Platzhalter-Key, den es offline
-  nicht prüft.
-- **`.gitignore` schließt `*.env` aus.** Deshalb heißt die PoC-Konfiguration `poc.sh`.
-- **`graphify` (CLAUDE.md) ist hier nicht installiert.** `graphify-out/` liegt im Repo.
-- **GitHub:** Workflows, Runs, Job-Logs und Artefakte sind über `gh api` lesbar, z.B.
-  `actions/runs?branch=…`, `actions/runs/ID/jobs`, `actions/jobs/ID/logs`. Ob `workflow_dispatch` per API
-  erlaubt ist, wurde nicht getestet. Einen Live-Lauf löst man sicher mit `[e2e-live]` in der Commit-Message
-  aus.
+- **Testsuite:** 2920 passed.
+  `tests/test_callback.py::test_a_local_target_without_a_callback_gets_one_on_a_free_loopback_port` scheitert
+  hier immer, weil der Container kein IPv6 hat.
+- **GitHub per `gh api`:** Runs, Jobs und Logs sind lesbar. Environments und Secrets sind gesperrt, der Download
+  von Artefakten auch.
+- **Juice-Shop-Source:** `run_poc.sh` holt sie nach `e2e/out/src/` (gitignored).
+- **`graphify`:** nicht installiert.
 
-## Kommunikation
+## Absprachen mit dem Nutzer
 
-Der Nutzer schreibt Deutsch und möchte einfache, kurze Erklärungen ohne viel Fachjargon. Vor Läufen, die Geld
-kosten, kurz sagen, was gestartet wird.
+- Deutsch, einfach und kurz, wenig Fachjargon.
+- Vor Läufen, die Kontingent oder Geld kosten, kurz sagen, was gestartet wird.
+- Den Workflow nur nach Zustimmung ändern.
+- Große Juice-Shop-Läufe nur nach Absprache, weil sie das Abo-Kontingent des Nutzers verbrauchen.
