@@ -22,33 +22,43 @@ Eine Runde läuft so:
 4. Gezielt nachtesten.
 5. Die Köder-PoC (`idor-orders`, Variante `fixed` und T-003) läuft als Gegenprobe gegen Fehlalarme mit.
 
-## Erste Schritte der neuen Session
+## Stand der Läufe
 
-1. **Kleinen Live-Lauf prüfen:** run `48727759954` (Commit `6f924e2`). Er sollte zeigen, dass jetzt alle 3
-   Findings von `idor-orders` drankommen (T-002 fehlte vorher) und dass im Done-Block die Zeile `Refusals`
-   erscheint.
+- **Kleiner Live-Lauf `idor-orders`** (run `48727759954`): bestanden.
+  - `vulnerable`: T-002 bestätigt, T-001 vom Sicherheitsfilter abgebrochen, der Köder T-003 nicht bestätigt.
+  - `fixed`: keine Fehlalarme.
+  - Die Zeile `Refusals` erscheint.
+- **Juice Shop `intrusive`** (run `48728716056`, per API mit `workflow_dispatch` gestartet; das funktioniert):
+  - 46 Minuten, 185 Modellaufrufe, Kostendeckel 25 USD zu API-Preisen erreicht. Abgerechnet wurde über das Abo.
+  - **Bestätigt: 4.** T-004 und T-011 (SQLi), T-001 (XSS: der Proof-Browser funktioniert auf GitHub), T-035
+    (NoSQL, nur dank intrusive).
+  - **T-010:** `blocked-by-control`.
+  - **11 unentschieden:** T-012, T-025, T-033 ×2, T-034 ×2, T-087, T-093, T-094, T-095, eine Variante von T-002.
+  - **52 nicht getestet: Kostendeckel erreicht.** Fast alle Access-Control-, Path-Traversal-, SSRF- und
+    Redirect-Findings kamen gar nicht dran, weil zuerst die teuren Injection- und XSS-Findings liefen.
+  - **170 von 185 Modellaufrufen beantwortete der Fallback Sonnet 5 nach einer Ablehnung (cyber).** Der Lauf
+    lief also fast ganz auf dem älteren Modell.
+  - `evaluate.py` scheiterte an T-058, T-060 und T-069 (`not-attempted` wegen des Kostendeckels).
+  - Die Gruppe „no proof method“ in `gaps.md` zählt 55; darin stecken die 56 unsupported/incomplete Findings.
+- **Nächste Entscheidung des Nutzers (offen):**
+  - (a) Den Rest getrennt laufen lassen, z.B. nur Access Control. Dafür braucht es eine Kategorie-Option pro Lauf
+    oder eine eigene Variante.
+  - (b) Den Kostendeckel erhöhen, was mehr Abo-Kontingent kostet.
+  - (c) Erst die Ablehnungen klären: Der Nutzer fragt bei Anthropic nach. Bei 92 % Fallback misst ein Lauf
+    eher Sonnet 5 als den Verifier.
 
-   ```
-   gh api repos/appsec-foundry/appsec-verifier/actions/runs/48727759954/jobs --jq '.jobs[]|[.id,.name,.conclusion]|@tsv'
-   gh api repos/appsec-foundry/appsec-verifier/actions/jobs/JOB_ID/logs
-   ```
+## Weitere Läufe starten
 
-2. **Juice-Shop-Lauf mit `intrusive` starten.** Der Nutzer hat ihn freigegeben. Er läuft über das Abo des
-   Nutzers, bis 90 Minuten, Kostendeckel 25 USD zu API-Preisen. Nur die Variante `intrusive`, nicht `safe`:
+Juice Shop nur eine Variante, live, per API:
 
-   ```
-   gh api -X POST repos/appsec-foundry/appsec-verifier/actions/workflows/e2e.yml/dispatches \
-     -f ref=claude/keen-bell-jsqnl7 -F 'inputs[poc]=juice-shop' -F 'inputs[variant]=intrusive' -F 'inputs[live]=true'
-   ```
+```
+gh api -X POST repos/appsec-foundry/appsec-verifier/actions/workflows/e2e.yml/dispatches \
+  -f ref=claude/keen-bell-jsqnl7 -f 'inputs[poc]=juice-shop' -f 'inputs[variant]=intrusive' -F 'inputs[live]=true'
+```
 
-   Ob `workflow_dispatch` per API erlaubt ist, wurde nie getestet. Wenn nicht, den Nutzer bitten:
-   **Actions → End-to-end PoCs → Run workflow**, Branch `claude/keen-bell-jsqnl7`, poc `juice-shop`, variant
-   `intrusive`, live anhaken.
-3. **Auswerten:** Der Abschnitt „Not confirmed“ im Job-Log und in der Job-Summary ist `gaps.md`. Artefakte kann
-   diese Umgebung nicht herunterladen (`productionresultssa2.blob.core.windows.net` ist gesperrt). Die Logs
-   reichen meist. Vergleichswerte vom 2026-12-10 (andere Session, safe mode, ohne Source/Browser/Marker): 9
-   bestätigt, 17 inconclusive, 108 not attempted bei 134 Varianten,
-   `docs/internal/analysis/inconclusive-findings-2026-12-10.md`.
+Job-Logs: `gh api repos/appsec-foundry/appsec-verifier/actions/runs/RUN/jobs`, dann `…/actions/jobs/JOB/logs`. Der
+Abschnitt `Results` und „Not confirmed“ (`gaps.md`) stehen am Ende. Artefakte lassen sich hier nicht herunterladen
+(`productionresultssa2.blob.core.windows.net` ist gesperrt).
 
 **Achtung:** Der Workflow hat `cancel-in-progress`. Ein Push auf den Branch bricht einen laufenden Lauf ab. Also
 nicht pushen, solange ein Live-Lauf läuft.
