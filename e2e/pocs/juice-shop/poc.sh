@@ -5,7 +5,9 @@ POC_ASSESSMENT=examples/juice-shop/result/security-assessment.annotated.yaml
 # Juice Shop reads its port from PORT. Both variants run the same app: they differ only in the Verifier's mode.
 POC_PORT_safe=3000
 POC_PORT_intrusive=3000
-POC_VERIFY_ARGS_intrusive="--allow-intrusive"
+# 55 findings outlast the default 30 minutes of run time, the more so when writes are tested one at a time.
+POC_VERIFY_ARGS_safe="--max-duration 5400"
+POC_VERIFY_ARGS_intrusive="--allow-intrusive --max-duration 5400"
 # The commit the assessment was made from: its routes give the findings that name no request one (--source).
 POC_SOURCE_REPO=https://github.com/juice-shop/juice-shop.git
 POC_SOURCE_COMMIT=33518f5a0911e25d9df747b1e70fb7af279a755c

@@ -30,6 +30,9 @@ on:
       poc:
         description: "PoC directory under e2e/pocs, or all"
         default: all
+      variant:
+        description: "Variant of the PoC (a key under variants: in its expected.yaml), or all"
+        default: all
       live:
         description: "Also run the Verifier with the model (costs money, needs the e2e-live environment)"
         type: boolean
@@ -61,12 +64,13 @@ jobs:
       - id: list
         env:
           POC: ${{ inputs.poc || 'all' }}
+          VARIANT: ${{ inputs.variant || 'all' }}
           LIVE_INPUT: ${{ inputs.live || false }}
           COMMIT_MESSAGE: ${{ github.event.head_commit.message || '' }}
         run: |
           python3 - <<'EOF'
           import json, os, pathlib, re
-          want = os.environ["POC"]
+          want, want_variant = os.environ["POC"], os.environ["VARIANT"]
           include, live_include = [], []
           for d in sorted(pathlib.Path("e2e/pocs").iterdir()):
               if not (d / "expected.yaml").is_file() or want not in ("all", d.name):
@@ -75,11 +79,13 @@ jobs:
               # POC_LIVE_ON_REQUEST=1 in poc.sh: a costly target runs live only when it is named, never with "all".
               on_request = re.search(r"(?m)^POC_LIVE_ON_REQUEST=1\b", (d / "poc.sh").read_text())
               for variant in re.findall(r"(?m)^  ([A-Za-z0-9_-]+):\s*$", (d / "expected.yaml").read_text()):
+                  if want_variant not in ("all", variant):
+                      continue
                   include.append({"poc": d.name, "variant": variant})
                   if not on_request or want == d.name:
                       live_include.append({"poc": d.name, "variant": variant})
           if not include:
-              raise SystemExit(f"no PoC matches {want!r}")
+              raise SystemExit(f"no PoC matches {want!r} with variant {want_variant!r}")
           live = (os.environ["LIVE_INPUT"] == "true" or "[e2e-live]" in os.environ["COMMIT_MESSAGE"]) and bool(live_include)
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
               out.write(f"matrix={json.dumps({'include': include})}\n")
@@ -121,7 +127,7 @@ jobs:
     needs: [plan, dry]
     if: needs.plan.outputs.live == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 120      # Juice Shop: 55 findings, writes tested one at a time (poc.sh --max-duration)
     environment: e2e-live
     strategy:
       fail-fast: false
