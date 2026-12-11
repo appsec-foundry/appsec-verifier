@@ -1,6 +1,7 @@
 # Handover: Verifier gegen Test-Apps verbessern
 
-Stand: 2026-12-09 (Session 2), Branch `claude/keen-bell-jsqnl7`. Es gibt keinen PR.
+Stand: 2026-12-11 (Session 3), Branch `claude/keen-bell-jsqnl7`, neu auf `main` gestartet: die Arbeit von
+Session 1 und 2 ist mit [appsec-foundry/appsec-verifier#7](https://github.com/appsec-foundry/appsec-verifier/pull/7) in `main`.
 
 ## Ziel des Nutzers
 
@@ -46,7 +47,8 @@ Eine Runde läuft so:
 
 ## Offen und blockiert
 
-- **Zugang zum Modell fehlt noch.** Entschieden (Session 2): die **Claude-Subscription** des Nutzers, kein
+- **Zugang zum Modell: laut Nutzer am 2026-12-11 eingerichtet** (Environment `e2e-live`, Subscription-Token). Erster
+  Live-Lauf `idor-orders` per `[e2e-live]` gestartet. Vorher: Entschieden (Session 2): die **Claude-Subscription** des Nutzers, kein
   API-Key. Der Nutzer erzeugt mit `claude setup-token` einen Token und legt ihn im GitHub-Environment
   `e2e-live` (Deployment-Branches `claude/*`, `main`) als Secret `CLAUDE_CODE_OAUTH_TOKEN` ab. Der Workflow
   installiert dann Claude Code (gepinnt) und nutzt das Profil `claude`; `ANTHROPIC_API_KEY` geht weiterhin.
