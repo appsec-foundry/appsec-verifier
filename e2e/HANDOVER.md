@@ -160,6 +160,20 @@ Stand der Recherche aus Session 3. Fast alles stammt aus Sekundärquellen und is
   4. Danach echte Verbesserungsarbeit.
   5. Ein Vergleich mit Kimi K3.1 Pro oder DeepSeek nur als bewusstes Experiment gegen Test-Apps.
 
+## Session 4: Gateway-Option (VER-070)
+
+- **Gebaut:** `--model-gateway URL --model NAME --model-price IN,OUT` für das Profil `claude` (verify und
+  preflight). Claude Code schickt die Aufrufe dann an das Gateway (z.B. LiteLLM), Schlüssel aus
+  `ANTHROPIC_AUTH_TOKEN`. Anthropic-Schlüssel, OAuth-Token und Login werden nicht weitergegeben.
+- **Kosten:** rechnet der Verifier selbst aus den Tokens mal Preis. Ohne Token-Zahlen stoppt der Lauf.
+  `--max-budget-usd` entfällt, deshalb laufen die Modellaufrufe nacheinander, wie bei `anthropic-api`.
+- **Rückfall-Modell:** Seine Antwort wird verworfen, der Schritt endet als `model_refused`.
+- **Bericht:** `meta.model_gateway`, in der Zeile „Run“ steht „via gateway“.
+- **Doku:** `docs/specification.md#model-gateway-ver-070`. Tests: `tests/test_hosts.py`.
+- **Ungetestet gegen ein echtes Gateway.** Nächster Schritt beim Nutzer:
+  `preflight --test-model` mit Kimi K2.5 über LiteLLM. Danach `idor-orders` mit K2.5 und Sonnet im Vergleich.
+- **Offen:** Preistabelle für bekannte Modelle, Bilder pro Modell abschaltbar, Gateway im e2e-Workflow.
+
 ## Fakten zur Umgebung (Cloud-Session)
 
 - **Docker:** Den Daemon starten mit `(dockerd > "$SCRATCH/dockerd.log" 2>&1 &)`. Docker Hub antwortet mit

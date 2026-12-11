@@ -699,6 +699,16 @@ def _check_proxy(scope: dict, env) -> list[str]:
     return errors
 
 
+def _add_gateway_options(parser) -> None:
+    """--model-gateway and --model-price, for preflight and verify (VER-070)."""
+    parser.add_argument("--model-gateway", metavar="URL",
+                        help="with --profile claude: send the model calls to this gateway, such as LiteLLM, "
+                             "with its key from ANTHROPIC_AUTH_TOKEN; --model names the gateway's model")
+    parser.add_argument("--model-price", metavar="IN,OUT",
+                        help="with --model-gateway: USD per million input and output tokens, e.g. 0.6,2.5; "
+                             "the run's cost is counted at these prices")
+
+
 class ProfileError(Exception):
     """The model profile cannot be used for this run."""
 
@@ -719,9 +729,18 @@ def _build_planner_factory(args, environ=None, *, check_access: bool = True):
     if profile in SUBSCRIPTION_PROFILES and args.cost_limit is not None:
         raise ProfileError(f"--cost-limit is not available with {profile}, which reports no cost; "
                            "bound the run with --max-calls and --max-duration")
+    gateway, price = getattr(args, "model_gateway", None), getattr(args, "model_price", None)
+    if price is not None and gateway is None:
+        raise ProfileError("--model-price goes with --model-gateway")
     try:
+        if gateway is not None:
+            from .agent.host_claude import model_prices
+
+            if price is None:
+                raise ProfileError("--model-gateway needs --model-price, so the run's cost can be counted")
+            gateway = {"url": gateway, "prices": model_prices(price)}
         return resolve(profile, model=args.model, environ=os.environ if environ is None else environ,
-                       check_access=check_access)
+                       check_access=check_access, **({"gateway": gateway} if gateway else {}))
     except HostUnavailable as exc:
         raise ProfileError(f"{profile}: {exc}") from exc
 
@@ -2439,6 +2458,7 @@ def build_parser() -> argparse.ArgumentParser:
                     help="show the test plan verify --allow-intrusive would run; sends no write request")
     pf.add_argument("--profile", choices=_PROFILE_CHOICES, metavar="PROFILE", help=f"model profile: {_PROFILE_HELP}")
     pf.add_argument("--model", help="model of the profile (default: the profile's model)")
+    _add_gateway_options(pf)
     pf.add_argument("--offline", action="store_true",
                     help="contact nothing: neither the target, its login endpoints, nor the model provider")
     pf.add_argument("--test-model", action="store_true",
@@ -2608,6 +2628,7 @@ def _add_run_options(vf: argparse.ArgumentParser, *, guided: bool) -> None:
         help=f"{_PROFILE_HELP}; required with --non-interactive",
     )
     model.add_argument("--model", help="model of the profile (default: the profile's model)")
+    _add_gateway_options(model)
 
     lim = vf.add_argument_group("limits", "Without these, the values in data/limits.yaml apply.")
     lim.add_argument("--cost-limit", type=float, metavar="USD", help="spending limit for model calls")

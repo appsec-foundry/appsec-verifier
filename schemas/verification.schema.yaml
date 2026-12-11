@@ -47,6 +47,11 @@ properties:
         description: |
           Model profile that planned the verification (agent CLI or API, as in
           AppSec Analyzer). Null when no agent ran.
+      model_gateway:
+        type: string
+        description: |
+          Base URL of the operator's model gateway, such as LiteLLM, that the
+          claude profile sent its model calls to (--model-gateway, VER-070).
       source_assessment:
         type: string
         description: Path to the appsec-assessment.yaml that was verified.

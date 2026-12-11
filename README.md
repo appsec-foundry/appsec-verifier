@@ -137,6 +137,8 @@ Choose the model with `--profile`, as in AppSec Analyzer.
 | `codex` | OpenAI API with `OPENAI_API_KEY` | cost, calls, time |
 | `anthropic-api` | Anthropic API with `ANTHROPIC_API_KEY`, no CLI needed | cost, calls, time |
 
+With `--profile claude --model-gateway URL --model NAME --model-price IN,OUT` the Claude CLI uses another model through your gateway, such as Kimi K2.5 behind LiteLLM; the gateway's key comes from `ANTHROPIC_AUTH_TOKEN` ([gateway](docs/specification.md#model-gateway-ver-070)).
+
 The CLIs run without tools, MCP servers, settings or session history; using a subscription is subject to the provider's terms. With API billing the console shows the model costs, with a Claude subscription `--show-costs` shows them at API prices ([costs](docs/cli.md#model-and-costs)).
 
 ## Commands

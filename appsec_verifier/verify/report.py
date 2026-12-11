@@ -768,7 +768,8 @@ def _run_lines(doc: dict, analyzer_report: str | None = None) -> list[str]:
              f"- **Assessment:** {_inline(meta.get('source_assessment'))}"
              + (f" · [the Analyzer's report]({analyzer_report})" if analyzer_report else ""),
              f"- **Run:** {_when(meta.get('generated'))} · AppSec Verifier {_inline(meta.get('verifier_version'))}"
-             + (f" · model {_inline(meta['model'])}" if meta.get("model") else ""),
+             + (f" · model {_inline(meta['model'])}" if meta.get("model") else "")
+             + (f" via gateway {_inline(meta['model_gateway'])}" if meta.get("model_gateway") else ""),
              f"- **Mode:** {mode}",
              f"- **Scope:** scope file of {_inline(scope.get('owner'))}" if scope.get("file")
              else "- **Scope:** no scope file; only the target's host and port",

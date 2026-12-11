@@ -1244,3 +1244,153 @@ def test_secret_values_absent_from_host_requests_and_debug_prompts():
     assert len(seen) == 1 and "Error mentioning" in seen[0][1]
     for value in ("canaryword", token, "sourceCanary"):
         assert value not in json.dumps([seen, ctx.model_exchanges])
+
+
+# ── claude through the operator's model gateway (VER-070) ─────────────────────
+
+GATEWAY_ENV = {**ENV, "ANTHROPIC_AUTH_TOKEN": "sk-litellm", "CLAUDE_CODE_OAUTH_TOKEN": "synthetic-oauth-token"}
+GATEWAY = {"url": "https://litellm.example:4000", "prices": (0.6, 2.5)}
+
+
+def _gateway_host(outputs, gateway=GATEWAY, environ=GATEWAY_ENV):
+    run = FakeRun(outputs)
+    return ClaudeHost("/usr/bin/claude", "2.1.337", model="kimi-k2.5", auth="gateway key", environ=environ,
+                      run=run, api_billing=True, gateway=gateway), run
+
+
+def test_a_gateway_call_goes_to_the_gateway_with_its_key_only():
+    host, run = _gateway_host([_lines(CLAUDE_INIT, _claude_result(
+        _wire("http_request", path="/x"), usage={"input_tokens": 1000, "output_tokens": 100}))])
+    HostPlanner(host).next_step(_ctx(Limits(cost_limit_usd=2.0)), [])
+    call = run.calls[0]
+    env, argv = call["env"], call["argv"]
+    assert env["ANTHROPIC_BASE_URL"] == "https://litellm.example:4000"
+    assert env["ANTHROPIC_AUTH_TOKEN"] == "sk-litellm"
+    # Anthropic's credentials never reach the gateway; no other provider's either (VER-016).
+    assert not {"ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "OPENAI_API_KEY", "GH_TOKEN", "TA"} & set(env)
+    for name in ("ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+                 "ANTHROPIC_SMALL_FAST_MODEL"):
+        assert env[name] == "kimi-k2.5"
+    assert argv[argv.index("--model") + 1] == "kimi-k2.5"
+    # The CLI prices only Claude models, so it gets no allowance of its own; the confinement flags stay.
+    assert "--max-budget-usd" not in argv
+    for flag in ("--safe-mode", "--restricted", "--strict-mcp-config", "--no-session-persistence"):
+        assert flag in argv
+    assert argv[argv.index("--tools") + 1] == "" and argv[argv.index("--setting-sources") + 1] == ""
+    assert host.caps_call_cost is False
+
+
+def test_a_gateway_calls_cost_is_its_tokens_at_the_operators_prices():
+    usage = {"input_tokens": 1000, "cache_read_input_tokens": 3000, "cache_creation_input_tokens": 1000,
+             "output_tokens": 400}
+    host, _ = _gateway_host([_lines(CLAUDE_INIT, _claude_result(_wire("http_request", path="/x"), cost=9.99,
+                                                                usage=usage))])
+    ctx = _ctx()
+    HostPlanner(host).next_step(ctx, [])
+    # 5000 input tokens at 0.6 and 400 output tokens at 2.5 USD per million; the CLI's 9.99 is not used.
+    assert ctx.budget.cost == pytest.approx((5000 * 0.6 + 400 * 2.5) / 1_000_000)
+
+
+def test_a_gateway_call_without_token_counts_stops_the_run():
+    host, run = _gateway_host([_lines(CLAUDE_INIT, _claude_result(_wire("http_request", path="/x")))])
+    ctx = _ctx()
+    action = HostPlanner(host).next_step(ctx, [])
+    assert action["verdict"]["verdict"] == "inconclusive" and "cost_unknown" in ctx.model_call_failed
+    assert "cost" in host.broken
+    HostPlanner(host).next_step(_ctx(), [])      # the next finding gets no call: the run's host is stopped
+    assert len(run.calls) == 1
+
+
+def test_a_fallback_answer_is_not_used_through_a_gateway():
+    fallback = {"type": "system", "subtype": "model_refusal_fallback", "original_model": "kimi-k2.5",
+                "fallback_model": "claude-sonnet-5", "api_refusal_category": "cyber"}
+    events = [*_claude_refusal("cyber", notice=False)[:-1], fallback,
+              _claude_result(_wire("http_request", path="/x"), usage={"input_tokens": 10, "output_tokens": 10})]
+    host, _ = _gateway_host([_lines(*events)])
+    reply = host.call("s", "p", 10, _ctx().budget)
+    assert reply.step is None and reply.error == "model_refused (cyber, fallback answer not used)"
+    assert reply.usd == pytest.approx((10 * 0.6 + 10 * 2.5) / 1_000_000)
+
+
+def test_claude_resolve_with_a_gateway_needs_model_and_key_and_skips_the_login():
+    run = FakeRun([(0, "2.1.337 (Claude Code)\n", "")])
+    host = ClaudeHost.resolve(model="kimi-k2.5", environ=GATEWAY_ENV, which=lambda _: "/c", run=run,
+                              gateway={"url": "https://litellm.example:4000/", "prices": (0.6, 2.5)})
+    assert (host.auth, host.api_billing, host.model) == ("gateway key", True, "kimi-k2.5")
+    assert host.gateway == {"url": "https://litellm.example:4000", "prices": (0.6, 2.5)}
+    assert len(run.calls) == 1 and "ANTHROPIC_API_KEY" not in run.calls[0]["env"]    # no `auth status`
+    with pytest.raises(HostUnavailable, match="--model"):
+        ClaudeHost.resolve(model=None, environ=GATEWAY_ENV, which=lambda _: "/c", run=FakeRun([]), gateway=GATEWAY)
+    with pytest.raises(HostUnavailable, match="ANTHROPIC_AUTH_TOKEN"):
+        ClaudeHost.resolve(model="kimi-k2.5", environ=ENV, which=lambda _: "/c", run=FakeRun([]), gateway=GATEWAY)
+
+
+@pytest.mark.parametrize("url, shown", [
+    ("https://litellm.example:4000/", "https://litellm.example:4000"),
+    ("https://gw.example/litellm", "https://gw.example/litellm"),
+    ("http://localhost:4000", "http://localhost:4000"),
+    ("http://127.0.0.1:4000", "http://127.0.0.1:4000"),
+    ("http://litellm.example:4000", None),
+    ("https://user:secret@litellm.example", None),
+    ("https://litellm.example/?key=secret", None),
+    ("ftp://litellm.example", None),
+    ("litellm.example:4000", None),
+    ("https://litellm.example:99999", None),
+])
+def test_a_gateway_url_is_https_or_local_and_carries_no_secret(url, shown):
+    from appsec_verifier.agent.host_claude import gateway_url
+
+    if shown is None:
+        with pytest.raises(HostUnavailable) as exc:
+            gateway_url(url)
+        assert "secret" not in str(exc.value)
+    else:
+        assert gateway_url(url) == shown
+
+
+@pytest.mark.parametrize("value, prices", [
+    ("0.6,2.5", (0.6, 2.5)), ("2,10", (2.0, 10.0)), ("0,0", (0.0, 0.0)),
+    ("0.6", None), ("a,b", None), ("-1,2", None), ("1,2,3", None), ("1,5000", None), ("nan,1", None),
+])
+def test_model_prices_are_two_amounts_per_million_tokens(value, prices):
+    from appsec_verifier.agent.host_claude import model_prices
+
+    if prices is None:
+        with pytest.raises(HostUnavailable):
+            model_prices(value)
+    else:
+        assert model_prices(value) == prices
+
+
+def test_the_gateway_options_reach_the_claude_profile_and_name_the_gateway(monkeypatch):
+    seen = {}
+
+    def fake_which(_):
+        return "/c"
+
+    monkeypatch.setattr("appsec_verifier.agent.host_claude.shutil.which", fake_which)
+    monkeypatch.setattr("appsec_verifier.agent.host_claude.run_process", FakeRun([(0, "2.1.337\n", "")]))
+    original = ClaudeHost.resolve.__func__
+
+    def spy(cls, **kw):
+        seen.update(kw)
+        return original(cls, **kw)
+
+    monkeypatch.setattr(ClaudeHost, "resolve", classmethod(spy))
+    factory, info = _build_planner_factory(_args(profile="claude", model="kimi-k2.5",
+                                                 model_gateway="https://litellm.example:4000",
+                                                 model_price="0.6,2.5"), environ=GATEWAY_ENV)
+    assert seen["gateway"] == {"url": "https://litellm.example:4000", "prices": (0.6, 2.5)}
+    assert info["gateway"] == "https://litellm.example:4000"
+    assert info["runtime"].endswith("via gateway https://litellm.example:4000") and info["api_billing"] is True
+
+
+@pytest.mark.parametrize("over, message", [
+    ({"model_price": "0.6,2.5"}, "--model-price goes with --model-gateway"),
+    ({"model_gateway": "https://litellm.example"}, "needs --model-price"),
+    ({"model_gateway": "https://litellm.example", "model_price": "x"}, "--model-price needs"),
+    ({"profile": "codex", "model_gateway": "https://litellm.example", "model_price": "1,2"}, "only with the claude"),
+])
+def test_incomplete_gateway_options_block_the_run(over, message):
+    with pytest.raises(ProfileError, match=message):
+        _build_planner_factory(_args(**{"profile": "claude", "model": "kimi-k2.5", **over}), environ=GATEWAY_ENV)

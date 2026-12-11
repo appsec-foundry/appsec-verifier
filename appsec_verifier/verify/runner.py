@@ -606,6 +606,8 @@ def run_verification(
         "verifier_version": verifier_version,
         "model": (agent or {}).get("model"),
         "profile": (agent or {}).get("profile"),
+        # VER-070: the operator's model gateway the run's model calls went to.
+        **({"model_gateway": gw} if (gw := (agent or {}).get("gateway")) else {}),
         # VER-017: model calls of the run, and those a fallback model answered after the chosen one refused.
         **({"model_calls": budget.calls} if isinstance(getattr(budget, "calls", None), int) else {}),
         **({"model_fallbacks": fallbacks} if (fallbacks := getattr(budget, "fallback_summary", list)()) else {}),

@@ -189,6 +189,8 @@ The same read request may run twice per finding, so proof controls can be repeat
 | `--screenshots CLASSES` | Classes that get screenshots, comma-separated: `xss`, `access-control`, `injection`, `open-redirect`, `path-traversal`, `ssrf`, `session`; or `none`. Default: all. Proofs do not depend on screenshots. | VER-035 |
 | `--profile NAME` | Model profile (below), as in AppSec Analyzer. Default `claude`; required with `--non-interactive`. | VER-023 |
 | `--model NAME` | Model for the selected profile; default is the profile's model. | — |
+| `--model-gateway URL` | With `--profile claude`: the Claude CLI sends its model calls to this gateway, such as LiteLLM, instead of Anthropic. Needs `--model`, `--model-price` and the gateway's key in `ANTHROPIC_AUTH_TOKEN`. See [Model gateway](#model-gateway-ver-070). | VER-070 |
+| `--model-price IN,OUT` | With `--model-gateway`: USD per million input and output tokens of the gateway's model, e.g. `0.6,2.5`. | VER-070 |
 
 **Model profiles.** The profile decides which agent CLI or API plans each step. An unavailable profile (CLI missing or too old, not logged in, key missing, model unknown) stops the run before anything is contacted.
 
@@ -205,6 +207,21 @@ API profiles include reported prompt-cache reads and writes in costs and budgets
 Whatever the profile, the model only proposes the next step as one JSON object, and the Verifier checks it against strict schemas and runs it with the same scope-guarded tools (VER-017, VER-019). Nothing invalid runs. A tool call or a verdict whose arguments are not one JSON object or break its schema goes back to the model as an error and counts as a failed step; any other invalid step, such as an unknown action, ends the finding `inconclusive`. A step that fails (target not reachable, login rejected, unknown role) goes back to the model as an error. A finding whose check fails entirely ends `inconclusive`, and the run goes on.
 
 The CLIs run in an empty temporary directory without built-in tools, MCP servers, settings, skills, custom instructions or session history. They get only the environment they need: no identity secrets and no API keys of other providers. For `claude` and `codex-cli` each call is also checked for tool use; a session that offers or uses a tool ends the finding `inconclusive` and stops all later model calls of the run. Copilot CLI prints only the answer, so its isolation rests on the pinned version and its flags. `codex-cli` and `copilot-cli` have only been tested with simulated answers.
+
+### Model gateway (VER-070)
+
+`--model-gateway URL` lets the `claude` profile use a model the operator's gateway serves, such as Kimi K2.5 behind LiteLLM. The Claude CLI then gets `ANTHROPIC_BASE_URL` set to the gateway and only the gateway's key from `ANTHROPIC_AUTH_TOKEN`; `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN` and the Claude login are not used, and every model tier of the CLI names the chosen model. The gateway must speak the Anthropic Messages API, as LiteLLM does at its base URL, and its model must support tool calls, which the CLI uses for the structured answer; `preflight --test-model` checks both with one call.
+
+```
+ANTHROPIC_AUTH_TOKEN=... appsec-verifier verify ASSESSMENT --url URL --profile claude \
+  --model-gateway https://litellm.example:4000 --model kimi-k2.5 --model-price 0.6,2.5 --cost-limit 5
+```
+
+- The URL uses HTTPS, or HTTP on this machine (`localhost`), and carries no user, password, query or fragment. Preflight, the confirmation and the report (`meta.model_gateway` in `verification.yaml`, `via gateway` on the Run line) name it.
+- `--model` is the gateway's name for the model. `--model-price` gives its USD price per million input and output tokens; the run counts each call's reported tokens at these prices, cache reads and writes at the input price, against `--cost-limit`. A call whose answer has no token counts stops the run, since its cost cannot be counted. The CLI's own `--max-budget-usd` is not used, because the CLI prices only Claude models; calls therefore run one at a time, as with `anthropic-api`.
+- When the model refuses and the CLI's fallback model answers, that answer is not used: the step ends as `model_refused`, so the run measures only the chosen model.
+- Screenshots go to the model for evidence reviews as with Claude; a model that cannot read images fails that review, and later reviews of the run send text only (VER-042).
+- Where the gateway sends the data is the operator's choice; the Verifier sends the same prompts as to Anthropic.
 
 ### Test planning by the agent (VER-043)
 

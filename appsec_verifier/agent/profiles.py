@@ -22,7 +22,8 @@ SUBSCRIPTION_PROFILES = frozenset(("codex-cli", "copilot-cli"))
 ACCESS_TIMEOUT_S = 30.0
 
 
-def resolve(profile: str, *, model: str | None = None, environ=None, check_access: bool = False):
+def resolve(profile: str, *, model: str | None = None, environ=None, check_access: bool = False,
+            gateway: dict | None = None):
     """Return (planner factory, agent info) for a profile, or raise HostUnavailable.
     The factory returns a fresh planner per finding; all planners of a run share
     one host, so a failed confinement check stops the rest of the run.
@@ -31,8 +32,12 @@ def resolve(profile: str, *, model: str | None = None, environ=None, check_acces
     `info["api_billing"]` says whether the run is billed by the API, so the
     console shows its costs without --show-costs, as in AppSec Analyzer.
     `info["runtime_name"]` is the runtime without its version, for the agent row
-    of each finding on the console."""
+    of each finding on the console. `gateway` ({"url", "prices"}) sends the
+    `claude` profile's calls to the operator's model gateway (VER-070);
+    `info["gateway"]` then names it."""
     environ = os.environ if environ is None else environ
+    if gateway and profile != "claude":
+        raise HostUnavailable("--model-gateway works only with the claude profile")
     if profile == "anthropic-api":
         from .host_anthropic import AnthropicHost as host_cls
     elif profile == "claude":
@@ -45,13 +50,16 @@ def resolve(profile: str, *, model: str | None = None, environ=None, check_acces
         from .host_openai import OpenAIHost as host_cls
     else:
         raise HostUnavailable(f"unknown profile {profile!r}; choose one of {', '.join(PROFILES)}")
-    host = host_cls.resolve(model=model, environ=environ)
+    host = host_cls.resolve(model=model, environ=environ, **({"gateway": gateway} if gateway else {}))
     check = "local configuration checked"
     if check_access and hasattr(host, "check_access"):
         host.check_access(ACCESS_TIMEOUT_S)
         check = "model metadata accessible"
     info = {"profile": profile, "model": host.model, "runtime": f"{host.label} {host.version}".strip(),
             "runtime_name": host.label, "auth": host.auth, "check": check, "api_billing": host.api_billing}
+    if getattr(host, "gateway", None):
+        info["gateway"] = host.gateway["url"]
+        info["runtime"] += f" via gateway {host.gateway['url']}"
     return PlannerFactory(host), info
 
 
