@@ -3,7 +3,8 @@
     python3 evaluate.py EXPECTED VARIANT VERIFICATION_YAML [--strict]
 
 Exit status 0 when every must_be and must_not_be holds (with --strict also every hoped_for), else 1.
-A finding the run did not report counts as verdict "missing".
+A finding the run did not report counts as verdict "missing" and fails the run: expected.yaml names only findings
+the run is meant to test, so a missing one means the run was set up wrong (e.g. a category filter left it out).
 """
 
 import argparse
@@ -41,6 +42,8 @@ def main() -> int:
     for fid, rule in expected.items():
         v = verdicts.get(fid, "missing")
         status = "ok"
+        if v == "missing":
+            status = "FAIL"
         if "must_be" in rule and v not in rule["must_be"]:
             status = "FAIL"
         if v in rule.get("must_not_be", []):

@@ -48,7 +48,22 @@ Eine Runde läuft so:
 ## Offen und blockiert
 
 - **Zugang zum Modell: laut Nutzer am 2026-12-11 eingerichtet** (Environment `e2e-live`, Subscription-Token). Erster
-  Live-Lauf `idor-orders` per `[e2e-live]` gestartet. Vorher: Entschieden (Session 2): die **Claude-Subscription** des Nutzers, kein
+  Erster Live-Lauf `idor-orders` (run `48723988312`): Token, Claude CLI 2.1.337 und Modell funktionieren.
+  Ergebnisse:
+  - **Modell-Ablehnungen (`model_refused (cyber)`):** In `vulnerable` endeten T-001 und T-003 „undecided“, weil
+    der Sicherheitsfilter ablehnte und kein Fallback antwortete. Viele Schritte beantwortete der Fallback Sonnet 5.
+    Das ist bekannt, siehe `docs/analysis/inconclusive-findings-2026-12-10.md`. Es lässt sich nicht im Code lösen,
+    Prompts umformulieren ist ausgeschlossen. Der Nutzer soll den Anbieter nach Zugang für autorisierte
+    Sicherheitstests fragen.
+  - **T-002 wurde nicht getestet:** `POC_CATEGORY=idor` hat es ausgefiltert (CWE-306). Der Filter ist entfernt,
+    und `evaluate.py` lässt jetzt ein fehlendes Finding scheitern. Vorher war das nur eine Warnung.
+  - `fixed` verhielt sich korrekt: T-001 `blocked-by-control`, keine Fehlalarme.
+  - **Artefakte:** Der Download geht hier nicht, `productionresultssa2.blob.core.windows.net` ist im Netz der
+    Session nicht erlaubt. Die Job-Logs reichen meist.
+  - **Proof-Browser auf GitHub:** fehlt, weil Ubuntu 24.04 unprivilegierte User-Namespaces sperrt. Das betrifft 5
+    Juice-Shop-Findings. Fix wäre `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` im Workflow.
+    Der Nutzer wurde gefragt, eine Antwort steht aus.
+  Vorher: Entschieden (Session 2): die **Claude-Subscription** des Nutzers, kein
   API-Key. Der Nutzer erzeugt mit `claude setup-token` einen Token und legt ihn im GitHub-Environment
   `e2e-live` (Deployment-Branches `claude/*`, `main`) als Secret `CLAUDE_CODE_OAUTH_TOKEN` ab. Der Workflow
   installiert dann Claude Code (gepinnt) und nutzt das Profil `claude`; `ANTHROPIC_API_KEY` geht weiterhin.
