@@ -107,6 +107,10 @@ jobs:
         run: |
           python -m pip install --require-hashes -r requirements.lock
           python -m pip install --no-deps --no-build-isolation -e .
+      - name: Allow the proof browser's network namespace
+        # Ubuntu 24.04 forbids unprivileged user namespaces, which the Verifier needs to run Chrome without
+        # network access (XSS proofs). Only on this throwaway runner; Chrome itself stays cut off.
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Target check and preflight
         env:
           E2E_MODE: dry
@@ -135,6 +139,10 @@ jobs:
         run: |
           python -m pip install --require-hashes -r requirements.lock
           python -m pip install --no-deps --no-build-isolation -e .
+      - name: Allow the proof browser's network namespace
+        # Ubuntu 24.04 forbids unprivileged user namespaces, which the Verifier needs to run Chrome without
+        # network access (XSS proofs). Only on this throwaway runner; Chrome itself stays cut off.
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Install the Claude CLI (profile claude, for a subscription)
         env:
           HAS_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}

@@ -64,8 +64,8 @@ Eine Runde läuft so:
   - **Artefakte:** Der Download geht hier nicht, `productionresultssa2.blob.core.windows.net` ist im Netz der
     Session nicht erlaubt. Die Job-Logs reichen meist.
   - **Proof-Browser auf GitHub:** fehlt, weil Ubuntu 24.04 unprivilegierte User-Namespaces sperrt. Das betrifft 5
-    Juice-Shop-Findings. Fix wäre `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` im Workflow.
-    Der Nutzer wurde gefragt, eine Antwort steht aus.
+    Juice-Shop-Findings. Behoben mit `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` im Dry- und
+    im Live-Job, mit Zustimmung des Nutzers. Danach wurde der zweite Live-Lauf `idor-orders` gestartet.
   Vorher: Entschieden (Session 2): die **Claude-Subscription** des Nutzers, kein
   API-Key. Der Nutzer erzeugt mit `claude setup-token` einen Token und legt ihn im GitHub-Environment
   `e2e-live` (Deployment-Branches `claude/*`, `main`) als Secret `CLAUDE_CODE_OAUTH_TOKEN` ab. Der Workflow
