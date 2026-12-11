@@ -1201,6 +1201,8 @@ def _verify(args: argparse.Namespace, invocation: str | None, default_yes: bool,
     extra = []
     if contact:
         extra.append(("Run", _run_usage(budget, time.monotonic() - started, agent_info, show_costs)))
+    if contact and (refusals := _refusal_note(doc, budget)):
+        extra.append(("Refusals", refusals))
     if action_log is not None:
         extra.append(("Action log", str(action_log.path)))
     if debug_file is not None and debug_file.written:
@@ -2247,6 +2249,21 @@ def _run_usage(budget: RunBudget, seconds: float, agent_info: dict, show_costs: 
                      else spent_text(budget.cost, budget.limits.cost_limit_usd,
                                      api_prices=not agent_info.get("api_billing", False)))
     return " · ".join(parts)
+
+
+def _refusal_note(doc: dict, budget: RunBudget) -> str | None:
+    """How far the model's safeguard shaped the run (VER-017, VER-024): the findings whose test a refusal ended,
+    and the calls a fallback model answered instead of the chosen one. None when the model never refused."""
+    from .verify.report import stopped_by_refusal
+
+    stopped = sorted({(r.get("finding_ref") or {}).get("id") or "?" for r in doc["results"] if stopped_by_refusal(r)})
+    parts = []
+    if stopped:
+        parts.append(f"{_count(len(stopped), 'finding')} stopped by a refusal ({', '.join(stopped)})")
+    for f in budget.fallback_summary():
+        parts.append(f"{f['calls']} of {budget.calls} model calls answered by {f['model']} after a refusal"
+                     + (f" ({f['refusal_category']})" if f.get("refusal_category") else ""))
+    return " · ".join(parts) or None
 
 
 def _verify_summary(st: Style, doc, paths, extra: list[tuple[str, str]]) -> list[str]:

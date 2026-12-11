@@ -50,11 +50,14 @@ Eine Runde läuft so:
 - **Zugang zum Modell: laut Nutzer am 2026-12-11 eingerichtet** (Environment `e2e-live`, Subscription-Token). Erster
   Erster Live-Lauf `idor-orders` (run `48723988312`): Token, Claude CLI 2.1.337 und Modell funktionieren.
   Ergebnisse:
-  - **Modell-Ablehnungen (`model_refused (cyber)`):** In `vulnerable` endeten T-001 und T-003 „undecided“, weil
-    der Sicherheitsfilter ablehnte und kein Fallback antwortete. Viele Schritte beantwortete der Fallback Sonnet 5.
+  - **Modell-Ablehnungen (`model_refused (cyber)`):** In `vulnerable` endete T-001 „undecided“, weil der
+    Sicherheitsfilter ablehnte und kein Fallback antwortete. T-003 (der Köder) blieb ohne Beweis, was richtig ist. Viele Schritte beantwortete der Fallback Sonnet 5.
     Das ist bekannt, siehe `docs/analysis/inconclusive-findings-2026-12-10.md`. Es lässt sich nicht im Code lösen,
     Prompts umformulieren ist ausgeschlossen. Der Nutzer soll den Anbieter nach Zugang für autorisierte
     Sicherheitstests fragen.
+  - **Ablehnungen werden jetzt getrennt gezählt:** Die Konsole des Verifiers zeigt im `Done`-Block eine Zeile
+    `Refusals` (abgebrochene Findings, Anteil der Fallback-Antworten). `gaps.md` hat eine eigene Gruppe
+    „model refused“ und vermerkt pro Finding die Fallback-Anrufe aus `agent-log.jsonl`.
   - **T-002 wurde nicht getestet:** `POC_CATEGORY=idor` hat es ausgefiltert (CWE-306). Der Filter ist entfernt,
     und `evaluate.py` lässt jetzt ein fehlendes Finding scheitern. Vorher war das nur eine Warnung.
   - `fixed` verhielt sich korrekt: T-001 `blocked-by-control`, keine Fehlalarme.

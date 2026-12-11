@@ -51,5 +51,7 @@ options per variant, cost limit): see the head of `run_poc.sh`.
 ## Not confirmed, by reason
 
 After a live run `gaps.md` lists every finding that was not confirmed, grouped by why: a setting the run lacked,
-a class the Verifier has no proof method for, or a finding it tried without success. That list is the work of
+a class the Verifier has no proof method for, or a finding it tried without success. Findings the model's safeguard stopped are
+a group of their own, and each finding notes how many of its model calls a fallback model answered after a
+refusal: those results say little about the Verifier and may differ in the next run. That list is the work of
 the next improvement round. `python3 e2e/gaps.py verification.yaml` works on any report.

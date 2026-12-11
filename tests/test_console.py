@@ -454,3 +454,21 @@ def test_the_console_log_leaves_out_the_status_line_and_appends_on_resume(tmp_pa
     with console_log():
         print("a run that ends before its output directory")
     assert sorted(p.name for p in tmp_path.iterdir()) == ["console.log"]
+
+
+def test_the_done_block_counts_refusals_and_fallback_answers():
+    """VER-017, VER-024: how far the model's safeguard shaped the run, apart from the verdicts."""
+    from appsec_verifier.limits import Limits, RunBudget
+
+    budget = RunBudget(Limits())
+    budget.calls = 18
+    for _ in range(7):
+        budget.note_fallback({"fallback_model": "claude-sonnet-5", "refusal_category": "cyber"})
+    refused = {"finding_ref": {"id": "T-001"}, "verdict": "inconclusive",
+               "observations": ["Model call failed: Claude CLI call failed: model_refused (cyber, exit 1)."]}
+    other = {"finding_ref": {"id": "T-003"}, "verdict": "inconclusive",
+             "observations": ["Model call failed: Claude CLI call failed: timeout."]}
+    assert cli._refusal_note({"results": [refused, other]}, budget) == (
+        "1 finding stopped by a refusal (T-001) · 7 of 18 model calls answered by claude-sonnet-5 after a "
+        "refusal (cyber)")
+    assert cli._refusal_note({"results": [other]}, RunBudget(Limits())) is None

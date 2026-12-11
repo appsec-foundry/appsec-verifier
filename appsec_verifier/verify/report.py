@@ -237,6 +237,13 @@ _CLASS = {"xss": "XSS", "ssrf": "SSRF", "access-control": "access control", "ope
 _MAX_STEP_ROWS = 15
 # A verdict the proof check lowered names its reason before the agent's claim (agent/proof.py, _downgrade).
 _MODEL_CALL_FAILED = "Model call failed: "     # agent/loop.py MODEL_CALL_FAILED: the code's own observation (VER-024)
+
+
+def stopped_by_refusal(result: dict) -> bool:
+    """Whether the test of this result ended because the model refused and no fallback model answered (VER-024):
+    a verdict that says nothing about the finding, only about the model's safeguard."""
+    return any(str(o).startswith(_MODEL_CALL_FAILED) and re.search(r"call failed: model_refused\b", str(o))
+               for o in result.get("observations") or [])
 _EXPERIMENT_NO_PROOF = "Experiment without proof: "   # agent/loop.py EXPERIMENT_NO_PROOF, likewise the code's own
 _EXPERIMENT_HELD = "Experiment proof held: "          # agent/loop.py EXPERIMENT_HELD, likewise the code's own
 # Refusals only agent/proof.py's check of a negative injection verdict gives, for saved results that lack `claimed`.
