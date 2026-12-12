@@ -1,0 +1,21 @@
+# Kimi models the `kimi` profile may use, with the prices it charges against the
+# run's USD ceiling (VER-015). A model that is not listed here is refused,
+# because its cost could not be counted.
+#
+# USD per million tokens. Moonshot counts cache hits inside prompt_tokens and
+# reports them as cached_tokens; they use cache_read_usd_per_million, the rest of
+# the prompt input_usd_per_million. Moonshot reports no cache writes.
+#
+# NOT YET VERIFIED: these prices were not checked against Moonshot's price list
+# (https://platform.moonshot.ai/docs/pricing/chat), which was unreachable when
+# this file was written. Check them before relying on the cost ceiling.
+
+schema_version: 1
+price_revision: moonshot-unverified-2026-12-12
+aliases:
+  kimi: kimi-k2.5
+models:
+  kimi-k2.5:
+    input_usd_per_million: 0.60
+    cache_read_usd_per_million: 0.10
+    output_usd_per_million: 3.00

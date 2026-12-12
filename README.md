@@ -136,6 +136,7 @@ Choose the model with `--profile`, as in AppSec Analyzer.
 | `copilot-cli` | GitHub Copilot CLI 1.0.101 with its login | calls, time |
 | `codex` | OpenAI API with `OPENAI_API_KEY` | cost, calls, time |
 | `anthropic-api` | Anthropic API with `ANTHROPIC_API_KEY`, no CLI needed | cost, calls, time |
+| `kimi` | Moonshot AI's Kimi API with `MOONSHOT_API_KEY` (`MOONSHOT_REGION=cn` for the China endpoint), no CLI needed | cost, calls, time |
 
 The CLIs run without tools, MCP servers, settings or session history; using a subscription is subject to the provider's terms. With API billing the console shows the model costs, with a Claude subscription `--show-costs` shows them at API prices ([costs](docs/cli.md#model-and-costs)).
 

@@ -4,7 +4,7 @@ Named and chosen as in AppSec Analyzer. Without --profile an interactive run
 uses `claude`; a non-interactive run must name its profile so the command shows
 its provider. `codex-cli` and `copilot-cli` use a subscription that reports no
 cost, so they are bounded by calls and time instead of USD. `anthropic-api`
-serves CI without an installed agent CLI. Every profile is a host behind
+serves CI without an installed agent CLI; `kimi` uses Moonshot's Kimi API. Every profile is a host behind
 HostPlanner, so the same bounds and the same step contract apply to all.
 """
 
@@ -14,7 +14,7 @@ import os
 
 from .hosts import HostPlanner, HostUnavailable
 
-PROFILES = ("claude", "codex-cli", "copilot-cli", "codex", "anthropic-api")
+PROFILES = ("claude", "codex-cli", "copilot-cli", "codex", "anthropic-api", "kimi")
 DEFAULT_PROFILE = "claude"
 SUBSCRIPTION_PROFILES = frozenset(("codex-cli", "copilot-cli"))
 
@@ -43,6 +43,8 @@ def resolve(profile: str, *, model: str | None = None, environ=None, check_acces
         from .host_copilot_cli import CopilotCliHost as host_cls
     elif profile == "codex":
         from .host_openai import OpenAIHost as host_cls
+    elif profile == "kimi":
+        from .host_kimi import KimiHost as host_cls
     else:
         raise HostUnavailable(f"unknown profile {profile!r}; choose one of {', '.join(PROFILES)}")
     host = host_cls.resolve(model=model, environ=environ)
