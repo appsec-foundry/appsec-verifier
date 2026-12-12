@@ -1764,9 +1764,9 @@
     "semantic_hash": ""
   },
   "e2e/README.md": {
-    "mtime": 1797083926.643355,
-    "seen": 1797084076.5766776,
-    "ast_hash": "ce0d8231980e2bb4364c82f1fc291750",
+    "mtime": 1797084577.6520734,
+    "seen": 1797084589.8006668,
+    "ast_hash": "fce0dec04ab69c11d36074d33ce8dde7",
     "semantic_hash": ""
   },
   "appsec_verifier/agent/host_kimi.py": {
@@ -1848,9 +1848,9 @@
     "semantic_hash": ""
   },
   "docs/internal/analysis/effort-poc-handover-2026-12-12.md": {
-    "mtime": 1797083926.6429374,
-    "seen": 1797084076.5761175,
-    "ast_hash": "a2470e39f78bda95e2de99f7a74345b5",
+    "mtime": 1797084577.6524312,
+    "seen": 1797084589.800173,
+    "ast_hash": "f6ed902b63e8b239cce0cf392a3394c8",
     "semantic_hash": ""
   },
   "docs/internal/analysis/genericity-and-model-cost-handover-2026-12-12.md": {
@@ -1896,9 +1896,21 @@
     "semantic_hash": ""
   },
   "tests/test_effort_poc.py": {
-    "mtime": 1797083872.0032177,
-    "seen": 1797084076.5738835,
-    "ast_hash": "02f780a68e62b7ab34410d4104515a68",
+    "mtime": 1797084567.067259,
+    "seen": 1797084589.7987015,
+    "ast_hash": "0e8d71ebd691e0b7175b140acf4c89e4",
+    "semantic_hash": ""
+  },
+  "e2e/juice_effort_poc.sh": {
+    "mtime": 1797084479.2552538,
+    "seen": 1797084589.79714,
+    "ast_hash": "ef28b20a5abdaa11e8006a3bdccbf262",
+    "semantic_hash": ""
+  },
+  "e2e/juice_seed.py": {
+    "mtime": 1797084450.7352521,
+    "seen": 1797084589.7971425,
+    "ast_hash": "7ecec580a4cc9aa9a12136d40425676a",
     "semantic_hash": ""
   }
 }
