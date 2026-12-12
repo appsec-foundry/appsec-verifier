@@ -176,4 +176,6 @@ It reads a finished `appsec-assessment.yaml`, verifies each finding on its own a
 
 - **VER-024: Explain what it could and could not do.** When a finding class is unsupported, a target is unreachable, a required test identity is missing, or a limit was hit, the report says so plainly per finding, so an unverified finding is never mistaken for a refuted one. When a finding's test ends because a model call failed, the report says so as the reason, not that the test agent found no proof.
 
+- **VER-070: Show how far model refusals shaped a run.** When the chosen model refuses, the console and the report say how many model calls another model answered instead, and which tests ended because no model answered: the console when it first happens and in the summary at the end of the run, the report in its run details.
+
 - **VER-025: Verify its own safety controls.** The Verifier ships with tests that prove the scope gate refuses out-of-scope hosts, ports, and paths; that destructive actions and credential leakage into logs, reports, and prompts are rejected; that execution limits and cancellation stop runaway or duplicate side effects; and that missing or invalid authorisation or credentials block a run rather than weakening it.

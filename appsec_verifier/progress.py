@@ -500,6 +500,7 @@ class RunProgress:
         self._activity, self._activity_at = "", 0.0
         self._asked: tuple[int, float] | None = None     # (step, when the model call for it began)
         self._took: tuple[int, float] | None = None      # (step, how long the model took to propose it)
+        self._fallback_told = False     # VER-070: the run said once that a fallback model answers after refusals
         self.started = self.last = self._finding_at = clock()
 
     # ── events ────────────────────────────────────────────────────────────────
@@ -613,6 +614,14 @@ class RunProgress:
             # VER-017: a fallback model that answered after the chosen one refused is named in place of "model".
             fallback = record.get("answered_by") if isinstance(record.get("answered_by"), str) else ""
             who = short_model(fallback).replace(" ", _NBSP) if fallback else "model"
+            if fallback and not self._fallback_told:
+                # VER-070: once per run, what a step naming another model means.
+                self._fallback_told = True
+                other = short_model(fallback)
+                category = record.get("refusal_category") if isinstance(record.get("refusal_category"), str) else ""
+                self._record("!", _line(f"{self._model} refused" + (f" ({_clip(category, 40)})" if category else "")
+                                        + f": {other} answers instead",
+                                        f"here and in every step that names {other}"), role="warn")
             took = f"{who}{_NBSP}{duration(self._took[1])}" if self._took and self._took[0] == number else ""
             if fallback and not took:
                 took = f"answered{_NBSP}by{_NBSP}{short_model(fallback).replace(' ', _NBSP)}"
