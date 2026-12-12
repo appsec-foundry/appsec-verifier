@@ -65,7 +65,8 @@ def load_run(path: Path, ids: set[str] | None = None) -> dict:
         kind = "review" if "evidence_review" in rec or rec.get("tool") == "technical_review" else "step"
         calls_of[fid] += [(kind, m) for m in rec.get("model") or [] if isinstance(m, dict)]
         result = rec.get("result") if isinstance(rec.get("result"), dict) else {}
-        if any(str(e).startswith("request failed:") for e in (rec.get("refused"), result.get("error")) if e):
+        if (ids is None or fid in ids) and any(
+                str(e).startswith("request failed:") for e in (rec.get("refused"), result.get("error")) if e):
             target_errors += 1
     variants = defaultdict(list)          # finding -> its results, one per variant
     for res in doc.get("results") or []:
@@ -98,7 +99,9 @@ def load_run(path: Path, ids: set[str] | None = None) -> dict:
             "unassigned_calls": calls_of.get(None, []), "target_errors": target_errors,
             # VER-017: verify counts every model call of the run in meta.model_calls; calls outside the action log
             # (the login-field question of auth/accounts.py, the model test) have no cost there, so USD omits them.
-            "run_calls": meta.get("model_calls") if isinstance(meta.get("model_calls"), int) else None,
+            # Against every logged call of the run, also of findings --ids leaves out.
+            "unlogged_calls": (meta["model_calls"] - sum(len(v) for v in calls_of.values()))
+            if isinstance(meta.get("model_calls"), int) else None,
             "minutes": (max(ends) - min(starts)).total_seconds() / 60 if starts and ends else None}
 
 
@@ -137,9 +140,8 @@ def compare(runs: list[dict]) -> dict:
     for r in runs:
         out["runs"].append({"dir": r["dir"], "level": r["level"], "model": r["model"], "interrupted": r["interrupted"],
                             "minutes": round(r["minutes"], 1) if r["minutes"] else None,
-                            **(st := _stats(list(r["findings"].values()), r["unassigned_calls"])),
-                            "unlogged_calls": (r["run_calls"] - st["calls"]) if r.get("run_calls") is not None
-                            else None, "target_errors": r.get("target_errors", 0)})
+                            **(_stats(list(r["findings"].values()), r["unassigned_calls"])),
+                            "unlogged_calls": r.get("unlogged_calls"), "target_errors": r.get("target_errors", 0)})
     for lvl, rs in by_level.items():
         all_f = [f for r in rs for f in r["findings"].values()]
         out["levels_total"][lvl] = {"runs": len(rs), **_stats(all_f, [c for r in rs for c in r["unassigned_calls"]])}

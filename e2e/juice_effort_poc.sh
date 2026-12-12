@@ -4,7 +4,7 @@
 #
 #   e2e/juice_effort_poc.sh test [ID]        trial: one finding (default T-072), effort low, at most $3
 #   e2e/juice_effort_poc.sh full IDS         PoC: IDS comma-separated, low, medium and high, two rounds, $15 per run
-#   e2e/juice_effort_poc.sh compare [DIR]    tables of the runs in DIR again (default effort-poc)
+#   e2e/juice_effort_poc.sh compare [DIR [IDS]]  tables of the runs in DIR again (default effort-poc), IDS only
 #   e2e/juice_effort_poc.sh reset            restart Juice Shop and seed it (what runs before every run)
 #
 # Environment (all optional):
@@ -149,22 +149,23 @@ run_poc() {
     --admin-account admin@juice-sh.op=ADMIN_PW --login-url "$url/rest/user/login" \
     --allow-intrusive --profile claude --model "${MODEL:-claude-sonnet-5}" \
     --cost-limit "$cost" --max-duration "$duration" || status=$?
-  compare "$out"
+  compare "$out" "$ids"
   return "${status:-0}"
 }
 
 compare() {
-  local dir="${1:-effort-poc}" py
+  local dir="${1:-effort-poc}" ids="${2:-}" py
   py="$(verifier_python)"
   ls "$dir"/*/verification.yaml >/dev/null 2>&1 || { echo "no finished run in $dir yet"; return 0; }
   say "Comparison (also in $dir/compare.md)"
-  "$py" "$repo/e2e/effort_compare.py" "$dir" | tee "$dir/compare.md"
+  # Only the findings asked for: earlier runs of the same directory may hold more (a finding dropped later).
+  "$py" "$repo/e2e/effort_compare.py" ${ids:+--ids "$ids"} "$dir" | tee "$dir/compare.md"
 }
 
 case "${1:-}" in
   test)    run_poc test "${2:-T-072}" ;;
   full)    [ -n "${2:-}" ] || die "usage: $0 full T-072,T-130,T-137,..."; run_poc full "$2" ;;
-  compare) compare "${2:-effort-poc}" ;;
+  compare) compare "${2:-effort-poc}" "${3:-}" ;;
   reset)   ask_passwords; reset ;;
   *)       sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

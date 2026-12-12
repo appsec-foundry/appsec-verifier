@@ -100,6 +100,16 @@ verify --assessment … --url http://127.0.0.1:3000 --account jim@juice-sh.op=JI
    (`request failed: …` in the action log) so a run against a dead target shows. Open question for the maintainer:
    the Verifier itself keeps testing after the target stopped answering and reports the findings inconclusive;
    stopping the run (or marking such results) would need VER wording first. CWE-639/862 findings other than T-054 stayed inconclusive at every level.
+3b. **T-037 crashes Juice Shop at `high`, reproducibly.** The restarted `full` ran r1-high again: at T-037 step 3
+   the model sent `GET /rest/products/abc/reviews` → `RemoteProtocolError`, then only `ConnectError` (the id
+   reaches a `$where` clause; `abc` as JavaScript apparently kills the Node process). Same as the first r1-high.
+   The operator stopped it with Ctrl-C (r1-high interrupted, rerun with `--overwrite` on the next start). r1-low
+   and r1-medium have 0 target errors (valid; there the model did not probe with a non-numeric id). Since the
+   reset runs only before each run, a crash voids every later finding of that run. Decision: drop T-037 from the
+   remaining runs and from the comparison (8 findings); the wrapper now passes the ids to `effort_compare.py`, so
+   r1-low/r1-medium are read without T-037. T-038 (`$where` in track-order) may crash it the same way: watch
+   "target errors". For the maintainer: the Verifier neither notices that it took the target down nor reports
+   the crash (a one-request DoS) as an observation; both need VER wording.
 3a. **`default` level (agreed with the operator, after round 2)**: the decision is `low` against today's behaviour
    (`claude` profile sends no `--effort`), and `medium` is only a proxy for it. If round 2 still shows `low` holding
    up, the operator adds two runs without `--effort` (at most $30):
