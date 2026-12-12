@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import time
+
 import pytest
 
 from appsec_verifier import cli
@@ -65,6 +67,15 @@ def _probe_already_ran(monkeypatch):
     """The control-character probe is the first injection experiment on an input (VER-054). Most tests exercise
     another form, so they start as if the probe had run there; the tests of that order ask for probe_gate."""
     monkeypatch.setattr(agent_tools, "probe_first", lambda cwe, plan, accepted: None)
+
+
+@pytest.fixture(autouse=True)
+def _unpaced_requests(monkeypatch):
+    """Request pacing (VER-015) would sleep 1/rate_rps between requests in every test that sends some; tests skip
+    the wait. The pacing tests inject their own sleep, or pass time.sleep where they measure real spacing."""
+    from appsec_verifier.limits import RunBudget
+
+    monkeypatch.setattr(RunBudget.__init__, "__defaults__", (time.monotonic, lambda seconds: None))
 
 
 @pytest.fixture

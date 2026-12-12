@@ -408,7 +408,7 @@ def test_each_thread_charges_its_own_finding_and_the_cap_stops_only_that_finding
 
 
 def test_the_request_rate_is_the_runs_not_each_findings():
-    budget = RunBudget(Limits(rate_rps=50))
+    budget = RunBudget(Limits(rate_rps=50), sleep=time.sleep)
     sent = []
 
     def send():
