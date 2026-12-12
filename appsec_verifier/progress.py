@@ -502,6 +502,7 @@ class RunProgress:
         self._took: tuple[int, float] | None = None      # (step, how long the model took to propose it)
         self._fallback_told = False     # VER-070: the run said once that a fallback model answers after refusals
         self.started = self.last = self._finding_at = clock()
+        self._seen_done, self._seen_done_at = 0, self.started  # LEFT: the runs finished, and when the last finished
 
     # ── events ────────────────────────────────────────────────────────────────
 
@@ -519,6 +520,7 @@ class RunProgress:
         if not total:
             return
         self.started = self.last = self._clock()
+        self._seen_done, self._seen_done_at = 0, self.started
         self._id_width = len(f"{total}/{total} ") + max(len(_clip(plan.id, 16)) for plan in plans)
         sys.stdout.flush()      # the run settings above, when both streams go to one log
         self._write("")
@@ -1050,8 +1052,17 @@ class RunProgress:
         share = f"{round(100 * done / self.runs)}%" if self.runs else ""
         if done >= self.runs:
             return share, duration(elapsed), ""
+        if done != self._seen_done:
+            self._seen_done, self._seen_done_at = done, now
         remaining = self._remaining_time() if self._remaining_time is not None else None
-        estimate = elapsed / done * (self.runs - done) if done else None
+        # The mean time of the finished runs, not elapsed / done: that counts the run under test as time the
+        # finished ones took, so LEFT grew while a run went on and fell back each time one finished. The run
+        # under test has already used the time since the last one finished; once it outlasts the mean, LEFT
+        # holds at what the runs after it are expected to take.
+        estimate = None
+        if done:
+            mean, left_runs = (self._seen_done_at - self.started) / done, self.runs - done
+            estimate = max(mean * left_runs - (now - self._seen_done_at), mean * (left_runs - 1))
         if estimate is not None and (remaining is None or estimate <= remaining):
             left = _minutes(estimate) if estimate < 60 else "~" + _minutes(estimate)
         else:
