@@ -1,0 +1,91 @@
+# Handover: effort PoC, runner built, first trial on the operator's machine (2026-12-12)
+
+For a fresh session. Self-contained; continues [`effort-poc-handover-2026-12-12.md`](effort-poc-handover-2026-12-12.md) (the question, the probe results
+and the decision the PoC feeds). Branch: `claude/tender-archimedes-sx2hgz` (restarted from `main` after PR #13 was
+merged; no pull request for the new commits yet, the maintainer opens or merges PRs themselves and wants none
+without asking).
+
+Guardrails (AGENTS.md, unchanged): no real `verify` run or model call from a cloud session; the operator runs Juice
+Shop and the Verifier on their own machine and is authorised to test it; every live run has a cost limit; never loosen a
+code-checked proof, scope, budget or write lock; a new default (model or effort) is a change to model use and needs
+VER wording and the maintainer's approval first; never commit run directories or credentials.
+
+## 1. The question
+
+Does a higher reasoning effort confirm findings that `low` leaves inconclusive, in which weakness classes, and what
+does each level cost per finding and in time? Levels compared: `low`, `medium`, `high` (the maintainer's "normal" is
+`medium`). The CLI default (no `--effort`) can be added as level `default`. Hypotheses and the earlier probe numbers
+are in `effort-poc-handover-2026-12-12.md` section 1 and 3.
+
+## 2. What was built (all on the branch, offline tests in `tests/test_effort_poc.py`, 8 pass)
+
+| File | What it does |
+| --- | --- |
+| `e2e/effort_poc.py` | Runs `appsec-verifier verify` on the same findings once per level. Only `--ids` are tested (refuses without); the verify options after `--` must hold `--cost-limit`; it sets `--only`, `--effort` (`default` sends none), `--output OUT/rN-LEVEL`, `--no-earlier-hints --non-interactive --yes` and refuses them from the caller. `--rounds 2` reverses the order in round 2. `--prepare CMD` runs before every run (else it waits for Enter). Shows plan and maximum cost (runs × limit), asks once (`--yes` skips). Skips finished runs, repeats interrupted ones with `--overwrite`, waits on Ctrl-C until verify wrote its report. `OUT/effort-poc.json`: order, times, exit codes, no options or credentials. |
+| `e2e/effort_compare.py` | Reads run directories (or a parent such as `effort-poc/`) and prints Markdown tables: per run, per level (rounds added), per class, per call kind (test steps vs evidence/technical reviews), per finding (`*` where verdicts differ). Fields: verdict, cost (Σ `model[].usd` of `agent-log.jsonl`), minutes, steps, `limits_hit`, output tokens per call (mean, max), fallbacks, technical-review objections (`needs-attention`). A finding's verdict is the best of its variants (`verification.yaml` has one result per variant; the recorded run counts 4 confirmed / 5 inconclusive results, which are 4 / 4 findings). `--ids`, `--json`. |
+| `e2e/juice_seed.py` | Juice Shop only, stdlib only. Per account (`USER=VAR`, password from env): sign in, fill the own basket if empty, check out, file a complaint, then check order history and complaints list. The token goes as `Authorization: Bearer` and as cookie (`/rest/user/whoami` reads only the cookie). |
+| `e2e/juice_effort_poc.sh` | One command for the operator: `test [ID]` (default T-072, `low`, 1 round, $3, 900 s), `full IDS` (`low,medium,high`, 2 rounds, $15 per run, 3600 s), `compare [DIR]`, `reset`. Checks that the installed Verifier knows `--effort` (offers `pipx install --force --python python3.12 <repo>`), runs the Python scripts with the Verifier's own interpreter (first line of `appsec-verifier`), takes the assessment of the newest earlier run (`meta.source_assessment`, else `ASSESSMENT`), asks the passwords of jim@, bender@, admin@juice-sh.op hidden unless `JIM_PW`, `BENDER_PW`, `ADMIN_PW` are set, uses `<itself> reset` as `--prepare` (docker restart of the container whose image names juice-shop, or `JUICE_RESET_CMD`; wait for `/rest/admin/application-version`; seed jim and bender), writes the comparison to `DIR/compare.md`. Env: `JUICE_URL`, `JUICE_CONTAINER`, `JUICE_RESET_CMD`, `ASSESSMENT`, `MODEL` (default `claude-sonnet-5`), `MAX_DURATION`. |
+
+`.gitignore` ignores `/effort-poc*/`. `e2e/README.md` (section Effort PoC) and `effort-poc-handover-2026-12-12.md`
+section 3 point to the scripts.
+
+Checked in the cloud container against a throwaway `bkimminich/juice-shop` container: restart resets the database
+(order count back to 1), seeding works for jim and bender (bender has one pre-seeded complaint), wrong password and
+missing variable are reported; the whole `test` mode ran with a stand-in `appsec-verifier` (no verify run, no model
+call) and produced the expected verify command:
+
+```
+verify --assessment … --url http://127.0.0.1:3000 --account jim@juice-sh.op=JIM_PW --account bender@juice-sh.op=BENDER_PW
+  --admin-account admin@juice-sh.op=ADMIN_PW --login-url http://127.0.0.1:3000/rest/user/login --allow-intrusive
+  --profile claude --model claude-sonnet-5 --cost-limit 3 --max-duration 900 --only T-072
+  --output effort-poc-test/r1-low --effort low --no-earlier-hints --non-interactive --yes
+```
+
+## 3. State on the operator's machine (as of this handover)
+
+- Checkout `~/appsec-verifier`, on `claude/tender-archimedes-sx2hgz`, `git pull` done, `e2e/juice_effort_poc.sh test`
+  started; **no result reported yet**. Ask for the output (or `effort-poc-test/compare.md`) first.
+- The Verifier is installed with pipx (`~/.local/pipx/venvs/appsec-verifier/bin/python`, Python 3.12). Its
+  installed version did **not** know `--effort`; the script offers the pipx update, which installs the branch's
+  state (non-editable). The system `python3`/`pip` are 3.10: `pip install -e .` fails (`requires >=3.12`) and the
+  e2e scripts must not be started with `python3` directly; the wrapper avoids both.
+- The operator's local `main` had uncommitted changes, stashed as `vor effort-poc`
+  (`git stash push -u -- e2e/model_probe.py graphify-out`): a staged change to `e2e/model_probe.py` (content
+  unknown; possibly an older local edit) and local graphify cache churn. Restore with
+  `git switch main && git stash pop`. Untracked probe outputs `effort.jsonl`, `probe-20.jsonl` lie in the checkout
+  root (results of the operator's model probes; not analysed in this session).
+- Placeholders such as `<assessment.yaml>` in commands were taken literally once (bash redirection). Give the
+  operator complete commands; the wrapper needs none.
+
+## 4. Next steps
+
+1. **Trial result.** Check the trial's output: seeding lines (`1 order(s) in history, 1 own complaint(s)` per
+   account), `verify` ran with `effort low`, a `verification.yaml` exists, the tables show cost and tokens. Typical
+   failures to expect: Juice Shop not on `localhost:3000` (`JUICE_URL`), not in Docker (`JUICE_RESET_CMD`), wrong
+   assessment picked (`ASSESSMENT`; the script prints the one it uses), login URL, a Verifier-side refusal.
+2. **Choose the findings** for `full` with the operator: 8–10, mixed across classes, that came close to a
+   confirmation before and are not gated by a challenge flag (`GET /api/Challenges/`) or missing test data.
+   Candidates: T-072, T-130, T-137 (access control), plus injection, XSS and open-redirect findings from
+   `inconclusive-causes-juice-2026-12-09.md`. IDs are those of the operator's assessment; verify them against it.
+3. **Full run** on the operator's machine: `e2e/juice_effort_poc.sh full <ids>` (6 runs, at most $90; about
+   1–3 h). Interrupted? Same command again continues.
+4. **Evaluate** `effort-poc/compare.md` (or `effort_compare.py --json`): per class, does `medium`/`high` confirm
+   what `low` does not; cost and minutes per finding per level; reviews vs steps. Two rounds per level only; treat
+   a single differing verdict as noise unless both rounds agree.
+5. **Decision (maintainer)**: default effort for the `claude` profile, `claude-sonnet-5` as default model, an
+   effort per call kind or class. Each needs VER wording before code (see `effort-poc-handover-2026-12-12.md`
+   section 3 and 4).
+6. Optional: Step 1 probe of the earlier handover (`make model-probe … MAX_USD=7`) if the operator wants it in
+   addition; the operator's `effort.jsonl` may already be such a probe.
+
+## 5. Notes for the session
+
+- `ruff check .` fails on `main` already (15 findings in `host_kimi.py`, `cli.py`, `e2e/gaps.py`,
+  `e2e/model_probe.py`, `tests/test_host_kimi.py`); check changed files with `ruff check <files>`.
+- Full suite in the cloud container: all pass except `tests/test_callback.py::test_a_local_target_without_a_callback_gets_one_on_a_free_loopback_port`
+  and `tests/test_browser_login.py::test_unavailable_names_what_is_missing` (Playwright not installed); both
+  environment, unrelated.
+- graphify is not preinstalled; the committed graph is from `graphifyy==0.9.110` (a newer version rewrites the
+  whole AST cache). `pip install graphifyy==0.9.110`, then `graphify update .`.
+- Docker works in the cloud container after starting `dockerd` by hand; useful to test Juice Shop helpers, never for
+  a verify run.
