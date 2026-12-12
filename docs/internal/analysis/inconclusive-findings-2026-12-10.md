@@ -107,3 +107,28 @@ Unsupported CWEs among the 64, by count: CWE-915 6, CWE-347 4, CWE-307 4, CWE-79
 2. Candidate requirement: access-control proof shapes for an identifier in the request body and for data returned in the answer of the request itself (observation 2). Needs VER wording and approval first, and a second target showing the same shapes.
 3. Candidate: keep one finding with many variants from taking most of a run (observation 1), for example cheap read-only findings first or a time share per finding. Changes documented scheduling; needs VER wording.
 4. Model refusals with the provider, as in step 1 above; the share doubled in this run.
+
+## Second full intrusive run and the rerun of the cut-off findings (2026-12-11/12)
+
+### Second full run (a86de8a7)
+
+13 confirmed, 24 inconclusive, 97 not attempted; 247 of 405 model calls (61 %) answered by the fallback model. Against the first intrusive run, T-058 is newly confirmed, and T-037 and T-122 moved from not reproducible to inconclusive: the same assessment and target give a different verdict for some findings from run to run. The time limit again stopped the run, this time at T-130, before the XSS findings. Over both full runs, 13 findings are confirmed.
+
+### Rerun with `--only` of the 28 cut-off findings (0313e199)
+
+0 confirmed, 26 inconclusive results, 4 not attempted (time limit: T-128, T-133, T-136, T-138; T-132 stopped by it). 293 of 326 model calls (90 %) were answered by the fallback model; T-072 ended at a refusal no model answered. Duration 89.7 minutes.
+
+| Cause | Findings | Lever |
+| --- | --- | --- |
+| The session was not recognized: the route reads the `token` cookie, the identity sent a bearer header (`Blocked illegal activity`, empty `whoami`) | T-030, T-051, T-033 (baseline 500), T-039 in part | operator first: a `session` identity that sends both the `Authorization` header and the cookie; see the handover |
+| Stored XSS: the finding names the read sink only, and the write route that stores the payload is refused as "no matching route in this finding" | T-026, T-027, T-028, T-089, T-039, T-126 (GET read-back refused) | candidate requirement: admit the write route of a stored flow; needs VER wording |
+| A tool cannot express the input | T-091 (custom header `true-client-ip`), T-104 (`%00` in the path), T-042 (`..%2f` in the path) | header: candidate requirement; encoded separators are refused on purpose and stay refused |
+| The target's challenge flag gates the sink (`isChallengeEnabled`, `disabledEnv: [Docker, Heroku]`) | T-032, T-033, T-031, T-090 | none; a property of the target |
+| Agent errors, caught by technical QA | T-127 (marker left out), T-126 (planned GET for a PUT route), T-130 (time spent before the per-id reads), T-131 (cited a route outside the plan), T-025 (empty stored comment, misread) | model quality; most turns were the fallback model |
+| Time limit | T-128, T-132, T-133, T-136, T-138 | a rerun with `--only` |
+
+### Observations
+
+1. **Refusals now dominate.** The fallback share rose from 33 % (full 2, safe) to 60 % and 61 % (intrusive) and 90 % (this rerun, mostly injection and XSS). Most agent errors in the table happened in fallback turns. VER-070 makes this share visible on the console and in the report.
+2. **Cookie sessions are the largest operator lever.** Four findings never reached their sink because the session was not recognized; no code change is needed to test this.
+3. **Stored flows need two routes.** A stored-XSS finding is about the sink, but its proof needs the route that stores the payload. The scope guard is right to refuse routes the finding does not evidence; what is missing is a way for the finding's flow to evidence its write route.
