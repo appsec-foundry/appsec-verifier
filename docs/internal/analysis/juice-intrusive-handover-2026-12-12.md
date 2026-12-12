@@ -1,6 +1,6 @@
 # Handover: intrusive Juice Shop runs and next levers (2026-12-12)
 
-This handover lets a fresh session continue on branch `claude/happy-pascal-uxzd6z` (PR appsec-foundry/appsec-verifier#8). The measurements are in `inconclusive-findings-2026-12-10.md`, sections "Intrusive run of 2026-12-10 (evening)" and "Second full intrusive run and the rerun of the cut-off findings"; read those first.
+This handover lets a fresh session continue on branch `claude/happy-pascal-uxzd6z`; VER-070 and the first analysis are already merged to main through appsec-foundry/appsec-verifier#8. The measurements are in `inconclusive-findings-2026-12-10.md`, sections "Intrusive run of 2026-12-10 (evening)" and "Second full intrusive run and the rerun of the cut-off findings"; read those first.
 
 ## Guardrails (unchanged)
 
@@ -45,5 +45,5 @@ The maintainer runs `~/juice.sh <assessment.yaml>` (source of the last version w
 
 ## Open items
 
-- PR #8 is open and not watched; ask whether to watch it.
+- The commit with this handover is pushed on the branch but has no pull request yet.
 - The e2e live workflow has never run (needs `CLAUDE_CODE_OAUTH_TOKEN` in environment `e2e-live`).
