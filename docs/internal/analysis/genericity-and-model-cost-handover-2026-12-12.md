@@ -103,6 +103,16 @@ Tests that pin the current behaviour (would need extending): `tests/test_request
 block :639-865, incl. the Django `urls.py` test :837), `tests/test_client_routes.py`, `tests/test_controller.py`
 (:99, :229, :236).
 
+Correction: Django `urls.py` is already covered (`path(` in `_ROUTE`, test :837). What stays open of the genericity item is client-side route tables (Angular, Vue Router, React Router) and Laravel/Rails route files.
+
+**Status: deferred by the maintainer (2026-12-12).** Draft wording, not in `requirements.md`, not approved:
+
+> - **VER-071: Find the page of a browser-side component from its route table.** Where the assessment names no request for a finding in a browser-side component and the source registers no route for it (VER-008), a route table in another file can supply the finding's page: an entry that pairs a route literal with a component that file imports by name from the finding's file, where the name appears in the finding's file. The page is that route below the application's root, after `#/` when the same file selects hash-based routing, and is requested only with GET. Inputs the route does not show, such as query parameters, still need their own evidence. Nested routes, routes loaded lazily from another module, and component templates kept in separate files supply no page. The plan shows the file and line the route came from; scope, mode and proof rules apply unchanged (VER-009).
+
+Simpler variant: no hash-routing detection; offer both the plain path and the `#/` form (one more GET per finding).
+
+Why deferred: it affects one of 30 findings in the 06:22 run (T-028) and none in the non-Juice samples (DVWA, VulnerableSpringApp, FastAPI/Django have no client-side route table). Lazy and nested routes, common in real SPAs, stay excluded, so coverage beyond Juice Shop would be partial. The run's time limit and missing test data affect far more findings. The cleaner fix may be upstream: the Analyzer named no request for T-028 ("no runtime context"); with `/#/search?q=…` named, no new rule is needed (changing the Analyzer needs the maintainer's request). Revisit once SPA targets other than Juice Shop are tested regularly. Unchecked: whether Juice Shop's `app.routing.ts` sets `useHash: true` with `search` as a top-level entry, and whether `q` is accepted as an input from the component's `queryParams.q` read.
+
 ### T-131 — not a code gap. Correct strictness + missing test data.
 
 Finding: order tracking (`GET /rest/track-order/:id`, CWE-639 IDOR) not bound to the caller. Refused with "every
@@ -140,5 +150,4 @@ Proof core for reference: `experiments.py:1447-1610` (`existing_collection`, `ex
   Scope of the intrusive runs: `~/run-intrusive-20261212-072131-scope.yaml` (window to 2026-12-19).
 - Quick operator levers tried/untried: `--max-attempts 16` (T-130 finished its cross-account read in its last
   allowed step); seed an order and a complaint for the two accounts (T-131, T-135: existing-record proof, VER-067).
-- Recommended next piece of work: draft the VER wording for T-028 (route derivation from a declarative route
-  table), to the principle in the genericity review, for the maintainer's approval. T-131 needs no code.
+- T-028's VER wording is drafted and deferred (section 3). Recommended next, operator-side: seed an order and a complaint for both test accounts (T-131, T-135), check the challenge flags in the Docker instance (`GET /api/Challenges/`, section 2 B), and give the next intrusive run a longer `--max-duration`. T-131 needs no code.
