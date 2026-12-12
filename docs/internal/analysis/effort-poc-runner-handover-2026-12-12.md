@@ -84,14 +84,12 @@ verify --assessment … --url http://127.0.0.1:3000 --account jim@juice-sh.op=JI
 ## 4. Next steps
 
 1. **Trial result**: done, see section 3 (T-072 inconclusive at `low`, $0.40, 2m19s; everything worked).
-2. **Choose the findings** for `full` with the operator: 8–10, mixed across classes, that came close to a
-   confirmation before and are not gated by a challenge flag (`GET /api/Challenges/`) or missing test data.
-   Candidates in the recorded 2026-12-09 assessment: T-072 (open redirect, `routes/redirect.ts`, CWE-601; not
-   access control as `effort-poc-handover-2026-12-12.md` says), T-130, T-131 (CWE-639), T-135, T-137
-   (CWE-862), plus injection and XSS findings from
-   `inconclusive-causes-juice-2026-12-09.md`. IDs are those of the operator's assessment; verify them against it.
-3. **Full run** on the operator's machine: `e2e/juice_effort_poc.sh full <ids>` (6 runs, at most $90; about
-   1–3 h). Interrupted? Same command again continues.
+2. **Findings chosen** with the operator (approved, at most $90): T-037, T-038 (CWE-943, NoSQL `$where`), T-054,
+   T-135, T-137 (CWE-862), T-058, T-130, T-131 (CWE-639), T-072 (CWE-601). Of these, T-037, T-038, T-054, T-058
+   were inconclusive in the recorded 2026-12-09 run; T-072 inconclusive at `low` in the trial.
+3. **Full run started** by the operator on their machine, on `claude/peaceful-mccarthy-u5fmxg`:
+   `e2e/juice_effort_poc.sh full T-037,T-038,T-054,T-058,T-072,T-130,T-131,T-135,T-137` (6 runs, at most $90,
+   about 1–3 h). **No result yet**: ask for `effort-poc/compare.md`. Interrupted? Same command again continues.
 4. **Evaluate** `effort-poc/compare.md` (or `effort_compare.py --json`): per class, does `medium`/`high` confirm
    what `low` does not; cost and minutes per finding per level; reviews vs steps. Two rounds per level only; treat
    a single differing verdict as noise unless both rounds agree.
