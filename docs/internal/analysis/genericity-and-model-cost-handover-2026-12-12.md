@@ -39,6 +39,8 @@ $0.105 (15k cache-creation). In run B every call cost $0.058 (7k cache-creation)
   possible; the 06:22 run hit its time limit) and (b) the Verifier's own scope/proof guards refusing requests the
   finding does not evidence. VER-070 makes the fallback share visible on the console and in the report.
 
+Update (later on 2026-12-12): model probes showed that the slowdown and extra output of `claude-sonnet-5` as main model came from the Claude CLI's default reasoning effort; with `--effort low` it wrote 77 % less and was 73 % faster per call. `verify --effort` was added (VER-023). Results and the PoC plan per weakness class: `effort-poc-handover-2026-12-12.md`.
+
 ## 2. The 13 Verifier-refused findings, categorised
 
 From the 06:22 run (30 findings, intrusive). Most inconclusive results are configuration or target-environment
