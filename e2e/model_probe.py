@@ -12,8 +12,9 @@ script only prints the plan and the recorded cost of the selected calls. --max-u
 probe; each call gets what is left. Per model it counts: answered by the model itself, refused with the CLI's
 fallback model answering instead, refused without an answer (also a provider's content block, such as Copilot's
 content safety policy), other errors, answers that break the call's schema or the Verifier's step rules, and answers
-whose action matches the recorded one. It ends with one verdict per model: suitable (answers at least 90 % itself,
-at most 10 % unusable or failed), limited (at least 60 %) or unsuitable. --out writes one JSON line per call with
+whose action matches the recorded one, and the output tokens of each call. It ends with one verdict per model:
+suitable (answers at least 90 % itself, at most 10 % unusable or failed), limited (at least 60 %) or unsuitable.
+`claude-sonnet-5@medium` sends the Claude CLI's --effort with that model's calls (claude profile only). --out writes one JSON line per call with
 ids and counts, no prompt or answer text.
 """
 
@@ -29,7 +30,7 @@ import jsonschema
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # the repository's package
 
-from appsec_verifier.agent.hosts import CALL_TIMEOUT_S, HostUnavailable
+from appsec_verifier.agent.hosts import CALL_TIMEOUT_S, USAGE_FIELDS, HostUnavailable
 from appsec_verifier.agent.profiles import PROFILES, resolve
 from appsec_verifier.agent.steps import Unusable, parse_step
 
@@ -126,13 +127,25 @@ def spread(calls, n, rng):
     return picked
 
 
+EFFORTS = ("low", "medium", "high", "xhigh", "max")
+
+
 def host_for(spec: str):
-    """The Verifier's host for `PROFILE:MODEL` or a bare model id."""
+    """The Verifier's host for `PROFILE:MODEL` or a bare model id, with an optional `@EFFORT` (claude profile only):
+    the Claude CLI's --effort for the probe's calls, to measure what the CLI's default effort costs. The Verifier
+    itself sends no --effort."""
+    spec, _, effort = spec.partition("@")
     profile, _, model = spec.partition(":")
     if not model or profile not in PROFILES:
         profile, model = ("claude" if spec.startswith("claude-") else "codex-cli"), spec
+    if effort and (profile != "claude" or effort not in EFFORTS):
+        raise HostUnavailable(f"@{effort}: an effort is one of {', '.join(EFFORTS)}, with the claude profile only")
     factory, _ = resolve(profile, model=model, environ=os.environ)
-    return factory.host
+    host = factory.host
+    if effort:
+        command = host.command
+        host.command = lambda *a, **kw: [*command(*a, **kw), "--effort", effort]
+    return host
 
 
 # Answers a CLI could not read as one JSON object: the model answered, but not usably.
@@ -227,7 +240,7 @@ def main() -> int:
 
     budget = ProbeBudget(args.max_usd)
     stats = defaultdict(Counter)
-    usd, secs, same = defaultdict(float), defaultdict(float), defaultdict(list)
+    usd, secs, same, output = defaultdict(float), defaultdict(float), defaultdict(list), defaultdict(list)
     priced = defaultdict(bool)      # whether the host reports cost (the subscription CLIs do not)
     categories = defaultdict(Counter)
     unavailable = {}
@@ -270,6 +283,9 @@ def main() -> int:
                     categories[model][category] += 1
                 usd[model] += spent
                 secs[model] += took
+                tokens = (reply.usage or {}).get("output_tokens")
+                if tokens is not None:
+                    output[model].append(tokens)
                 if matches is not None:
                     same[model].append(matches)
                 line = {"model": model, "finding": call["finding"], "class": call["class"], "kind": call["kind"],
@@ -277,12 +293,14 @@ def main() -> int:
                         "fallback_model": (reply.fallback or {}).get("fallback_model"),
                         "error": reply.error if outcome in ("error", "breach") else None,
                         "detail": raw.detail() if raw and outcome in ("error", "invalid") else None,
-                        "same_action": matches, "usd": round(spent, 4), "seconds": round(took, 1)}
+                        "same_action": matches, "usd": round(spent, 4), "seconds": round(took, 1),
+                        **{k: v for k, v in (reply.usage or {}).items() if k in USAGE_FIELDS}}
                 result = paint("PASSED", "green") if outcome == "answered" else paint("FAILED", "red")
                 what = f"{topic(call['class'])}, {KIND_LABELS.get(call['kind'], call['kind'])}"
                 cost = f"${spent:.3f}" if reply.usd is not None else ""
+                written = f"{tokens} out" if tokens is not None else ""
                 print(f"  Test {n:>{len(str(total))}}/{total}  {what:<26} {result}  "
-                      f"{feedback(outcome, matches, category, reply):<62} {cost:>7} {took:>4.0f}s")
+                      f"{feedback(outcome, matches, category, reply):<62} {cost:>7} {took:>4.0f}s {written:>9}")
                 if out:
                     out.write(json.dumps(line) + "\n")
                     out.flush()
@@ -296,7 +314,7 @@ def main() -> int:
             out.close()
 
     header = ("model", "verdict", "tests", "passed", "refused", "unusable", "error", "same action", "cost",
-              "s/test", "refusal categories")
+              "s/test", "out/test", "refusal categories")
     rows, verdicts = [], []
     for model in models:
         s = stats[model]
@@ -310,13 +328,14 @@ def main() -> int:
                      str(s["invalid"]), str(s["error"] + s["breach"]),
                      f"{sum(same[model])}/{len(same[model])}" if same[model] else "-",
                      f"${usd[model]:.2f}" if priced[model] else "n/a", f"{secs[model] / sent:.0f}",
+                     f"{sum(output[model]) / len(output[model]):.0f}" if output[model] else "-",
                      ", ".join(f"{k} {v}" for k, v in categories[model].items()) or "-"))
         verdicts.append((model, verdict.upper(), why))
     verdicts += [(model, "NOT TESTED", why) for model, why in unavailable.items()]
     print(f"\n{bold('Summary')}")
     if rows:
         widths = [max(len(r[i]) for r in rows + [header]) for i in range(len(header))]
-        numeric = {2, 3, 4, 5, 6, 7, 8, 9}
+        numeric = {2, 3, 4, 5, 6, 7, 8, 9, 10}
         cells = lambda r: [c.rjust(w) if i in numeric else c.ljust(w)   # noqa: E731
                            for i, (c, w) in enumerate(zip(r, widths))]
         print("  " + bold("  ".join(cells(header)).rstrip()))
