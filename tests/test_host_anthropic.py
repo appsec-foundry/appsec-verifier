@@ -228,7 +228,7 @@ def test_profile_selection_builds_a_host_planner(monkeypatch):
     assert isinstance(factory(), HostPlanner)
     assert info == {"profile": "anthropic-api", "model": "claude-sonnet-5-5", "runtime": "Anthropic API",
                     "runtime_name": "Anthropic API", "auth": "API key", "check": "model metadata accessible",
-                    "api_billing": True}
+                    "api_billing": True, "effort": None}   # an API profile has no --effort (VER-023)
 
 
 # ── the run's bounds now apply to this profile (they did not before) ──────────

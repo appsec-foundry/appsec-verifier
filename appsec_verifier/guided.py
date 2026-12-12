@@ -458,7 +458,7 @@ _VALUE_OPTIONS = (("scope", "--scope"), ("target", "--url"), ("identities", "--i
                   ("category", "--category"), ("cls", "--class"), ("severity", "--severity"),
                   ("min_severity", "--min-severity"), ("cwe", "--cwe"), ("only", "--only"),
                   *((attr, flag) for attr, flag, _ in _LIMITS), ("parallel", "--parallel"),
-                  ("profile", "--profile"), ("model", "--model"),
+                  ("profile", "--profile"), ("model", "--model"), ("effort", "--effort"),
                   ("screenshots", "--screenshots"), ("console_log", "--console-log"))
 _FLAGS = (("print_results", "--print"), ("resume", "--resume"), ("overwrite", "--overwrite"),
           ("annotate", "--annotate"), ("allow_intrusive", "--allow-intrusive"),

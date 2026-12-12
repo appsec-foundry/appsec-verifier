@@ -47,6 +47,8 @@ class CodexCliHost:
     label = "Codex CLI"
     profile = "codex-cli"
     api_billing = False     # subscription: no cost is reported
+    EFFORTS = ("low", "medium", "high")   # the operator may choose one per run (VER-023)
+    effort = REASONING_EFFORT
 
     def __init__(self, binary: str, version: str, *, model: str, features: dict, environ, run=run_process,
                  image_flag: bool = False):
@@ -98,7 +100,7 @@ class CodexCliHost:
             "mcp_servers": "{}",
             "project_doc_max_bytes": "0",
             "history.persistence": '"none"',
-            "model_reasoning_effort": json.dumps(REASONING_EFFORT),
+            "model_reasoning_effort": json.dumps(self.effort),
             "model_instructions_file": json.dumps(str(instructions_path)),
             "model_providers.appsec_chatgpt.name": '"OpenAI"',
             "model_providers.appsec_chatgpt.requires_openai_auth": "true",

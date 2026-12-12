@@ -1289,3 +1289,54 @@ def test_secret_values_absent_from_host_requests_and_debug_prompts():
     assert len(seen) == 1 and "Error mentioning" in seen[0][1]
     for value in ("canaryword", token, "sourceCanary"):
         assert value not in json.dumps([seen, ctx.model_exchanges])
+
+
+# ── --effort: the reasoning effort of an agent CLI profile for one run (VER-023) ─────────────────────────────
+
+def test_claude_sends_no_effort_by_default_and_the_chosen_one_when_set():
+    host, run = _claude([_lines(CLAUDE_INIT, _claude_result(_wire("http_request", path="/x")))] * 2)
+    HostPlanner(host).next_step(_ctx(), [])
+    assert "--effort" not in run.calls[0]["argv"]                     # the CLI's own default applies
+    host.effort = "low"
+    HostPlanner(host).next_step(_ctx(), [])
+    argv = run.calls[1]["argv"]
+    assert argv[argv.index("--effort") + 1] == "low"
+
+
+def test_codex_and_copilot_send_their_documented_effort_unless_another_is_chosen():
+    msg = {"type": "agent_message", "text": json.dumps(_wire("http_request", path="/x"))}
+    codex, codex_run = _codex([_codex_events(msg), _codex_events(msg)])
+    copilot, copilot_run = _copilot([json.dumps(_wire("http_request", path="/x"))] * 2)
+    for host, run, flag in ((codex, codex_run, "model_reasoning_effort="), (copilot, copilot_run, None)):
+        for effort in ("medium", "high"):
+            host.effort = effort
+            host.call("system", "prompt", 10, _ctx().budget)
+            argv = run.calls[-1]["argv"]
+            if flag:
+                assert f'{flag}"{effort}"' in argv
+            else:
+                assert argv[argv.index("--reasoning-effort") + 1] == effort
+
+
+@pytest.mark.parametrize("profile, effort, message", [
+    ("anthropic-api", "low", "only with the agent CLI profiles"),
+    ("kimi", "high", "only with the agent CLI profiles"),
+    ("codex-cli", "max", "choose one of low, medium, high"),
+    ("claude", "minimal", "choose one of low, medium, high, xhigh, max"),
+])
+def test_an_effort_the_profile_has_not_is_refused_before_anything_starts(profile, effort, message):
+    args = SimpleNamespace(profile=profile, model=None, effort=effort, non_interactive=True, cost_limit=None)
+    with pytest.raises(ProfileError, match=message):
+        _build_planner_factory(args, environ={}, check_access=False)
+
+
+def test_the_chosen_effort_reaches_the_host_and_the_run_record(monkeypatch):
+    from appsec_verifier.agent import profiles
+
+    host, _ = _claude([])
+    monkeypatch.setattr(ClaudeHost, "resolve", classmethod(lambda cls, **kw: host))
+    _, info = profiles.resolve("claude", effort="xhigh", environ={})
+    assert host.effort == "xhigh" and info["effort"] == "xhigh"
+    host2, _ = _claude([])
+    monkeypatch.setattr(ClaudeHost, "resolve", classmethod(lambda cls, **kw: host2))
+    assert profiles.resolve("claude", environ={})[1]["effort"] is None

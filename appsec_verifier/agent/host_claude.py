@@ -54,6 +54,10 @@ _ENV = ("PATH", "HOME", "USER", "LOGNAME", "LANG", "TMPDIR", "CLAUDE_CONFIG_DIR"
 class ClaudeHost:
     label = "Claude CLI"
     profile = "claude"
+    # The Claude CLI's --effort levels; the operator may choose one per run (VER-023). Without one, no --effort is
+    # sent and the CLI's own default applies.
+    EFFORTS = ("low", "medium", "high", "xhigh", "max")
+    effort: str | None = None
 
     def __init__(self, binary: str, version: str, *, model: str, auth: str, environ, run=run_process,
                  api_billing: bool = False):
@@ -113,6 +117,7 @@ class ClaudeHost:
             "--json-schema", json.dumps(schema if schema is not None else STEP_SCHEMA),
             "--system-prompt", system,
             *(["--max-budget-usd", f"{max_usd:.2f}"] if max_usd is not None else []),
+            *(["--effort", self.effort] if self.effort else []),
         ]
 
     def call(self, system: str, prompt: str, timeout: float, budget, *, schema=None, images=()) -> HostReply:

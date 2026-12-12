@@ -22,7 +22,8 @@ SUBSCRIPTION_PROFILES = frozenset(("codex-cli", "copilot-cli"))
 ACCESS_TIMEOUT_S = 30.0
 
 
-def resolve(profile: str, *, model: str | None = None, environ=None, check_access: bool = False):
+def resolve(profile: str, *, model: str | None = None, effort: str | None = None, environ=None,
+            check_access: bool = False):
     """Return (planner factory, agent info) for a profile, or raise HostUnavailable.
     The factory returns a fresh planner per finding; all planners of a run share
     one host, so a failed confinement check stops the rest of the run.
@@ -31,7 +32,9 @@ def resolve(profile: str, *, model: str | None = None, environ=None, check_acces
     `info["api_billing"]` says whether the run is billed by the API, so the
     console shows its costs without --show-costs, as in AppSec Analyzer.
     `info["runtime_name"]` is the runtime without its version, for the agent row
-    of each finding on the console."""
+    of each finding on the console. `effort` sets an agent CLI's reasoning effort
+    for the run (VER-023); `info["effort"]` is the one sent, None where the CLI's
+    own default applies."""
     environ = os.environ if environ is None else environ
     if profile == "anthropic-api":
         from .host_anthropic import AnthropicHost as host_cls
@@ -47,13 +50,22 @@ def resolve(profile: str, *, model: str | None = None, environ=None, check_acces
         from .host_kimi import KimiHost as host_cls
     else:
         raise HostUnavailable(f"unknown profile {profile!r}; choose one of {', '.join(PROFILES)}")
+    efforts = getattr(host_cls, "EFFORTS", ())
+    if effort is not None and not efforts:
+        raise HostUnavailable("--effort is available only with the agent CLI profiles claude, codex-cli and "
+                              "copilot-cli")
+    if effort is not None and effort not in efforts:
+        raise HostUnavailable(f"--effort {effort!r} is not a level of {profile}; choose one of {', '.join(efforts)}")
     host = host_cls.resolve(model=model, environ=environ)
+    if effort is not None:
+        host.effort = effort
     check = "local configuration checked"
     if check_access and hasattr(host, "check_access"):
         host.check_access(ACCESS_TIMEOUT_S)
         check = "model metadata accessible"
     info = {"profile": profile, "model": host.model, "runtime": f"{host.label} {host.version}".strip(),
-            "runtime_name": host.label, "auth": host.auth, "check": check, "api_billing": host.api_billing}
+            "runtime_name": host.label, "auth": host.auth, "check": check, "api_billing": host.api_billing,
+            "effort": getattr(host, "effort", None)}
     return PlannerFactory(host), info
 
 

@@ -189,6 +189,7 @@ The same read request may run twice per finding, so proof controls can be repeat
 | `--screenshots CLASSES` | Classes that get screenshots, comma-separated: `xss`, `access-control`, `injection`, `open-redirect`, `path-traversal`, `ssrf`, `session`; or `none`. Default: all. Proofs do not depend on screenshots. | VER-035 |
 | `--profile NAME` | Model profile (below), as in AppSec Analyzer. Default `claude`; required with `--non-interactive`. | VER-023 |
 | `--model NAME` | Model for the selected profile; default is the profile's model. | — |
+| `--effort LEVEL` | Reasoning effort of an agent CLI profile for this run: `low`, `medium` or `high`, with `claude` also `xhigh` and `max`. Without it `claude` sends no effort, so the Claude CLI's own default applies, and `codex-cli` and `copilot-cli` use `medium`. Refused with an API profile and for a level the profile does not have, before anything is contacted. The effort sent is recorded as `meta.model_effort` and shown with the model on the report's Run line. | VER-023 |
 
 **Model profiles.** The profile decides which agent CLI or API plans each step. An unavailable profile (CLI missing or too old, not logged in, key missing, model unknown) stops the run before anything is contacted.
 

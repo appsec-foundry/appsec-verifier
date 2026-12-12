@@ -343,3 +343,21 @@ def test_a_run_whose_ceiling_is_kept_stops_with_the_limit_exit(tmp_path, monkeyp
     assert [r.get("limits_hit") for r in doc["results"]] == [None, None, "cost"]
     assert "cost_limit_raises" not in doc["meta"]["limits"] and doc["meta"]["limits"]["cost_limit_usd"] == 1.0
     assert "Cost limit stays at $1.00; the run stops testing" in capsys.readouterr().err
+
+
+def test_the_report_names_the_effort_the_run_sent_and_omits_it_where_the_cli_default_applied():
+    """VER-023: --effort is recorded with the model, so runs at different efforts can be told apart."""
+    def doc(effort):
+        return run_verification(assessment_path=Path("a.yaml"), scope={"base_url": "https://app.example.com"},
+                                scope_path=None, plans=[], limits=Limits(), identities=[],
+                                registry=ProbeRegistry({}), verifier_version="t",
+                                target_base="https://app.example.com", authorization={},
+                                agent={"profile": "claude", "model": "claude-sonnet-5", "effort": effort})
+    low, default = doc("low"), doc(None)
+    assert low["meta"]["model_effort"] == "low" and "model_effort" not in default["meta"]
+    assert "· model claude-sonnet-5 · effort low" in to_markdown(low)
+    assert "effort" not in to_markdown(default).split("- **Mode:**")[0]
+    jsonschema = pytest.importorskip("jsonschema")
+    schema = yaml.safe_load((Path(__file__).resolve().parent.parent / "schemas" / "verification.schema.yaml")
+                            .read_text())
+    jsonschema.validate(low, schema)
