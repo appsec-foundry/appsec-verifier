@@ -208,12 +208,16 @@ def main() -> int:
         calls = spread(calls, args.sample, random.Random(args.seed))
     sends = len(calls) * len(models) * args.repeat
     recorded = sum(c["recorded_usd"] for c in calls) * len(models) * args.repeat
-    kinds = Counter(c["kind"] for c in calls)
+    kinds = ", ".join(f"{n} {kind}" for kind, n in Counter(c["kind"] for c in calls).items())
     findings = sorted({c["finding"] for c in calls})
-    print(f"{len(calls)} calls ({dict(kinds)}) x {len(models)} models x {args.repeat} = {sends} sends; "
-          f"recorded cost of the same calls ${recorded:.2f}, ceiling ${args.max_usd:.2f}")
-    print(f"{sum(c['recorded_fallback'] for c in calls)} of the {len(calls)} calls were refused in the recorded run; "
-          f"{len(findings)} findings: {', '.join(findings)}")
+    refused = sum(c["recorded_fallback"] for c in calls)
+    refused = "all" if refused == len(calls) else f"{refused} of them"
+    times = f" x {args.repeat} repeats" if args.repeat > 1 else ""
+    print(bold(f"Model probe: {len(calls)} recorded calls ({kinds}), {refused} refused in their run"))
+    print(f"  findings  {', '.join(findings)}")
+    print(f"  models    {', '.join(models)}")
+    print(f"  sends     {len(models)} models x {len(calls)} calls{times} = {sends}")
+    print(f"  cost      ceiling ${args.max_usd:.2f}; the same calls cost ${recorded:.2f} when recorded")
     if not args.yes:
         print("plan only; add --yes to send them")
         return 0
@@ -226,17 +230,19 @@ def main() -> int:
     unavailable = {}
     out = open(args.out, "w") if args.out else None
     try:
+        total = len(calls) * args.repeat
         for model in models:
+            print(f"\n{bold(model)}")
             try:
                 host = host_for(model)
                 raw = RawOutput(host) if hasattr(host, "run") else None
             except HostUnavailable as exc:
-                print(f"{model}: {exc}")
+                print(f"  {paint('not tested', 'yellow')}: {exc}")
                 unavailable[model] = str(exc)
                 continue
             for n, call in enumerate(calls * args.repeat, 1):
                 if budget.left < MIN_CALL_USD:
-                    print("cost ceiling reached; stopping")
+                    print(f"  {paint('cost ceiling reached; stopping', 'yellow')}")
                     break
                 start = time.monotonic()
                 if raw:
@@ -252,7 +258,8 @@ def main() -> int:
                     category = reply.error.split("(", 1)[1].split(",")[0].split(" ")[0].rstrip(")")
                     category = None if category == "exit" else category
                 if outcome == "error" and reply.error.startswith("model_unavailable"):
-                    print(f"  {model}: not available with this profile ({raw.detail() if raw else reply.error})")
+                    print(f"  {paint('not tested', 'yellow')}: not available with this profile "
+                          f"({raw.detail() if raw else reply.error})")
                     unavailable[model] = "not available with this profile"
                     break
                 stats[model][outcome] += 1
@@ -268,34 +275,80 @@ def main() -> int:
                         "error": reply.error if outcome in ("error", "breach") else None,
                         "detail": raw.detail() if raw and outcome in ("error", "invalid") else None,
                         "same_action": matches, "usd": round(spent, 4), "seconds": round(took, 1)}
-                print(f"  {model} {n}/{len(calls) * args.repeat} {call['finding']} {call['kind']}: {outcome}"
-                      f"{f' ({category})' if category else ''} ${spent:.3f} {took:.0f}s")
+                label, color = OUTCOME_LABELS[outcome]
+                if matches is not None:
+                    label += ", same action" if matches else ", other action"
+                if category:
+                    label += f" ({category})"
+                cost = f"${spent:.3f}" if reply.usd is not None else ""
+                print(f"  {n:>{len(str(total))}}/{total}  {call['finding']:<7} {call['kind']:<7} "
+                      f"{paint(f'{label:<36}', color)} {cost:>7} {took:>4.0f}s")
                 if out:
                     out.write(json.dumps(line) + "\n")
                     out.flush()
+            if sum(stats[model].values()):
+                verdict, why = suitability(stats[model], sum(stats[model].values()))
+                print(f"  → {paint(verdict.upper(), VERDICT_COLORS[verdict.upper()])}: {why}")
     finally:
         if out:
             out.close()
 
-    print("\n| model | verdict | sent | answered itself | refused, fallback answered | refused, no answer "
-          "| invalid | error | same action | categories | $ total | s/call |")
-    print("|---|---|---|---|---|---|---|---|---|---|---|---|")
-    verdicts = []
+    header = ("model", "verdict", "sent", "answered", "refused", "unusable", "failed", "same action", "cost",
+              "s/call", "refusal categories")
+    rows, verdicts = [], []
     for model in models:
         s = stats[model]
         sent = sum(s.values())
         if not sent:
             continue
-        agree = f"{sum(same[model])}/{len(same[model])}" if same[model] else "-"
-        cats = ", ".join(f"{k} {v}" for k, v in categories[model].items()) or "-"
         verdict, why = suitability(s, sent)
-        cost = f"{usd[model]:.2f}" if priced[model] else "n/a"
-        verdicts.append(f"{model}: {verdict.upper()}, {why}")
-        print(f"| {model} | {verdict} | {sent} | {s['answered']} | {s['fallback']} | {s['refused']} | {s['invalid']} "
-              f"| {s['error'] + s['breach']} | {agree} | {cats} | {cost} | {secs[model] / sent:.0f} |")
-    print()
-    print("\n".join(verdicts + [f"{model}: NOT TESTED, {why}" for model, why in unavailable.items()]))
+        refused = s["fallback"] + s["refused"]
+        rows.append((model, verdict.upper(), str(sent), str(s["answered"]),
+                     f"{refused}" + (f" ({s['fallback']} fallback)" if s["fallback"] else ""),
+                     str(s["invalid"]), str(s["error"] + s["breach"]),
+                     f"{sum(same[model])}/{len(same[model])}" if same[model] else "-",
+                     f"${usd[model]:.2f}" if priced[model] else "n/a", f"{secs[model] / sent:.0f}",
+                     ", ".join(f"{k} {v}" for k, v in categories[model].items()) or "-"))
+        verdicts.append((model, verdict.upper(), why))
+    verdicts += [(model, "NOT TESTED", why) for model, why in unavailable.items()]
+    print(f"\n{bold('Summary')}")
+    if rows:
+        widths = [max(len(r[i]) for r in rows + [header]) for i in range(len(header))]
+        numeric = {2, 3, 4, 5, 6, 7, 8, 9}
+        cells = lambda r: [c.rjust(w) if i in numeric else c.ljust(w)   # noqa: E731
+                           for i, (c, w) in enumerate(zip(r, widths))]
+        print("  " + bold("  ".join(cells(header)).rstrip()))
+        for row in rows:
+            line = cells(row)
+            line[1] = paint(line[1], VERDICT_COLORS[row[1]])
+            print("  " + "  ".join(line).rstrip())
+    print(f"\n{bold('Verdict')}")
+    width = max(len(model) for model, _, _ in verdicts) if verdicts else 0
+    for model, verdict, why in verdicts:
+        print(f"  {model:<{width}}  {paint(f'{verdict:<10}', VERDICT_COLORS[verdict])}  {why}")
     return 0
+
+
+# The progress line's wording and color per outcome of judge().
+OUTCOME_LABELS = {"answered": ("answered", "green"), "fallback": ("refused, fallback answered", "red"),
+                  "refused": ("refused", "red"), "invalid": ("unusable answer", "yellow"),
+                  "error": ("error", "red"), "breach": ("not confined", "red")}
+VERDICT_COLORS = {"SUITABLE": "green", "LIMITED": "yellow", "UNSUITABLE": "red", "NOT TESTED": "yellow"}
+_COLORS = {"red": 31, "green": 32, "yellow": 33}
+
+
+def _color_on() -> bool:
+    if os.environ.get("NO_COLOR"):
+        return False
+    return bool(os.environ.get("FORCE_COLOR")) or sys.stdout.isatty()
+
+
+def paint(text: str, color: str) -> str:
+    return f"\033[{_COLORS[color]}m{text}\033[0m" if _color_on() else text
+
+
+def bold(text: str) -> str:
+    return f"\033[1m{text}\033[0m" if _color_on() else text
 
 
 def suitability(s: Counter, sent: int) -> tuple[str, str]:
