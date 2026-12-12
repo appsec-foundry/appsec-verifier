@@ -115,6 +115,18 @@ verify --assessment … --url http://127.0.0.1:3000 --account jim@juice-sh.op=JI
    was told to stop it with Ctrl-C (interrupted, rerun automatically) and to restart with
    `MAX_DURATION=7200 e2e/juice_effort_poc.sh full T-038,T-054,T-058,T-072,T-130,T-131,T-135,T-137`. A higher
    time limit does not change the low and medium runs, which never hit it; check that "limits hit" stays 0.
+3d. **Known session gap limits what the PoC says about access control.** In r1-high T-135 read
+   `GET /rest/user/whoami as account-1 → 200 · 11 B` (`{"user":{}}`): Juice Shop's `routes/currentUser.ts` reads
+   the `token` cookie, the Verifier's token login sends only `Authorization: Bearer` (`auth/sessions.py`, form
+   login). The access-control proof needs account-1's read of its own record, so T-058, T-130, T-131, T-135 lack
+   their anchor at every effort. Known since 2026-11-22 (`access-control-proofs-handover-2026-11-22.md` task 8;
+   `inconclusive-findings-2026-12-10.md`), unfixed because a cookie rule changes credential use for every target
+   and needs a requirement. With the new seeding the accounts now own orders and complaints, so the session is
+   the main remaining blocker. The comparison stays fair (same gap at every level), but "effort does not help
+   access control" must be read with this. Decision with the operator: finish the PoC unchanged. Optional
+   follow-up, no code change: a short run of the four access-control findings with `method: command` identities
+   (`auth/program.py`) whose login program prints `{"headers": {"Authorization": "Bearer …"}, "cookies":
+   {"token": "…"}}`, to measure what the gap costs; evidence for the maintainer's cookie-rule decision.
 3a. **`default` level (agreed with the operator, after round 2)**: the decision is `low` against today's behaviour
    (`claude` profile sends no `--effort`), and `medium` is only a proxy for it. If round 2 still shows `low` holding
    up, the operator adds two runs without `--effort` (at most $30):
