@@ -92,11 +92,14 @@ verify --assessment … --url http://127.0.0.1:3000 --account jim@juice-sh.op=JI
    about 1–3 h).  Interrupted? Same command again continues.
    **Round 1 result** (r1-low, r1-medium, r1-high; round 2 missing, unclear whether still running or stopped):
    confirmed low 3 (T-054, T-037, T-038), medium 3 (T-054, T-037, T-072), high 0. USD/finding low 0.35, medium
-   0.54, high 0.27; min/finding 1.6 / 3.2 / 1.9; out tok/call 766 / 1371 / 1209. **high is not usable yet**: 6 of
-   9 findings stopped with `stagnation` after 5–11 steps (none at low or medium): `agent/controller.py` stops at 6
-   failures, the same failure 3 times, or an exhausted repetition allowance. Suspected cause: high's answers fail
-   the step schema more often. Asked the operator for the stop reasons and refused steps of
-   `effort-poc/r1-high/agent-log.jsonl`. CWE-639/862 findings other than T-054 stayed inconclusive at every level.
+   0.54, high 0.27; min/finding 1.6 / 3.2 / 1.9; out tok/call 766 / 1371 / 1209. **r1-high is invalid**: Juice Shop went down during it (T-037 step 3
+   `RemoteProtocolError`, then only `ConnectError` for every finding), so 6 of 9 findings stopped with `stagnation`
+   (repeated tool failures). Possibly T-037's `$where` payload crashed it; unconfirmed (`docker logs` asked for if
+   it happens again). The operator moved it to `~/effort-poc-r1-high-juice-down` and restarted `full`, which
+   reruns r1-high and round 2 (4 runs, at most $60). `effort_compare.py` now counts "target errors" per run
+   (`request failed: …` in the action log) so a run against a dead target shows. Open question for the maintainer:
+   the Verifier itself keeps testing after the target stopped answering and reports the findings inconclusive;
+   stopping the run (or marking such results) would need VER wording first. CWE-639/862 findings other than T-054 stayed inconclusive at every level.
 4. **Evaluate** `effort-poc/compare.md` (or `effort_compare.py --json`): per class, does `medium`/`high` confirm
    what `low` does not; cost and minutes per finding per level; reviews vs steps. Two rounds per level only; treat
    a single differing verdict as noise unless both rounds agree.

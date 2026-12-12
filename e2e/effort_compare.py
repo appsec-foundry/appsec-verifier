@@ -52,6 +52,7 @@ def load_run(path: Path, ids: set[str] | None = None) -> dict:
     meta = doc.get("meta") or {}
     calls_of = defaultdict(list)          # finding -> [(kind, model entry)]
     steps_of = defaultdict(int)
+    target_errors = 0                     # requests the target did not answer (agent/tools.py: "request failed: X")
     log = path / "agent-log.jsonl"
     for line in log.read_text().splitlines() if log.exists() else []:
         try:
@@ -63,6 +64,9 @@ def load_run(path: Path, ids: set[str] | None = None) -> dict:
             steps_of[fid] = max(steps_of[fid], rec["step"])
         kind = "review" if "evidence_review" in rec or rec.get("tool") == "technical_review" else "step"
         calls_of[fid] += [(kind, m) for m in rec.get("model") or [] if isinstance(m, dict)]
+        result = rec.get("result") if isinstance(rec.get("result"), dict) else {}
+        if any(str(e).startswith("request failed:") for e in (rec.get("refused"), result.get("error")) if e):
+            target_errors += 1
     variants = defaultdict(list)          # finding -> its results, one per variant
     for res in doc.get("results") or []:
         fid = (res.get("finding_ref") or {}).get("id")
@@ -91,7 +95,7 @@ def load_run(path: Path, ids: set[str] | None = None) -> dict:
     ends = [f["end"] for f in findings.values() if f["end"]]
     return {"dir": path.name, "level": meta.get("model_effort") or "default", "model": meta.get("model"),
             "interrupted": bool(meta.get("interrupted")), "findings": findings,
-            "unassigned_calls": calls_of.get(None, []),
+            "unassigned_calls": calls_of.get(None, []), "target_errors": target_errors,
             # VER-017: verify counts every model call of the run in meta.model_calls; calls outside the action log
             # (the login-field question of auth/accounts.py, the model test) have no cost there, so USD omits them.
             "run_calls": meta.get("model_calls") if isinstance(meta.get("model_calls"), int) else None,
@@ -135,7 +139,7 @@ def compare(runs: list[dict]) -> dict:
                             "minutes": round(r["minutes"], 1) if r["minutes"] else None,
                             **(st := _stats(list(r["findings"].values()), r["unassigned_calls"])),
                             "unlogged_calls": (r["run_calls"] - st["calls"]) if r.get("run_calls") is not None
-                            else None})
+                            else None, "target_errors": r.get("target_errors", 0)})
     for lvl, rs in by_level.items():
         all_f = [f for r in rs for f in r["findings"].values()]
         out["levels_total"][lvl] = {"runs": len(rs), **_stats(all_f, [c for r in rs for c in r["unassigned_calls"]])}
@@ -185,14 +189,18 @@ def markdown(c: dict) -> str:
     levels = c["levels"]
     parts = ["## Runs", _table(
         ["run", "effort", "model", "findings", "conf", "inc", "other", "USD", "USD/finding", "min", "calls",
-         "unlogged calls", "out tok/call", "max out tok", "fallbacks", "limits hit", "QA objections"],
+         "unlogged calls", "target errors", "out tok/call", "max out tok", "fallbacks", "limits hit",
+         "QA objections"],
         [[r["dir"] + (" (interrupted)" if r["interrupted"] else ""), r["level"], r["model"], r["findings"],
           r["confirmed"], r["inconclusive"], r["other"], r["usd"], r["usd_per_finding"], r["minutes"], r["calls"],
-          r["unlogged_calls"], r["output_tokens_mean"], r["output_tokens_max"], r["fallbacks"], r["limits_hit"],
+          r["unlogged_calls"], r["target_errors"], r["output_tokens_mean"], r["output_tokens_max"],
+          r["fallbacks"], r["limits_hit"],
           r["review_objections"]]
          for r in c["runs"]]),
         "Unlogged calls: model calls verify counted (`meta.model_calls`) outside the action log, such as the "
-        "question for login fields; USD and tokens leave them out."]
+        "question for login fields; USD and tokens leave them out. Target errors: requests the target did not "
+        "answer (`request failed: ConnectError` and the like); a run with many of them tested a target that was "
+        "down, and its verdicts do not count."]
     parts += ["## Per effort (rounds added up)", _table(
         ["effort", "runs", "findings", "conf", "inc", "other", "USD", "USD/finding", "min/finding", "steps/finding",
          "out tok/call", "max out tok", "limits hit", "QA objections"],
