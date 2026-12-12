@@ -196,7 +196,10 @@ def write_reports(doc: dict, out_dir: Path, assessment: dict | None = None) -> d
     yaml_path = out_dir / "verification.yaml"
     md_path, html_path = out_dir / "verification.md", out_dir / "verification.html"
     analyzer_report = _analyzer_report(doc, out_dir)
-    markdown = to_markdown(doc, assessment, analyzer_report=analyzer_report)
+    from .narrative import load_passes
+
+    narratives = load_passes(out_dir / "agent-log.jsonl")
+    markdown = to_markdown(doc, assessment, analyzer_report=analyzer_report, narratives=narratives)
     write_text_atomically(yaml_path, yaml.safe_dump(doc, sort_keys=False, allow_unicode=True))
     write_text_atomically(md_path, markdown)
     write_text_atomically(html_path, to_html(markdown, out_dir, analyzer_report))
@@ -678,7 +681,8 @@ def why_not_confirmed(r: dict, variant: dict | None = None) -> str | None:
             else "No proof: the test agent ended without a proof the Verifier could check.")
 
 
-def to_markdown(doc: dict, assessment: dict | None = None, *, analyzer_report: str | None = None) -> str:
+def to_markdown(doc: dict, assessment: dict | None = None, *, analyzer_report: str | None = None,
+                narratives: dict | None = None) -> str:
     """verification.md (VER-020): the run; a summary of the selected findings, the tested ones by category
     (VER-026), linked to their entries with result, rating before and after verification (VER-039) and what the
     test showed, the ones not tested with what the run lacked (VER-024); each tested finding, under its category,
@@ -690,6 +694,15 @@ def to_markdown(doc: dict, assessment: dict | None = None, *, analyzer_report: s
     groups: dict[str, list[dict]] = {}
     for r in doc["results"]:
         groups.setdefault((r.get("finding_ref") or {}).get("id") or r["result_id"], []).append(r)
+    # The per-pass narrative of each finding, matched to its tested results in run order
+    # (verify/narrative.py). A finding retried after a QA follow-up has one pass per variant.
+    narratives = narratives or {}
+    pass_for: dict[int, list] = {}
+    for fid, rows in groups.items():
+        fpasses = narratives.get(fid) or []
+        tested_rows = [r for r in rows if r.get("verdict") != "not-attempted"]
+        for r, records in zip(tested_rows, fpasses):
+            pass_for[id(r)] = records
     catalog = load_verifiable_cwes()
     kinds = {fid: _category(rows[0], catalog) for fid, rows in groups.items()}
     first: dict[str, int] = {}          # the categories in the order the run tested them
@@ -720,7 +733,7 @@ def to_markdown(doc: dict, assessment: dict | None = None, *, analyzer_report: s
             for i, r in enumerate(rows):
                 lines += _entry(r, ratings[fid], first=i == 0, details=bool(details[id(r)]),
                                 analyzer_report=analyzer_report, several=len(rows) > 1,
-                                variant=_declared_variant(r, threats))
+                                variant=_declared_variant(r, threats), narrative=pass_for.get(id(r)))
     if any(details.values()):
         lines += ["", "## Appendix: test details", "",
                   "The test agent's plan and own words and the evidence review, per finding. They are not proof: "
@@ -884,7 +897,7 @@ def _summary(tested, untested, threats: dict, ratings: dict, kinds: dict) -> lis
 
 
 def _entry(r: dict, rating: dict | None, *, first: bool, details: bool, analyzer_report: str | None = None,
-           several: bool = False, variant: dict | None = None) -> list[str]:
+           several: bool = False, variant: dict | None = None, narrative: list | None = None) -> list[str]:
     """A tested finding (VER-020): a card with result, rating, weakness and the link to the finding in the
     Analyzer's report; what the checked proof showed or why it is not confirmed; limits and deviations; the
     requests; the proof of concept; the cross-run key and files."""
@@ -990,6 +1003,10 @@ def _entry(r: dict, rating: dict | None, *, first: bool, details: bool, analyzer
         bold = any(s["decisive"] for s in _steps(r))
         out += ["", f"**Requests**{f' (bold: the steps the {rests})' if bold else ''}", "", *table]
     out += _poc_markdown(r, level=5, steps=False, limitations=False)
+    if narrative:
+        from .narrative import narrative_markdown
+
+        out += narrative_markdown(r, narrative, variant)
     footer = [f"Cross-run key {_code(fr['match_key'])}"] if fr.get("match_key") else []
     files = [_code(e["path"]) for e in r.get("evidence") or [] if e.get("path")]
     if files:
