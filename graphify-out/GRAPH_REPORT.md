@@ -1,17 +1,17 @@
 # Graph Report - appsec-verifier  (2026-12-12)
 
 ## Corpus Check
-- 269 files · ~1,314,062 words
+- 271 files · ~1,315,818 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 23 file(s) not represented in the graph (top: (none) 7, .har 7, .log 4)
 
 ## Summary
-- 9137 nodes · 23661 edges · 390 communities (353 shown, 37 thin omitted)
-- Extraction: 93% EXTRACTED · 7% INFERRED · 0% AMBIGUOUS · INFERRED: 1735 edges (avg confidence: 0.87)
+- 9152 nodes · 23694 edges · 407 communities (369 shown, 38 thin omitted)
+- Extraction: 93% EXTRACTED · 7% INFERRED · 0% AMBIGUOUS · INFERRED: 1736 edges (avg confidence: 0.87)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `be450593`
+- Built from commit: `399c650d`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -45,9 +45,9 @@
 - _system
 - Browser live tests
 - test_report.py
-- _blocker
+- existing_check
 - test_failure_handling.py
-- sessions.py
+- json
 - build_guided_parser
 - Proof check tests
 - test_priority1_coverage.py
@@ -64,16 +64,16 @@
 - Tests existing record
 - Tests host anthropic
 - loop.py
-- OpenAIHost
+- presentation.py
 - Verification
 - proof.py
 - Security assessment
 - Script
 - Tests technical review
-- test_httpx_transport.py
+- GuardedHttpClient
 - test_url_scope.py
 - Browser
-- test_callback.py
+- CallbackListener
 - Security assessment (2)
 - Cli
 - Tests auth
@@ -96,19 +96,19 @@
 - test_annotated_report.py
 - Anthropic model catalog
 - Security assessment dvwa standard 0.1.0 (2)
-- .rationale
+- HostReply
 - test_access_without_credentials.py
 - Security assessment.annotated (2)
 - hosts.py
 - Security assessment dvwa standard 0.1.0 (3)
 - AGENTS
-- _DeadlineExpired
+- limits.py
 - Model catalog
 - Security assessment dvwa standard 0.1.0 (4)
 - Security assessment (5)
-- Paste
+- os
 - intrusive
-- sqlite3
+- test_engine_error_confirms_nosql_injection
 - Security assessment (6)
 - Security assessment dvwa standard 0.1.0 (5)
 - Security assessment dvwa standard 0.1.0 (6)
@@ -119,10 +119,10 @@
 - Security assessment (7)
 - Scope
 - Tests name test
-- test_scope_guard.py
+- steps.py
 - test_review_images.py
 - Tests login program
-- test_actionlog.py
+- types
 - guard.py
 - Security assessment (8)
 - Security assessment.annotated (3)
@@ -136,7 +136,7 @@
 - VER-030: Safe mode is the default
 - Security assessment dvwa standard 0.1.0 (7)
 - test_budget_prompt.py
-- replace
+- exchange_document
 - Evidence verification handoff 2026 11 08
 - fixed
 - Security assessment dvwa standard 0.1.0 (8)
@@ -151,12 +151,12 @@
 - _build_planner_factory
 - Verification simplification plan 2026 11 10
 - Findings: why results stay inconclusive, and where to go next (2026-12-10)
-- Loader
+- loader.py
 - Progress (2)
-- _Context
+- run_dirs.py
 - WritePrompt
 - Tests rating
-- test_browser.py
+- _ctx
 - Tests screenshot credentials
 - Access control proofs handover 2026 11 22
 - Tests identities preflight
@@ -165,7 +165,7 @@
 - read_assessment
 - Security assessment dvwa standard 0.1.0 (9)
 - Security assessment.annotated (7)
-- GuardedHttpClient
+- browser.py
 - test_inconclusive_causes.py
 - Security assessment.annotated (8)
 - Security assessment.annotated (9)
@@ -177,7 +177,7 @@
 - test_cost_followup.py
 - Security assessment (10)
 - Security assessment dvwa standard 0.1.0 (10)
-- endpoints.py
+- Script
 - Security assessment (11)
 - Security assessment (12)
 - Security assessment (13)
@@ -237,19 +237,19 @@
 - plans_from
 - test_own_access.py
 - agent/__init__.py
-- browser.py
+- test_browser.py
 - Security assessment dvwa standard 0.1.0 (22)
 - Security assessment dvwa standard 0.1.0 (23)
 - Security assessment (22)
 - Security assessment (23)
 - Security assessment.annotated (17)
 - HostReply
-- model_data
+- entry
 - changelog
 - env
 - _verify_asking
 - model_configuration
-- sso
+- test_source_reader.py
 - evidence_verifier
 - Security assessment dvwa standard 0.1.0 (24)
 - Security assessment dvwa standard 0.1.0 (25)
@@ -260,21 +260,21 @@
 - Security assessment dvwa standard 0.1.0 (30)
 - Security assessment dvwa standard 0.1.0 (31)
 - Security assessment dvwa standard 0.1.0 (32)
-- test_full_run_fixture.py
+- test_query_operators_travel_in_bracket_notation
 - Security assessment dvwa standard 0.1.0 (34)
 - Security assessment dvwa standard 0.1.0 (35)
 - Security assessment dvwa standard 0.1.0 (36)
 - Security assessment (30)
 - results
-- system_prompt
+- test_browser_evidence.py
 - test_access_without_credentials.py
-- finding_ref
+- _marked
 - Security assessment (35)
 - e2e.yml
 - Security assessment.annotated (18)
 - Security assessment.annotated (19)
 - Security assessment.annotated (20)
-- Page
+- test_several_repositories.py
 - Security assessment.annotated (22)
 - Security assessment.annotated (23)
 - Security assessment.annotated (24)
@@ -312,23 +312,23 @@
 - Requirements (9)
 - juice-shop/poc.sh
 - _StatusGuard
-- .redact
+- _locked
 - run_poc.sh
-- steps
+- _run
 - LoopbackReceiver
 - steps
 - poc
 - Requirements for AppSec Verifier (requirements.md)
 - test_anthropic_access_check_fails_with_a_fixed_reason
 - on
-- test_prerequisites.py
-- planning
-- _Factory
-- target_location
-- timing
-- Analysis: why so many findings end inconclusive, and a different approach (2026-12-08)
+- negative_ready
+- _run
+- engine_error_signature
+- ScriptedPlanner
+- .check_available
+- test_callback.py
 - cases
-- _arithmetic
+- argparse
 - repositories
 - test_without_output_an_existing_report_is_not_asked_about
 - test_without_a_terminal_an_existing_report_is_left_to_verify
@@ -338,25 +338,25 @@
 - proof
 - model_refusals
 - Handover: sign-in in a browser the Verifier opens (2026-12-06)
-- test_max_attempts_bounds_the_agent_steps_per_finding
+- find_form
 - business_context_trace
 - components
 - shown
 - Handover: PoC — does pinning the model to claude-sonnet-5 improve results and cut cost? (2026-12-12)
 - Abuse Cases (§9, verified attack chains)
-- failure_debug.py
 - test_openai_access_check_fails_with_a_fixed_reason
-- Handover: images in the reports and a visible missing proof browser (2026-12-06)
-- .next_candidate
+- Path
+- parametrize
 - file
 - finding_ref
 - summary
-- eligibility
+- _verify
 - steps
 - F-014: Static public token in URL accepted as authentication (High)
 - added
 - limits
 - technical_review
+- _negative_fixture
 - evidence
 - safety
 - scope
@@ -391,11 +391,28 @@
 - unexamined_source
 - opt_in_actors_not_enabled
 - unexamined_source
-- test_late_model_response_cannot_read_source
+- callback.py
 - _variant_detail
 - slow_ticker
 - juice-shop-20261209/README.md
-- test_a_plan_takes_at_most_three_template_candidates
+- parametrize
+- test_effort_poc.py
+- xss_frame
+- proof_ready
+- Handover: reasoning effort per weakness class — PoC plan (2026-12-12)
+- Handover: effort PoC, runner built, first trial on the operator's machine (2026-12-12)
+- Handover: Verifier gegen Test-Apps verbessern
+- assessment_errors
+- RawOutput
+- FakeReceiver
+- parametrize
+- test_verify_confirms_ssrf_when_the_target_calls_the_listener
+- run
+- test_verify_confirms_ssrf_through_the_automatic_listener_without_a_scope_file
+- test_ssrf_confirms_on_a_listener_hit_and_records_it
+- Checked
+- test_a_route_for_every_method_is_read_with_get_so_its_rule_is_the_gets
+- test_only_an_interactive_run_on_a_terminal_asks
 
 ## God Nodes (most connected - your core abstractions)
 1. `Resp` - 233 edges
@@ -410,20 +427,20 @@
 10. `Endpoint` - 128 edges
 
 ## Surprising Connections (you probably didn't know these)
+- `3. State on the operator's machine (as of this handover)` --references--> `data_base()`  [INFERRED]
+  docs/internal/analysis/effort-poc-runner-handover-2026-12-12.md → appsec_verifier/run_dirs.py
 - `Decided with the maintainer` --references--> `_poc_markdown()`  [INFERRED]
   docs/internal/analysis/report-images-handover-2026-12-06.md → appsec_verifier/verify/report.py
-- `Rejected, with reasons` --references--> `_seed()`  [INFERRED]
-  docs/internal/analysis/browser-login-handover-2026-12-06.md → appsec_verifier/agent/prompts.py
+- `Design` --references--> `_launch_chrome()`  [INFERRED]
+  docs/internal/analysis/browser-login-handover-2026-12-06.md → appsec_verifier/tools/browser.py
 - `The runs` --references--> `negative_ready()`  [INFERRED]
   docs/internal/analysis/inconclusive-findings-2026-12-10.md → appsec_verifier/agent/proof.py
 - `What changed (pull request #6)` --references--> `negative_ready()`  [INFERRED]
   docs/internal/analysis/inconclusive-findings-2026-12-10.md → appsec_verifier/agent/proof.py
-- `WP2: images in the reports (VER-035)` --references--> `annotate_html()`  [INFERRED]
-  docs/internal/analysis/report-images-handover-2026-12-06.md → appsec_verifier/verify/annotated_report.py
 
 ## Import Cycles
-- 2-file cycle: `appsec_verifier/auth/interactive.py -> appsec_verifier/auth/sessions.py -> appsec_verifier/auth/interactive.py`
 - 2-file cycle: `appsec_verifier/auth/program.py -> appsec_verifier/auth/sessions.py -> appsec_verifier/auth/program.py`
+- 2-file cycle: `appsec_verifier/auth/interactive.py -> appsec_verifier/auth/sessions.py -> appsec_verifier/auth/interactive.py`
 - 3-file cycle: `appsec_verifier/auth/html_login.py -> appsec_verifier/auth/program.py -> appsec_verifier/auth/sessions.py -> appsec_verifier/auth/html_login.py`
 
 ## Hyperedges (group relationships)
@@ -443,239 +460,239 @@
 - **Run safety boundary controls (scope, confirmation, mode, limits, confinement)** — requirements_ver_001, requirements_ver_002, requirements_ver_014, requirements_ver_015, requirements_ver_017, requirements_ver_018, requirements_ver_030, requirements_ver_036 [INFERRED 0.85]
 - **Evidence recording, presentation and review chain** — requirements_ver_034, requirements_ver_035, requirements_ver_059, requirements_ver_042, requirements_ver_022 [INFERRED 0.95]
 
-## Communities (390 total, 37 thin omitted)
+## Communities (407 total, 38 thin omitted)
 
 ### Community 0 - "Agent tools tests"
 Cohesion: 0.03
-Nodes (106): AgentTools, replace_marker(), _elapsed_ms(), _strings(), _auth_tools(), _ctx(), FakeListener, LoginResp (+98 more)
+Nodes (106): _candidates(), AgentTools, replace_marker(), _hide(), _auth_tools(), _ctx(), FakeListener, LoginResp (+98 more)
 
 ### Community 1 - "test_hosts.py"
-Cohesion: 0.04
-Nodes (93): HostPlanner, HostReply, _passing(), check_action(), inconclusive(), parse_step(), prompt(), _shown() (+85 more)
+Cohesion: 0.05
+Nodes (78): _passing(), check_action(), inconclusive(), parse_step(), prompt(), _shown(), system_prompt(), _validated() (+70 more)
 
 ### Community 2 - "Request derivation tests"
 Cohesion: 0.06
-Nodes (80): ToolError, client(), test_a_document_base_is_respected_and_conflicting_documents_stay_unresolved(), test_another_source_file_or_route_family_supplies_no_authority(), test_browser_source_can_supply_a_missing_request_and_reach_a_checked_proof(), target(), test_client_requests_do_not_expand_the_operator_scope(), test_dynamic_or_non_request_text_supplies_no_candidate() (+72 more)
+Nodes (71): ToolError, client(), test_a_document_base_is_respected_and_conflicting_documents_stay_unresolved(), test_another_source_file_or_route_family_supplies_no_authority(), test_client_requests_do_not_expand_the_operator_scope(), test_dynamic_or_non_request_text_supplies_no_candidate(), test_dynamic_record_segment_keeps_a_fixed_resource_prefix(), test_literal_include_uses_recorded_parent_form_not_the_fragment_url() (+63 more)
 
 ### Community 3 - "SessionManager"
-Cohesion: 0.06
-Nodes (8): is_html(), _account(), AuthError, _extract_token(), _json(), _locked(), Session, SessionManager
+Cohesion: 0.09
+Nodes (7): is_html(), _account(), AuthError, _extract_token(), _json(), Session, SessionManager
 
 ### Community 4 - "tools.py"
 Cohesion: 0.03
-Nodes (67): _compared(), established_restriction(), finding_restriction(), operator_restriction(), restriction(), run(), declaration(), _clip() (+59 more)
+Nodes (40): _clip(), access_methods(), bracket_params(), brackets(), callback_controls(), comparison_path(), control_values(), error_controls() (+32 more)
 
 ### Community 5 - "cli.py"
 Cohesion: 0.04
-Nodes (63): handler_of(), can_prompt(), _access_setup_hints(), _accounts_note(), _ask_secret(), _assessment_check(), _assessment_summary(), _auto_callback() (+55 more)
+Nodes (61): handler_of(), unavailable(), describe(), can_prompt(), _access_setup_hints(), _accounts_note(), _ask_secret(), _assessment_check() (+53 more)
 
 ### Community 6 - "test_preflight_checks.py"
 Cohesion: 0.09
 Nodes (15): check_source(), held(), _names(), _raised(), test_a_file_given_as_source_fails(), test_a_missing_source_directory_fails(), test_a_readable_source_directory_passes(), test_a_source_directory_with_every_assessed_repository_passes() (+7 more)
 
 ### Community 7 - "poc.py"
-Cohesion: 0.02
-Nodes (94): plan_view(), evidence_name(), _answer_difference(), _attach(), _blocked_lead(), _brief(), by_role(), _closest() (+86 more)
+Cohesion: 0.04
+Nodes (48): complementary(), name_failed(), _answer_difference(), _blocked_lead(), _brief(), by_role(), _closest(), compared_with() (+40 more)
 
 ### Community 8 - "test_evidence_review.py"
 Cohesion: 0.05
-Nodes (73): take_model_calls(), _experiment_state(), _strict(), _attach(), _call(), _checks(), _clean(), _emit() (+65 more)
+Nodes (74): take_model_calls(), _experiment_state(), _attach(), _call(), _checks(), _clean(), _emit(), _images() (+66 more)
 
 ### Community 9 - "test_planning_changes.py"
-Cohesion: 0.05
-Nodes (39): add_quick(), _ease(), quick(), severity_order(), unsendable_input(), test_feedback_allows_a_missing_plan_to_be_repaired(), test_command_injection_probes_carry_no_fixed_values(), test_fixed_on_controls_the_agent_chose_names_the_forms_that_take_it() (+31 more)
+Cohesion: 0.06
+Nodes (29): text(), replace(), walk(), add_quick(), _ease(), expand_variants(), _needs_write(), quick() (+21 more)
 
 ### Community 10 - "test_poc.py"
-Cohesion: 0.03
-Nodes (112): _as_bytes(), capture(), _content_type(), _declared_resource(), _elapsed_ms(), entry(), exchange_document(), _items() (+104 more)
+Cohesion: 0.08
+Nodes (50): _ctx(), _doc(), _get(), _har(), _html(), _PanelBrowser, RenderBrowser, Resp (+42 more)
 
 ### Community 11 - "inconclusive_causes.py"
 Cohesion: 0.12
 Nodes (13): cause(), classify(), _from_log(), _is_control(), main(), metrics(), _records(), segments() (+5 more)
 
 ### Community 12 - "annotated_report.py"
-Cohesion: 0.05
-Nodes (46): _after_heading(), _anchor(), annotate_html(), annotate_report(), annotated_name(), _cell(), copy_figures(), _counts() (+38 more)
+Cohesion: 0.06
+Nodes (39): _after_heading(), _anchor(), annotate_html(), annotate_report(), _cell(), _counts(), _fenced_lines(), _html_badge() (+31 more)
 
 ### Community 13 - "Run budget and limits"
 Cohesion: 0.04
-Nodes (36): _generation_budget(), LimitExceeded, Limits, RunBudget, test_the_call_cap_stops_the_field_question_before_the_model_is_asked(), test_request_budget_stops_the_browser(), test_no_other_limit_is_raised_by_the_question(), test_the_report_and_the_summary_name_the_tests_that_ended_at_a_refusal() (+28 more)
+Nodes (42): choose_fields(), _generation_budget(), LimitExceeded, Limits, RunBudget, test_an_unusable_model_answer_stops_the_sign_in(), test_login_field_host_receives_only_cleaned_handler_source(), test_the_call_cap_stops_the_field_question_before_the_model_is_asked() (+34 more)
 
 ### Community 14 - "test_browser_login.py"
-Cohesion: 0.08
-Nodes (33): proxy_settings(), unavailable(), cookie(), FakeHost, Http, Launcher, manager(), Req (+25 more)
+Cohesion: 0.05
+Nodes (35): proxy_settings(), Browser, Context, cookie(), FakeHost, Http, Launcher, manager() (+27 more)
 
 ### Community 15 - "Run progress tests"
 Cohesion: 0.09
-Nodes (53): RunProgress, test_the_status_line_stays_away_while_the_question_waits_and_the_new_limit_shows(), _category_plan(), Clock, _plan(), _rows(), test_a_changed_rating_follows_the_verdict_and_an_unchanged_one_is_not_shown(), test_a_checked_negative_verdict_says_its_proof_was_checked_in_grey() (+45 more)
+Nodes (52): RunProgress, test_the_status_line_stays_away_while_the_question_waits_and_the_new_limit_shows(), _category_plan(), Clock, _plan(), _rows(), test_a_changed_rating_follows_the_verdict_and_an_unchanged_one_is_not_shown(), test_a_checked_negative_verdict_says_its_proof_was_checked_in_grey() (+44 more)
 
 ### Community 16 - "test_controller.py"
-Cohesion: 0.06
-Nodes (45): Controller, context(), test_5xx_during_an_accepted_injection_experiment_is_an_observation_not_a_failure(), test_a_plan_fills_its_route_placeholder_but_adds_no_undeclared_input(), test_a_refused_get_names_the_prerequisite_read_of_an_own_record(), test_a_request_may_add_endpoint_required_fields_beyond_the_declared_sink(), test_a_request_outside_the_accepted_plan_names_the_plan_and_the_way_out(), test_a_revised_plan_gets_a_fresh_experiment_budget() (+37 more)
+Cohesion: 0.04
+Nodes (69): Controller, context(), ExecutingBrowser, page_loads(), _pinned_xss(), Script, test_5xx_during_an_accepted_injection_experiment_is_an_observation_not_a_failure(), test_a_plan_fills_its_route_placeholder_but_adds_no_undeclared_input() (+61 more)
 
 ### Community 17 - "report.py"
-Cohesion: 0.05
-Nodes (46): proof_shown(), _anchor(), _application(), _category(), _code(), _counted(), _declared_variant(), _details() (+38 more)
+Cohesion: 0.06
+Nodes (42): category_name(), proof_shown(), _anchor(), _application(), _category(), _code(), _counted(), _declared_variant() (+34 more)
 
 ### Community 18 - "Console output tests"
-Cohesion: 0.03
-Nodes (50): payload(), _banner(), _facts(), _results(), need(), result(), _spans_whole(), _test_cases() (+42 more)
+Cohesion: 0.04
+Nodes (46): payload(), _banner(), add(), _facts(), _results(), need(), result(), _title() (+38 more)
 
 ### Community 19 - "threats"
 Cohesion: 0.06
 Nodes (34): file, line, meta, analyst, generated, mode, project, project_description (+26 more)
 
 ### Community 20 - "test_parallel.py"
-Cohesion: 0.04
-Nodes (40): deadline_left(), execution_deadline(), worker_thread(), MainThread, MainThreadBrowser, test_deadline_and_error_cleanup_kill_the_cli_group(), test_deadline_interrupts_operation_and_restores_signal(), test_nested_deadline_preserves_window_reason() (+32 more)
+Cohesion: 0.10
+Nodes (25): _console(), _plan(), Probe, _run(), _summary(), test_a_confirmed_findings_further_variants_come_after_the_other_findings(), test_a_finding_is_tested_after_the_finding_it_depends_on(), work() (+17 more)
 
 ### Community 21 - "Experiment tests"
-Cohesion: 0.06
-Nodes (50): engine_error_signature(), assessment_errors(), _rule(), context_errors(), access_history(), boolean_history(), check(), _coerced() (+42 more)
+Cohesion: 0.10
+Nodes (35): access_history(), boolean_history(), check(), _coerced(), context(), plan(), req(), resource() (+27 more)
 
 ### Community 22 - "Auth flow tests"
-Cohesion: 0.09
-Nodes (37): s256(), Clock, _code_flow(), _device(), FakeReceiver, jwt(), mgr(), Resp (+29 more)
+Cohesion: 0.10
+Nodes (36): s256(), Clock, _code_flow(), _device(), jwt(), mgr(), Resp, test_a_device_sign_in_that_is_denied_or_expires_stops() (+28 more)
 
 ### Community 23 - "main"
-Cohesion: 0.06
-Nodes (43): main(), data_base(), hold_run(), in_progress(), latest_run(), _lock(), _mkdir_private(), new_run() (+35 more)
+Cohesion: 0.07
+Nodes (41): main(), data_base(), hold_run(), in_progress(), find(), main(), place(), test_an_option_of_another_command_names_that_command() (+33 more)
 
 ### Community 24 - "Endpoint"
 Cohesion: 0.05
-Nodes (50): Endpoint, finding_endpoints(), preparation_endpoints(), _blocker(), _plan(), test_a_class_without_its_proof_prerequisite_is_not_tested(), test_a_contract_declares_how_the_proof_reaches_the_input(), test_a_finding_at_the_registration_or_at_the_handler_definition_names_the_entry_point() (+42 more)
+Nodes (53): Endpoint, _entries(), _Entry, finding_endpoints(), add(), _fits(), _list(), _locations() (+45 more)
 
 ### Community 25 - "progress.py"
-Cohesion: 0.04
-Nodes (15): category_name(), _action(), _clip(), _control_value(), duration(), _experiment_title(), _line(), _minutes() (+7 more)
+Cohesion: 0.05
+Nodes (14): _action(), _clip(), _control_value(), duration(), _experiment_title(), _line(), _minutes(), _outcome() (+6 more)
 
 ### Community 26 - "_system"
-Cohesion: 0.28
-Nodes (7): _closing(), _common(), _marker_task(), _system(), test_prompts_name_the_traversal_and_ssrf_markers_but_never_the_file_content(), test_the_system_prompt_is_the_same_for_every_marker_and_the_task_names_the_marker_a_write_carries(), test_the_task_gives_the_marker_only_for_xss_and_open_redirect()
+Cohesion: 0.24
+Nodes (8): _closing(), _common(), _marker_proof(), _marker_task(), _system(), test_prompts_name_the_traversal_and_ssrf_markers_but_never_the_file_content(), test_the_system_prompt_is_the_same_for_every_marker_and_the_task_names_the_marker_a_write_carries(), test_the_task_gives_the_marker_only_for_xss_and_open_redirect()
 
 ### Community 27 - "Browser live tests"
 Cohesion: 0.06
-Nodes (30): marker_expression(), capture_masked(), _check(), Target, test_a_blocked_payload_that_broke_its_html_context_is_marked_but_not_executed(), test_a_dialog_over_the_payload_is_hidden_for_the_screenshot_and_named(), test_a_page_script_that_never_returns_ends_the_check_with_the_proof_kept(), test_a_page_that_opens_a_websocket_is_checked_without_hanging() (+22 more)
+Nodes (34): marker_expression(), capture_masked(), browser(), _check(), Target, test_a_blocked_payload_that_broke_its_html_context_is_marked_but_not_executed(), test_a_dialog_over_the_payload_is_hidden_for_the_screenshot_and_named(), test_a_page_script_that_never_returns_ends_the_check_with_the_proof_kept() (+26 more)
 
 ### Community 28 - "test_report.py"
-Cohesion: 0.06
-Nodes (50): _analyzer_report(), annotate_assessment(), _coverage(), _pointers(), _tested_scope(), write_reports(), group_of(), main() (+42 more)
+Cohesion: 0.05
+Nodes (51): _analyzer_report(), annotate_assessment(), _coverage(), _pointers(), _tested_scope(), write_reports(), group_of(), main() (+43 more)
 
-### Community 29 - "_blocker"
-Cohesion: 0.11
-Nodes (18): existing_check(), answered(), listed(), names_only(), own_record(), owns(), existing_collection(), _json_values() (+10 more)
+### Community 29 - "existing_check"
+Cohesion: 0.22
+Nodes (9): existing_check(), answered(), listed(), names_only(), own_record(), owns(), _json_values(), _names() (+1 more)
 
 ### Community 30 - "test_failure_handling.py"
-Cohesion: 0.06
-Nodes (40): _marker_note(), Checked, _dynamic(), InterruptedAtT3, _login_tools(), _plans(), _project_runs(), Resp (+32 more)
+Cohesion: 0.09
+Nodes (27): _marker_note(), _dynamic(), InterruptedAtT3, _project_runs(), _saved_checked_results(), test_a_failed_write_of_the_annotated_copy_leaves_no_partial_file(), test_access_control_without_a_test_identity_is_named(), test_an_assessment_that_cannot_be_read_again_gets_no_copy_but_the_run_finishes() (+19 more)
 
-### Community 31 - "sessions.py"
-Cohesion: 0.06
-Nodes (20): matches(), artifact(), followup(), _arguments(), candidates(), declarations(), _Document, document_bases() (+12 more)
+### Community 31 - "json"
+Cohesion: 0.04
+Nodes (21): matches(), artifact(), declaration(), followup(), pointer_value(), _traversal(), cookie_observations(), done() (+13 more)
 
 ### Community 32 - "build_guided_parser"
 Cohesion: 0.13
 Nodes (8): _add_account_options(), _add_run_options(), build_guided_parser(), build_parser(), _days(), _Parser, _wrap(), test_the_documented_aliases_still_work()
 
 ### Community 33 - "Proof check tests"
-Cohesion: 0.06
-Nodes (53): test_login_bypass_rejects_artifact_presence_without_followup(), _access_fixture(), _check(), _ctx(), FakeListener, _later_plan(), _neg_ctx(), _negative_fixture() (+45 more)
+Cohesion: 0.09
+Nodes (42): _access_fixture(), _check(), _ctx(), _later_plan(), _oob_plan(), _oob_req(), _read(), _redirect() (+34 more)
 
 ### Community 34 - "test_priority1_coverage.py"
-Cohesion: 0.09
-Nodes (18): _validate_scope(), test_filter_order_drives_a_repeatable_query_experiment(), target(), test_missing_variant_capability_still_allows_diagnosis_but_not_an_unsupported_plan(), test_scope_resources_do_not_authorize_other_hosts_or_roles(), verification_context(), resource(), run_access() (+10 more)
+Cohesion: 0.22
+Nodes (12): resource(), run_access(), target(), test_auth_followup_refuses_redirects_bad_tokens_and_scope_or_budget_bypasses(), target(), test_auth_followup_uses_only_obtained_artifact_and_never_renews(), target(), test_dynamic_answers_require_declared_marker_and_real_control() (+4 more)
 
 ### Community 35 - "Test accounts"
 Cohesion: 0.07
-Nodes (37): account_identities(), AccountError, choose_fields(), _default_port(), login_entry_points(), parse_account(), resolve_login_url(), same_host() (+29 more)
+Nodes (33): account_identities(), AccountError, _default_port(), login_entry_points(), parse_account(), resolve_login_url(), same_host(), FakeHost (+25 more)
 
 ### Community 36 - "_login_ctx"
-Cohesion: 0.08
-Nodes (22): _login_ctx(), _login_field_plan(), _login_plan(), _pin(), _stack_trace_login_target(), target(), _stops(), test_a_login_engine_error_confirms_from_a_message_less_stack_without_a_scope_file() (+14 more)
+Cohesion: 0.07
+Nodes (26): _login_ctx(), _login_field_plan(), _login_plan(), _login_target(), target(), _pin(), _stack_trace_login_target(), target() (+18 more)
 
 ### Community 37 - "ProbeResult"
 Cohesion: 0.07
-Nodes (48): FindingPlan, expand_variants(), _needs_write(), default_registry(), Probe, ProbeContext, ProbeRegistry, ProbeResult (+40 more)
+Nodes (43): default_registry(), Probe, ProbeRegistry, ProbeResult, _verify_one(), _report(), run(), test_runner_groups_variants_and_report_matches_schema() (+35 more)
 
 ### Community 38 - "printable"
 Cohesion: 0.20
 Nodes (12): _count(), _entries(), _field(), find_runs(), _listing(), _meta(), _read(), _remove() (+4 more)
 
 ### Community 39 - "HTML login"
-Cohesion: 0.08
-Nodes (29): find_form(), _Forms, keep_cookies(), LoginForm, submission(), Dvwa, manager(), test_a_form_found_from_the_target_url_may_post_anywhere_on_its_origin_but_no_further() (+21 more)
+Cohesion: 0.12
+Nodes (23): keep_cookies(), Dvwa, manager(), test_a_form_found_from_the_target_url_may_post_anywhere_on_its_origin_but_no_further(), test_a_form_that_sends_get_is_not_submitted(), test_a_form_that_sends_the_password_elsewhere_is_not_submitted(), test_a_login_form_is_submitted_with_its_hidden_fields_and_its_cookies_become_the_session(), test_a_login_page_without_a_content_type_is_read_as_html() (+15 more)
 
 ### Community 40 - "Guided run"
-Cohesion: 0.08
-Nodes (23): _csv(), _select(), _session_roles(), _severity_role(), _ask_browser(), _ask_identities(), _ask_mode(), _ask_output() (+15 more)
+Cohesion: 0.07
+Nodes (27): _assessment_summary(), _session_roles(), _severity_role(), _spans_whole(), _test_cases(), limitations(), request(), variant_request() (+19 more)
 
 ### Community 41 - "json"
-Cohesion: 0.04
-Nodes (51): _entry(), _json_excerpt(), _row(), _short(), _value_view(), main(), seed(), Shop (+43 more)
+Cohesion: 0.08
+Nodes (34): Browser, _good(), _p(), _probe(), _recorded(), transport(), _row(), test_a_cited_step_that_sent_nothing_need_not_and_cannot_be_listed() (+26 more)
 
 ### Community 42 - "run_verification"
-Cohesion: 0.09
-Nodes (25): stop_running(), evidence_id(), new_marker(), provenance(), rating_after_verification(), _failure_site(), _iso(), _private_text() (+17 more)
+Cohesion: 0.06
+Nodes (32): stop_running(), _mask_text(), quoted(), model_data(), clean_text(), remember(), walk(), evidence_id() (+24 more)
 
 ### Community 43 - "DVWA weak crypto findings"
 Cohesion: 0.09
 Nodes (53): Finding class: Cryptographic Failures, Control 6.2.1 User Registration (Missing), Control category 6.9 Cryptography Secrets and Data Protection (Unsafe), Control 6.9.1 Database credential management (Weak), Control 6.9.2 API token encryption key management (Unsafe), Control 6.9.3 Password Hashing and Credential Storage (Unsafe), CWE-1391, CWE-321 (+45 more)
 
 ### Community 44 - "Guarded HTTP client and probes"
-Cohesion: 0.11
-Nodes (24): _ctx(), _idor_run(), Resp, ScriptedPlanner, test_a_stopping_limit_is_logged(), test_a_verdict_that_breaks_its_schema_goes_back_and_the_corrected_one_counts(), test_a_verdict_that_stays_invalid_never_confirms(), test_an_invalid_answer_to_the_presentation_request_keeps_the_checked_verdict() (+16 more)
+Cohesion: 0.12
+Nodes (23): AgentProbe, factory(), _ctx(), _idor_run(), Resp, test_a_stopping_limit_is_logged(), test_a_verdict_that_breaks_its_schema_goes_back_and_the_corrected_one_counts(), test_a_verdict_that_stays_invalid_never_confirms() (+15 more)
 
 ### Community 45 - "Tests existing record"
-Cohesion: 0.07
-Nodes (31): card_context(), cards(), transport(), context(), document(), requester(), run(), Run160 (+23 more)
+Cohesion: 0.08
+Nodes (30): card_context(), cards(), transport(), context(), document(), requester(), run(), Run160 (+22 more)
 
 ### Community 46 - "Tests host anthropic"
 Cohesion: 0.10
 Nodes (29): AnthropicHost, catalog_prices(), _reason(), APITimeoutError, _ctx(), FakeClient, _full_ctx(), _host() (+21 more)
 
 ### Community 47 - "loop.py"
-Cohesion: 0.06
-Nodes (37): apply_intent_review(), _access_proof(), access_proof_reads(), control_failed(), proof_steps(), reference_unavailable(), ask_presentation(), attach_stopped() (+29 more)
+Cohesion: 0.08
+Nodes (25): _access_proof(), access_proof_reads(), control_failed(), proof_steps(), reference_unavailable(), ask_presentation(), attach_stopped(), keep() (+17 more)
 
-### Community 48 - "OpenAIHost"
-Cohesion: 0.16
-Nodes (11): _get(), OpenAIHost, _status_reason(), test_all_five_hosts_forward_review_schema_without_enabling_tools(), post(), _openai_response(), test_an_openai_refusal_is_named_as_on_the_other_hosts_without_its_text(), test_openai_failures_are_errors() (+3 more)
+### Community 48 - "presentation.py"
+Cohesion: 0.05
+Nodes (44): plan_view(), redirect_host(), clean(), evidence_name(), _render(), _attach(), decisive_steps(), _focus() (+36 more)
 
 ### Community 49 - "Verification"
 Cohesion: 0.04
 Nodes (48): at, confirmed, mode, authenticated, role, cost_limit_usd, max_attempts, max_calls (+40 more)
 
 ### Community 50 - "proof.py"
-Cohesion: 0.03
-Nodes (85): exposure_check(), selected_observation(), require_restriction(), access_check(), access_observations(), auth_artifact_check(), body_of(), boolean_classes() (+77 more)
+Cohesion: 0.04
+Nodes (62): exposure_check(), selected_observation(), access_check(), access_observations(), _access_steps(), agent_controls(), auth_artifact_check(), body_of() (+54 more)
 
 ### Community 51 - "Security assessment"
 Cohesion: 0.09
 Nodes (46): AC-T-006: Remote Code Execution via Server-Side Injection, C-03 DVWA REST API, §6.10 File Parser and Outbound Request Controls (Weak), CWE-200 Exposure of Sensitive Information, CWE-209 Error Message Information Exposure, CWE-22 Path Traversal, CWE-434 Unrestricted Upload of File with Dangerous Type, CWE-601 Open Redirect (+38 more)
 
 ### Community 52 - "Script"
-Cohesion: 0.09
-Nodes (21): _error_plan(), _inj_ctx(), _marker_plan(), Script, _search_target(), target(), test_a_break_whose_counterpart_also_fails_does_not_confirm(), test_a_generic_failure_does_not_confirm_the_engine_error_form() (+13 more)
+Cohesion: 0.05
+Nodes (33): _always_failing_target(), target(), _double_quoted_target(), target(), _echo_target(), target(), _error_plan(), _generic_500_target() (+25 more)
 
 ### Community 53 - "Tests technical review"
-Cohesion: 0.12
-Nodes (37): Host, attempt(), conclusion(), consider(), question(), redirect_target(), target(), reviewer() (+29 more)
+Cohesion: 0.13
+Nodes (38): Host, context(), attempt(), conclusion(), consider(), question(), redirect_target(), target() (+30 more)
 
-### Community 54 - "test_httpx_transport.py"
-Cohesion: 0.11
-Nodes (17): HttpxTransport, _proxy_url(), test_a_compressed_answer_is_bounded_by_its_decoded_size(), test_a_request_can_get_a_shorter_timeout_than_the_transport(), test_an_answer_that_trickles_in_ends_after_the_timeout(), test_an_answer_within_its_bounds_is_read_whole_with_its_time(), test_an_oversized_answer_ends_the_request(), _mock_client() (+9 more)
+### Community 54 - "GuardedHttpClient"
+Cohesion: 0.06
+Nodes (39): GuardedHttpClient, HttpxTransport, _proxy_url(), transport_from_scope(), test_transport_from_scope_checks_addresses(), test_redirect_cookie_is_masked_even_when_final_response_only_echoes_its_value(), test_a_compressed_answer_is_bounded_by_its_decoded_size(), test_a_request_can_get_a_shorter_timeout_than_the_transport() (+31 more)
 
 ### Community 55 - "test_url_scope.py"
-Cohesion: 0.12
-Nodes (21): _identities_fix(), url_scope(), read_report(), _ok(), _scope_file(), Target, test_a_scope_file_that_does_not_forbid_writes_leaves_them_to_allow_intrusive(), test_a_scope_file_that_forbids_writes_blocks_an_intrusive_run_before_any_contact() (+13 more)
+Cohesion: 0.15
+Nodes (19): read_report(), _ok(), _scope_file(), Target, test_a_scope_file_that_does_not_forbid_writes_leaves_them_to_allow_intrusive(), test_a_scope_file_that_forbids_writes_blocks_an_intrusive_run_before_any_contact(), test_a_scope_file_that_forbids_writes_still_runs_read_only(), test_allow_intrusive_alone_permits_writes_with_the_url_alone() (+11 more)
 
 ### Community 56 - "Browser"
-Cohesion: 0.06
-Nodes (18): write_output(), _leave_unconnected(), mask_credentials(), ProofBrowser, mark(), _quietly(), shown_time(), browser() (+10 more)
+Cohesion: 0.09
+Nodes (11): write_output(), _leave_unconnected(), mask_credentials(), ProofBrowser, mark(), _quietly(), test_launch_failure_leaves_xss_unproven(), test_screenshot_crop_is_bounded_even_if_the_page_alters_the_result() (+3 more)
 
-### Community 57 - "test_callback.py"
-Cohesion: 0.05
-Nodes (29): is_loopback(), CallbackListener, CallbackUnavailable, _ServerV6, 1. What is settled, 2. What was built (branch `claude/exciting-carson-ryhmve`), 3. The PoC: effort per weakness class, live, 4. Other open items (+21 more)
+### Community 57 - "CallbackListener"
+Cohesion: 0.26
+Nodes (3): CallbackListener, test_listener_bounds_what_it_keeps(), test_listener_records_only_marker_requests_without_their_content()
 
 ### Community 58 - "Security assessment (2)"
 Cohesion: 0.14
@@ -686,40 +703,40 @@ Cohesion: 0.07
 Nodes (43): docs/cli.md: command guide (commands, options, scope and identities files, what a run produces), Access control assumptions: no login must not get data, one account must not touch another record, normal account must not get admin answer; --declared-access-only, access_rules: per request who may use it (owner, signed-in, admin, anyone); comparison confirms only when access breaks the rule, Commands table: guided run, verify, preflight, scope, export, runs, update and what each contacts, Console output columns and events (start, agent, step, refused, limit, check, result, img, rating, done), Exit codes: 0 all tested, 2 not started, 3 limit reached, 130 Ctrl-C, export command: convert verification.yaml into analyzer-verification.json (Analyzer does not read it), Files a run writes: verification.md/.yaml, agent-log.jsonl, evidence/ HAR, failed-findings.json, console.log, annotated copies (+35 more)
 
 ### Community 60 - "Tests auth"
-Cohesion: 0.07
-Nodes (24): GuardedHttpClient, FakeResp, FakeTransport, _mgr(), test_a_page_with_a_user_name_may_reach_a_model_and_one_with_a_password_may_not(), test_a_password_that_is_a_plain_word_is_masked_only_where_it_stands_as_a_value(), test_a_placeholder_names_the_account_and_the_kind_of_the_secret(), test_a_placeholder_says_what_it_hides_without_telling_more() (+16 more)
+Cohesion: 0.09
+Nodes (22): FakeResp, FakeTransport, _mgr(), test_a_page_with_a_user_name_may_reach_a_model_and_one_with_a_password_may_not(), test_a_password_that_is_a_plain_word_is_masked_only_where_it_stands_as_a_value(), test_a_placeholder_names_the_account_and_the_kind_of_the_secret(), test_a_placeholder_says_what_it_hides_without_telling_more(), test_a_token_that_is_not_a_word_stays_masked_in_any_text() (+14 more)
 
 ### Community 61 - "Security assessment dvwa standard 0.1.0"
 Cohesion: 0.10
 Nodes (37): A3 Supply-Chain / Build Attacker, C-02 CI/CD Pipeline, Finding class: Missing Audit Logging & Accountability, Finding class: Supply-Chain Integrity, Control category 6.11 Operations Runtime and Supply Chain Controls (Unsafe), Control 6.11.2 CI workflow action pinning and permissions (Weak), Control 6.11.3 Static analysis (CodeQL) in CI (Adequate), Control 6.11.4 Secret handling in workflows (Unsafe) (+29 more)
 
 ### Community 62 - "os"
-Cohesion: 0.06
-Nodes (22): update_installation(), UpdateError, build_info(), _clean(), _git(), installed_version(), read_git(), version_change() (+14 more)
+Cohesion: 0.08
+Nodes (21): update_installation(), UpdateError, build_info(), _clean(), _git(), installed_version(), read_git(), version_change() (+13 more)
 
 ### Community 63 - "Tests earlier confirmations"
 Cohesion: 0.11
-Nodes (22): _body(), _clean(), earlier_confirmations(), _hint(), _key(), plan_key(), _read(), _reports() (+14 more)
+Nodes (21): _body(), _clean(), earlier_confirmations(), _hint(), _key(), plan_key(), _read(), _reports() (+13 more)
 
 ### Community 64 - "Security assessment.annotated"
 Cohesion: 0.05
 Nodes (40): abuse_cases, attack_surface, components, instances, mitigations, threats, threats, changelog (+32 more)
 
 ### Community 65 - "re"
-Cohesion: 0.04
-Nodes (51): access_rule(), rule_requests(), _failure_key(), _declarations(), _declared(), derive(), _enclosing(), _evidence_line() (+43 more)
+Cohesion: 0.06
+Nodes (35): covers(), _declarations(), _declared(), derive(), _enclosing(), _evidence_line(), _Forms, _hinted() (+27 more)
 
 ### Community 66 - "Security assessment (3)"
 Cohesion: 0.13
 Nodes (38): A3 Supply-Chain / Build Attacker, C-02 CI/CD Pipeline, §6.11 Operations Runtime and Supply Chain Controls (Unsafe), §6.11.1 Database network isolation and persistence (Partial), §6.11.2 CI workflow action pinning and permissions (Weak), §6.11.3 Static analysis (CodeQL) in CI (Adequate), §6.11.4 Secret handling in workflows (Unsafe), §6.11.5 Container image build hardening (Weak) (+30 more)
 
 ### Community 67 - "test_source_reader.py"
-Cohesion: 0.06
-Nodes (35): _holds_secrets(), SourceAccessError, SourceReader, masked(), test_source_read_cap_applies_before_decoding(), _EveryFile, _find_repo(), _masked_repo() (+27 more)
+Cohesion: 0.08
+Nodes (14): _holds_secrets(), SourceReader, masked(), test_source_read_cap_applies_before_decoding(), _EveryFile, _masked_repo(), test_model_source_masks_common_camel_case_fields_and_numeric_json(), test_model_source_masks_credentials_before_selecting_lines_and_cutting() (+6 more)
 
 ### Community 68 - "AgentProbe"
-Cohesion: 0.10
-Nodes (45): AgentProbe, step_schema(), _confirm(), context(), transport(), revision(), test_a_corrected_observation_does_not_confirm_a_parameterised_query(), test_a_correction_and_partial_citations_cannot_hide_bad_evidence() (+37 more)
+Cohesion: 0.13
+Nodes (22): _confirm(), test_arithmetic_proof_rechecks_its_computed_values_after_an_observation_correction(), negative(), _experiments(), _expression_plan(), _inj_ctx(), _negative(), _page_target() (+14 more)
 
 ### Community 69 - "Security assessment (4)"
 Cohesion: 0.11
@@ -730,8 +747,8 @@ Cohesion: 0.06
 Nodes (36): concurrency, cancel-in-progress, group, APPSEC_CONTAINER_IMAGE, name, runs-on, steps, timeout-minutes (+28 more)
 
 ### Community 71 - "Tests container image"
-Cohesion: 0.06
-Nodes (34): _instructions(), _not_in_lock(), _requirements(), _run_commands(), _secret_settings(), test_build_requirements_cover_the_build_system(), test_build_stops_without_readable_git_data(), test_checks_reject_unsafe_dockerfiles() (+26 more)
+Cohesion: 0.08
+Nodes (32): _failure_key(), _finding_number(), candidates(), _json(), main(), outdated(), pins(), _instructions() (+24 more)
 
 ### Community 72 - "Target"
 Cohesion: 0.16
@@ -746,12 +763,12 @@ Cohesion: 0.12
 Nodes (22): Boolean SQLi proof fails on a collection/search sink (Juice Shop product search, 2026-11-10), Empty versus nonempty result set cannot be pointed at with /data/0/...; balancing payload comments out OR description clause so true branch cannot reproduce uninjected baseline, injection_check requires 2xx answers, a declared JSON pointer value and baseline == positive == positive_other, plan_test friction: input_location query is not an enum value; hypothesis required but not visible in the error, Genuine boolean oracle on /rest/products/search rejected: both variants of T-004 ended inconclusive although the weakness is real, Repetition allowance counted identical cited requests and starved a corrected template (stagnation at step 10), Injection proof-form selection: confirm cheaply before exploiting (2026-11-21), The engine-error probe (VER-053) is the cheapest robust confirmer; an earlier run confirmed T-004 with q=apple quote pair (+14 more)
 
 ### Community 76 - "test_priority1_coverage.py"
-Cohesion: 0.15
-Nodes (15): setup(), test_agent_archive_result_keeps_requests_and_cleanup(), test_archive_escape_has_recorded_cleanup_and_code_checked_proof(), test_archive_probe_keeps_the_selected_variant_and_its_declared_field(), test_archive_probe_refuses_without_authority_before_any_request(), test_archive_scope_declaration_is_strict(), test_budget_stops_probe_and_never_repeats_an_unknown_upload(), test_existing_marker_location_prevents_upload() (+7 more)
+Cohesion: 0.11
+Nodes (21): check_proof(), _holding_experiment_steps(), _redirect(), _strict(), setup(), test_agent_archive_result_keeps_requests_and_cleanup(), test_archive_escape_has_recorded_cleanup_and_code_checked_proof(), test_archive_probe_keeps_the_selected_variant_and_its_declared_field() (+13 more)
 
 ### Community 77 - "test_annotated_report.py"
-Cohesion: 0.10
-Nodes (37): write_annotated_report(), _annotated(), _between(), _copy(), _html(), _result(), test_a_block_is_shown_as_a_lowered_rating(), test_a_finding_none_of_whose_variants_was_tested_gets_no_section() (+29 more)
+Cohesion: 0.09
+Nodes (39): write_annotated_report(), _annotated(), _between(), _copy(), _html(), _result(), test_a_block_is_shown_as_a_lowered_rating(), test_a_finding_none_of_whose_variants_was_tested_gets_no_section() (+31 more)
 
 ### Community 78 - "Anthropic model catalog"
 Cohesion: 0.06
@@ -761,9 +778,13 @@ Nodes (34): cache_read_usd_per_million, cache_write_5m_usd_per_million, cache_wr
 Cohesion: 0.11
 Nodes (34): A1 Anonymous Internet Attacker, A2 Authenticated Internet Attacker, AC-B-001 User reads or changes data of another user or tenant (not rated, Inconclusive), AC-T-001 Account Takeover via XSS + Token Hijacking (Medium, Inconclusive), AC-T-002 Bulk Data Exfiltration via Broken Object Authorization (High, Fully viable), AC-T-004 Privilege Escalation via Mass-Assignment on Registration (Critical, Fully viable), AC-T-005 Authentication Bypass via Exposed Secret Material (High, Inconclusive), AC-T-006 Remote Code Execution via Server-Side Injection (High, Inconclusive) (+26 more)
 
+### Community 80 - "HostReply"
+Cohesion: 0.05
+Nodes (37): HostPlanner, HostReply, Planner, agent_registry(), FindingPlan, ProbeContext, test_a_privileged_account_never_writes(), FakeHost (+29 more)
+
 ### Community 81 - "test_access_without_credentials.py"
-Cohesion: 0.10
-Nodes (34): policy(), rule(), test_a_creation_or_anonymous_control_policy_cannot_prove_another_accounts_read(), test_a_finding_whose_requests_anyone_may_use_is_not_tested(), need(), test_a_normal_accounts_privileged_answer_breaks_only_admin(), test_a_placeholder_in_a_rule_stands_for_one_segment(), test_a_policy_does_not_derive_or_authorize_any_request() (+26 more)
+Cohesion: 0.11
+Nodes (34): apply_intent_review(), policy(), rule(), test_a_creation_or_anonymous_control_policy_cannot_prove_another_accounts_read(), test_a_finding_whose_requests_anyone_may_use_is_not_tested(), need(), test_a_normal_accounts_privileged_answer_breaks_only_admin(), test_a_placeholder_in_a_rule_stands_for_one_segment() (+26 more)
 
 ### Community 82 - "Security assessment.annotated (2)"
 Cohesion: 0.06
@@ -771,7 +792,7 @@ Nodes (34): meta, accepted_risks, analysis_duration_seconds, analysis_version, a
 
 ### Community 83 - "hosts.py"
 Cohesion: 0.04
-Nodes (44): _default_client(), _breach(), ClaudeHost, _events(), CodexCliHost, query(), _features(), _reconnect() (+36 more)
+Nodes (41): _default_client(), _breach(), _events(), CodexCliHost, query(), _features(), _reconnect(), _version() (+33 more)
 
 ### Community 84 - "Security assessment dvwa standard 0.1.0 (3)"
 Cohesion: 0.11
@@ -780,6 +801,10 @@ Nodes (31): Finding class: Error Information Disclosure, Finding class: Insecure
 ### Community 85 - "AGENTS"
 Cohesion: 0.10
 Nodes (16): httpx==0.28.1 with httpcore and h11 (HTTP stack of GuardedHttpClient), Identities file: methods form, bearer, basic, session, oidc-authorization-code, oidc-device-code, oidc-password, oidc-client-credentials, command, none; holds env-var names not secrets, Login program (method command): run without shell outside scope and limits, shown before confirmation, prints bearer token or JSON session, Controller decides whether a step may run: finding or variant request, declared resource, evidenced route, derive_request, up to three harmless prerequisite GETs, Injection experiments: agent declares plan_test template, Verifier generates true/false controls and sends read controls at once; write controls only on send_controls, appsec_verifier/agent/derivation.py (module named in the docs), appsec_verifier/agent/experiments.py (module named in the docs), appsec_verifier/tools/http.py and httpx_transport.py (module named in the docs) (+8 more)
+
+### Community 86 - "limits.py"
+Cohesion: 0.10
+Nodes (12): deadline_left(), _DeadlineExpired, execution_deadline(), expired(), test_deadline_and_error_cleanup_kill_the_cli_group(), test_deadline_interrupts_operation_and_restores_signal(), test_nested_deadline_preserves_window_reason(), test_a_deadline_off_the_main_thread_needs_a_marked_worker() (+4 more)
 
 ### Community 87 - "Model catalog"
 Cohesion: 0.09
@@ -793,17 +818,17 @@ Nodes (31): meta, accepted_risks, analysis_duration_seconds, analysis_version, a
 Cohesion: 0.06
 Nodes (31): meta, accepted_risks, analysis_duration_seconds, analysis_version, analyst, assessment_depth, asset_classification, business_context_sha256 (+23 more)
 
-### Community 90 - "Paste"
-Cohesion: 0.13
-Nodes (15): _ansi_c_quotes(), ask_hidden(), ask_hidden_block(), _decode_ansi_c(), PasteError, _read_block(), session_from_curl(), _drain() (+7 more)
+### Community 90 - "os"
+Cohesion: 0.06
+Nodes (30): _ansi_c_quotes(), ask_hidden(), ask_hidden_block(), _decode_ansi_c(), PasteError, _read_block(), session_from_curl(), _read() (+22 more)
 
 ### Community 91 - "intrusive"
 Cohesion: 0.09
 Nodes (31): T-001, T-004, T-033, T-034, T-058, T-060, T-069, T-001 (+23 more)
 
-### Community 92 - "sqlite3"
-Cohesion: 0.08
-Nodes (17): _always_failing_target(), target(), _double_quoted_target(), target(), _echo_target(), target(), _generic_500_target(), target() (+9 more)
+### Community 92 - "test_engine_error_confirms_nosql_injection"
+Cohesion: 0.40
+Nodes (3): _nosql_target(), target(), test_engine_error_confirms_nosql_injection()
 
 ### Community 93 - "Security assessment (6)"
 Cohesion: 0.07
@@ -826,12 +851,12 @@ Cohesion: 0.23
 Nodes (11): _host_user(), inputs(), _model_check(), _preflight(), _run(), test_claude_cli_starts(), test_export_writes_to_the_output_volume(), test_preflight_accepts_credentials_from_the_environment() (+3 more)
 
 ### Community 98 - "test_host_kimi.py"
-Cohesion: 0.12
-Nodes (28): _count(), KimiHost, resource_root(), test_every_catalog_model_has_complete_prices(), _budget(), _host(), _response(), test_a_missing_own_catalog_blocks_the_profile() (+20 more)
+Cohesion: 0.09
+Nodes (34): catalog_prices(), _count(), _get(), KimiHost, _load_catalog(), _post(), _price(), _status_reason() (+26 more)
 
 ### Community 99 - "httpx_transport.py"
-Cohesion: 0.07
-Nodes (24): ScopeViolation, AddressCheckingBackend, _host_pattern(), checked(), _install_backend(), _NoCookies, transport_from_scope(), Backend (+16 more)
+Cohesion: 0.06
+Nodes (22): AddressCheckingBackend, _host_pattern(), checked(), _install_backend(), _NoCookies, ResponseTooLarge, Backend, _client() (+14 more)
 
 ### Community 100 - "Security assessment (7)"
 Cohesion: 0.22
@@ -842,28 +867,28 @@ Cohesion: 0.07
 Nodes (27): allow_state_change, auth_hosts, base_url, callback, base_url, host, port, environment (+19 more)
 
 ### Community 102 - "Tests name test"
-Cohesion: 0.14
+Cohesion: 0.16
 Nodes (21): _holding_steps(), _claim(), step(), _code_ctx(), _evaluator(), target(), _kept_as_data(), target() (+13 more)
 
-### Community 103 - "test_scope_guard.py"
-Cohesion: 0.17
-Nodes (21): g(), test_alternate_host_spellings_are_refused(), test_an_auth_host_names_an_ipv6_address_in_brackets(), test_auth_host_allowed_only_for_auth_purpose(), test_callback_requires_declared_host_and_port(), test_deny_path_wins_over_allow(), test_deny_paths_match_decoded_and_case_insensitively(), test_ordinary_paths_and_queries_stay_allowed() (+13 more)
+### Community 103 - "steps.py"
+Cohesion: 0.05
+Nodes (32): access_rule(), _compared(), established_restriction(), finding_restriction(), operator_restriction(), require_restriction(), restriction(), rule_requests() (+24 more)
 
 ### Community 104 - "test_review_images.py"
-Cohesion: 0.16
-Nodes (17): HostCallError, _PassingFailure, ImageHost, png(), _review(), shot(), test_a_host_without_images_never_gets_them_and_a_refusing_host_gets_text_only_afterwards(), test_a_symlinked_or_foreign_screenshot_is_never_read() (+9 more)
+Cohesion: 0.12
+Nodes (23): HostCallError, _PassingFailure, post(), _openai_response(), post(), ImageHost, png(), _review() (+15 more)
 
 ### Community 105 - "Tests login program"
-Cohesion: 0.08
-Nodes (26): _checked(), describe(), _expiry(), obtain(), parse_output(), program_env(), _read(), run_program() (+18 more)
+Cohesion: 0.12
+Nodes (17): obtain(), program_env(), _auth(), _parse(), Runs, test_a_failed_program_is_not_run_again_in_the_run(), test_a_failing_program_is_reported_by_its_status_only(), test_a_program_session_with_an_expiry_is_renewed_before_it() (+9 more)
 
-### Community 106 - "test_actionlog.py"
-Cohesion: 0.05
-Nodes (24): check_destination(), _destination(), open_log(), console_log(), ConsoleLog, _Tee, ActionLog, write_text_atomically() (+16 more)
+### Community 106 - "types"
+Cohesion: 0.08
+Nodes (12): console_log(), ConsoleLog, _Tee, ActionLog, write_text_atomically(), _lines(), test_append_keeps_earlier_records_and_a_new_run_starts_fresh(), test_linked_report_and_log_leave_external_file_untouched() (+4 more)
 
 ### Community 107 - "guard.py"
-Cohesion: 0.08
-Nodes (15): _ambiguous_path(), _auth_entry(), Decision, _dissect(), _ip(), _parse_iso(), parse_network(), _safe_dissect() (+7 more)
+Cohesion: 0.05
+Nodes (41): _validate_scope(), _ambiguous_path(), _auth_entry(), Decision, _dissect(), _ip(), is_loopback(), _parse_iso() (+33 more)
 
 ### Community 108 - "Security assessment (8)"
 Cohesion: 0.13
@@ -885,33 +910,37 @@ Nodes (25): AC-B-007 User misuses a privileged function for another purpose (Ful
 Cohesion: 0.18
 Nodes (22): Internet Attacker (can self-register), Juice Shop User (victim role), C-01 Juice Shop Express Server, Configured chatbot LLM provider, Requester-chosen image URL host, Configured solutions webhook, F-044 Server-side request forgery in profile image fetch [High], F-049 Chat endpoint has no request or consumption limits [High] (+14 more)
 
+### Community 113 - "_verify_run"
+Cohesion: 0.29
+Nodes (3): test_a_subscription_run_shows_costs_only_with_show_costs(), test_verify_shows_the_grid_on_stderr_and_the_run_usage_in_the_summary(), _verify_run()
+
 ### Community 114 - "Run 144 access control proof gap 2026 11 22"
 Cohesion: 0.18
 Nodes (17): Task 8: sessions some applications read from a cookie while the Verifier sends the token as a header (Juice /rest/user/whoami), Run 144 analysis (2026-11-22): why no access-control finding was confirmed, Breadth: object-level reads of an existing record affect one to three findings per assessment across five assessments, Correction on merged changes: da71da9 role fix worked; T-035 confirmed by engine-error probe not by 834eae6 $in/$nin; VER-066 name test never reached, Ranked next steps: time/throughput, tell agent when no preparation route exists, owner-anchor read proof, preparation from source, console message fix, cookie auth and name-test routing, Result: 6 confirmed (injection/XSS), 5 inconclusive, 32 not tested; 29m57s, 107 calls, USD 12.76; time limit hit at finding 10 of 30, Run 144: Juice Shop intrusive claude (Sonnet 5.5) run, 32 findings high and above, limits 30 min, USD 30, 500 calls, T-002 basket variants: no creation route exists; no proof form compares two accounts reads of an existing record (+9 more)
 
 ### Community 115 - "result/verification.yaml"
-Cohesion: 0.12
-Nodes (29): Juice Shop run console output (SVG image, plain text with colour codes, HTML), Appendix: test plan, test agent explanation, technical QA and evidence review per finding, status, Rating change after verification: T-001 High to Critical, Remaining variants not tested after a confirmed variant, Summary and overview table of selected findings, T-001 Angular sanitizer bypass XSS (confirmed, 3 variants, High to Critical), T-058 Encryption keys and logs served without authorization (confirmed) (+21 more)
+Cohesion: 0.15
+Nodes (22): Appendix: test plan, test agent explanation, technical QA and evidence review per finding, status, Rating change after verification: T-001 High to Critical, Summary and overview table of selected findings, T-001 Angular sanitizer bypass XSS (confirmed, 3 variants, High to Critical), T-058 Encryption keys and logs served without authorization (confirmed), T-060 Any authenticated user can list all user accounts (confirmed), T-069 User list readable by any authenticated user (confirmed) (+14 more)
 
 ### Community 116 - "_page_ctx"
-Cohesion: 0.14
-Nodes (13): _experiments(), _page_ctx(), _page_plan(), _page_target(), target(), test_a_false_condition_answered_with_404_is_not_said_to_miss_the_handler(), test_a_generic_error_page_leaves_the_cause_open_and_tries_the_next_count(), test_a_marker_plan_failing_for_another_reason_tries_no_other_count_and_keeps_its_experiments() (+5 more)
+Cohesion: 0.15
+Nodes (12): _experiments(), _page_ctx(), _page_plan(), _page_target(), test_a_false_condition_answered_with_404_is_not_said_to_miss_the_handler(), test_a_generic_error_page_leaves_the_cause_open_and_tries_the_next_count(), test_a_marker_plan_failing_for_another_reason_tries_no_other_count_and_keeps_its_experiments(), test_a_marker_plan_tries_its_next_column_count_after_a_server_error() (+4 more)
 
 ### Community 117 - "VER-030: Safe mode is the default"
-Cohesion: 0.23
-Nodes (19): Run header: safe read-only mode, no scope file, ci-flag authorisation, build unknown, T-039 Unauthenticated key and log file exposure (inconclusive), Run budget and limits (requests, rate, time, cost), VER-001: Require an explicit authorisation scope, VER-008: Verify the finding and its necessary preparation, VER-009: Require real execution as proof of XSS, VER-014: Use safe, marked, reversible probes, VER-015: Bound every run (+11 more)
+Cohesion: 0.16
+Nodes (28): Juice Shop run console output (SVG image, plain text with colour codes, HTML), Remaining variants not tested after a confirmed variant, T-039 Unauthenticated key and log file exposure (inconclusive), Loopback callback listener, Headless proof browser, Run budget and limits (requests, rate, time, cost), VER-008: Verify the finding and its necessary preparation, VER-009: Require real execution as proof of XSS (+20 more)
 
 ### Community 118 - "Security assessment dvwa standard 0.1.0 (7)"
 Cohesion: 0.15
 Nodes (21): C-01 MariaDB database, C-04 DVWA Web Application, Finding class: Unauthenticated Management Plane, Control 6.11.1 Database network isolation and persistence (Partial), Control category 6.2 Identity and Authentication Controls (Unsafe), Control 6.2 API login credential verification (Unsafe), CWE-306, CWE-307 (+13 more)
 
 ### Community 119 - "test_budget_prompt.py"
-Cohesion: 0.10
-Nodes (19): read_answer(), _budget(), FakeProgress, _prompt(), test_a_cost_that_cannot_be_bounded_is_never_a_question(), test_a_higher_ceiling_the_operator_typed_lets_the_run_go_on(), test_a_run_asks_at_most_max_raises_times(), test_a_run_that_reaches_its_ceiling_goes_on_after_a_raise() (+11 more)
+Cohesion: 0.13
+Nodes (16): _budget(), FakeProgress, _prompt(), test_a_cost_that_cannot_be_bounded_is_never_a_question(), test_a_higher_ceiling_the_operator_typed_lets_the_run_go_on(), test_a_run_asks_at_most_max_raises_times(), test_a_run_that_reaches_its_ceiling_goes_on_after_a_raise(), test_a_run_whose_ceiling_is_kept_stops_with_the_limit_exit() (+8 more)
 
-### Community 120 - "replace"
-Cohesion: 0.09
-Nodes (21): ExecutingBrowser, page_loads(), _pinned_xss(), Script, test_a_plan_names_its_variant_problem(), test_a_plan_on_another_hash_route_is_refused_and_proves_nothing(), pinned(), test_a_plan_without_a_variant_is_held_to_the_probes_only_one() (+13 more)
+### Community 120 - "exchange_document"
+Cohesion: 0.07
+Nodes (41): _declared_resource(), exchange_document(), _exchange_screenshot(), _for_model(), opposites(), panels(), step_roles(), verdict_sentence() (+33 more)
 
 ### Community 121 - "Evidence verification handoff 2026 11 08"
 Cohesion: 0.12
@@ -958,8 +987,8 @@ Cohesion: 0.10
 Nodes (20): allow_state_change, base_url, deny_paths, environment, expected_build, commit, version, hosts (+12 more)
 
 ### Community 133 - "_build_planner_factory"
-Cohesion: 0.14
-Nodes (13): PlannerFactory, resolve(), _build_planner_factory(), ProfileError, test_profile_selection_builds_a_host_planner(), test_profile_is_selectable_and_billed_by_the_api(), _args(), test_an_effort_the_profile_has_not_is_refused_before_anything_starts() (+5 more)
+Cohesion: 0.12
+Nodes (16): ClaudeHost, PlannerFactory, resolve(), _build_planner_factory(), ProfileError, test_profile_selection_builds_a_host_planner(), test_profile_is_selectable_and_billed_by_the_api(), _args() (+8 more)
 
 ### Community 134 - "Verification simplification plan 2026 11 10"
 Cohesion: 0.14
@@ -969,28 +998,32 @@ Nodes (18): Evidence presentation review: after a confirmed finding checks that 
 Cohesion: 0.12
 Nodes (15): Causes of the remaining inconclusive results, Findings: why results stay inconclusive, and where to go next (2026-12-10), Goal and guardrails, How to measure a run, Intrusive run of 2026-12-10 (evening), Next steps from this run, Next steps, in this order, Observations (+7 more)
 
-### Community 136 - "Loader"
-Cohesion: 0.14
-Nodes (12): classify(), _first_location(), _inventory(), _plain_name(), qualified(), walk(), repository_labels(), _anchor_file() (+4 more)
+### Community 136 - "loader.py"
+Cohesion: 0.09
+Nodes (20): finding_brief(), classify(), _first_location(), list_categories(), _plain_name(), select(), _anchor_file(), cwe_family() (+12 more)
 
-### Community 138 - "_Context"
-Cohesion: 0.14
-Nodes (3): _Browser, _Context, _Page
+### Community 137 - "Progress (2)"
+Cohesion: 0.15
+Nodes (3): ParallelProgress, test_a_run_that_may_write_does_not_claim_to_test_findings_at_the_same_time(), test_the_status_line_names_each_finding_under_test()
+
+### Community 138 - "run_dirs.py"
+Cohesion: 0.09
+Nodes (16): _default_output(), fits(), latest_run(), _lock(), _mkdir_private(), new_run(), project_name(), remove_if_empty() (+8 more)
 
 ### Community 139 - "WritePrompt"
-Cohesion: 0.13
-Nodes (4): CeilingPrompt, text(), _now(), WritePrompt
+Cohesion: 0.11
+Nodes (6): CeilingPrompt, read_answer(), text(), _now(), WritePrompt, test_keys_typed_before_the_question_are_discarded_and_the_run_time_ends_the_wait()
 
 ### Community 140 - "Tests rating"
 Cohesion: 0.23
 Nodes (12): _level(), rate(), test_a_block_lowers_likelihood_and_severity_one_level_each(), test_a_block_never_goes_below_informational(), test_a_threat_the_rules_cannot_read_is_not_rated(), test_confirmed_changes_nothing_when_the_exploit_was_already_assumed(), test_confirmed_never_goes_above_critical(), test_confirmed_raises_a_likelihood_below_high_and_the_severity_one_level() (+4 more)
 
-### Community 141 - "test_browser.py"
-Cohesion: 0.06
-Nodes (48): screenshot_option(), _isolation_problem(), observed_values(), xss_frame(), _answer(), _ctx(), _doc(), FakeBrowser (+40 more)
+### Community 141 - "_ctx"
+Cohesion: 0.15
+Nodes (16): _ctx(), FakeBrowser, _recorded_ctx(), Scripted, test_a_prior_unrelated_step_with_the_joined_marker_does_not_poison_later_proof(), test_an_executed_marker_joined_at_runtime_confirms(), test_an_executed_marker_whose_proof_url_already_carried_it_does_not_confirm(), test_browser_check_attaches_identity_only_to_its_declared_origin() (+8 more)
 
 ### Community 142 - "Tests screenshot credentials"
-Cohesion: 0.14
+Cohesion: 0.16
 Nodes (12): capture(), framed(), redact(), save(), test_captions_are_masked_before_rendering_and_marked_in_evidence(), test_failed_framing_does_not_save_an_unlabelled_fallback(), test_live_application_observation_checks_before_writing(), test_masking_failures_never_allow_capture() (+4 more)
 
 ### Community 143 - "Access control proofs handover 2026 11 22"
@@ -1021,9 +1054,9 @@ Nodes (16): Finding class: Injection, Control category 6.5 Query Construction an
 Cohesion: 0.40
 Nodes (10): AC-B-002 User gains more rights than intended (Fully viable), AC-T-004 Privilege Escalation via Mass-Assignment on Registration (Fully viable), F-066 Registration accepts privileged role from request body [High], F-067 Mass assignment of role on user registration [High], F-068 User registration accepts a client-chosen role [High], M-079 Restrict registration fields with an allow-list [P1], M-080 Strip role from registration input [P1], M-081 Allow-list registration fields and force the customer role [P1] (+2 more)
 
-### Community 150 - "GuardedHttpClient"
-Cohesion: 0.14
-Nodes (19): strip_cross_origin_auth(), client(), Resp, test_budget_exhaustion_stops_client(), test_every_request_and_redirect_hop_is_paced_to_the_rate(), test_in_scope_request_sent_and_counted(), test_methods_outside_the_allow_list_are_never_sent(), test_out_of_scope_request_refused() (+11 more)
+### Community 150 - "browser.py"
+Cohesion: 0.07
+Nodes (17): run(), _arguments(), candidates(), declarations(), _Document, document_bases(), _literal(), _object() (+9 more)
 
 ### Community 151 - "test_inconclusive_causes.py"
 Cohesion: 0.35
@@ -1037,29 +1070,25 @@ Nodes (14): AC-T-003 Privilege Escalation to Admin via JWT Algorithm Confusion (
 Cohesion: 0.24
 Nodes (17): Asset: User credentials (MD5 hashes), Attack Walkthroughs (§3, sequence diagrams per Critical), Critical Findings by Root Cause (mermaid tree), 6.5 Query Construction and Data Access Controls [Unsafe], F-004 SQL injection in product search (routes/search.ts:23) [Critical], F-011 SQL injection in login credential query (routes/login.ts:34) [Critical], F-012 Code injection in user profile (routes/userProfile.ts:61) [Critical], F-025 Request body orderLinesData evaluated by notevil in vm (b2bOrder.ts:23) [High] (+9 more)
 
-### Community 154 - "Recorder"
-Cohesion: 0.12
-Nodes (6): Recorder, test_a_confirmed_findings_other_variants_are_not_tested(), test_a_finding_that_depends_on_a_confirmed_one_is_still_tested(), test_an_unconfirmed_findings_variants_are_all_tested(), _variant_run(), run()
-
 ### Community 155 - "Security assessment.annotated (10)"
 Cohesion: 0.14
 Nodes (16): evidence, steps, file, line, open_registration_resolution, disputed, evidence, open (+8 more)
 
 ### Community 156 - "datetime"
-Cohesion: 0.15
-Nodes (14): _cell(), compare(), load_run(), main(), markdown(), cell(), run_dirs(), _stats() (+6 more)
+Cohesion: 0.19
+Nodes (13): _cell(), compare(), load_run(), main(), markdown(), cell(), run_dirs(), _stats() (+5 more)
 
 ### Community 157 - "BrowserUnavailable"
-Cohesion: 0.10
-Nodes (18): _proof_browser(), _screenshot_classes(), BrowserError, BrowserUnavailable, _playwright_install_command(), _sel(), test_browser_is_prepared_only_for_xss_and_reports_when_unavailable(), missing() (+10 more)
+Cohesion: 0.19
+Nodes (11): _proof_browser(), _screenshot_classes(), BrowserError, BrowserUnavailable, _sel(), test_browser_is_prepared_only_for_xss_and_reports_when_unavailable(), missing(), test_screenshots_need_the_browser_only_for_the_classes_they_are_on_for() (+3 more)
 
 ### Community 158 - "test_result_times.py"
-Cohesion: 0.12
-Nodes (19): list_categories(), select(), build_annotations(), merge_reports(), _tested_build(), verified_findings(), exported(), report() (+11 more)
+Cohesion: 0.33
+Nodes (9): build_annotations(), merge_reports(), _tested_build(), exported(), report(), row(), test_legacy_fallback_remains_the_original_report_time_across_multiple_merges(), test_resume_preserves_test_times_and_updates_only_retested_findings() (+1 more)
 
 ### Community 159 - "test_cost_followup.py"
-Cohesion: 0.09
-Nodes (27): _contract_case(), _feedback(), _js_plan(), _negative_across(), _quoted(), _reviews_ctx(), _reviews_plan(), _reviews_target() (+19 more)
+Cohesion: 0.08
+Nodes (28): _contract_case(), _feedback(), _js_plan(), _negative_across(), _quoted(), _reviews_ctx(), _reviews_plan(), _reviews_target() (+20 more)
 
 ### Community 160 - "Security assessment (10)"
 Cohesion: 0.13
@@ -1069,9 +1098,9 @@ Nodes (15): scheme, scope, transport, data_flows, authentication, data_classific
 Cohesion: 0.13
 Nodes (15): scheme, scope, transport, data_flows, authentication, data_classification, diagram_label, direction (+7 more)
 
-### Community 162 - "endpoints.py"
-Cohesion: 0.16
-Nodes (11): _entries(), _Entry, finding_brief(), add(), _fits(), _list(), _locations(), _route_ids() (+3 more)
+### Community 162 - "Script"
+Cohesion: 0.19
+Nodes (24): step_schema(), Script, context(), transport(), revision(), test_a_corrected_observation_does_not_confirm_a_parameterised_query(), test_a_correction_and_partial_citations_cannot_hide_bad_evidence(), damage() (+16 more)
 
 ### Community 163 - "Security assessment (11)"
 Cohesion: 0.14
@@ -1114,8 +1143,8 @@ Cohesion: 0.13
 Nodes (11): AGENTS.md: maintainer and coding-agent instructions, Commits: subject "area: summary", body says what and why; never commit .env, run output or credentials, Conventions: from __future__ annotations, ruff E,F,I,UP,B at 120, module docstrings name VER-IDs, lazy optional imports, Layout table of appsec_verifier modules (cli, loader, scope/guard, limits, agent/, verify/, auth/, tools/), Tests run offline using fakes (FakeTransport, FakeClient, FakeRun, httpx.MockTransport), AppSec Verifier: active security test tool whose safety controls are part of the product, Setup and checks: hash-pinned installs, pytest, ruff; never verify against a real target to check a change, requirements.md: VER-ID requirement entries the specification cites (+3 more)
 
 ### Community 173 - "browser.py"
-Cohesion: 0.07
-Nodes (29): _post(), done(), _accepted(), BrowserSignIn, work(), work(), _capture(), Captured (+21 more)
+Cohesion: 0.04
+Nodes (35): _accepted(), BrowserSignIn, work(), work(), _capture(), Captured, _check_url(), _close() (+27 more)
 
 ### Community 174 - "abuse_case_deriver"
 Cohesion: 0.50
@@ -1126,20 +1155,20 @@ Cohesion: 0.15
 Nodes (13): model, reasoning_effort, requested_model, model_configuration, architect_reviewer, secarch_renderer, stride_analyzer, model (+5 more)
 
 ### Community 176 - "VER-016: Handle test credentials as secrets"
-Cohesion: 0.24
-Nodes (20): AI Secure Coding Baseline (aiscb), Authorisation scope (scope file or target URL), Model profile (agent CLI or API), Test identities (named role labels), VER-002: Confirm before the first request, VER-003: Verify the target before testing, VER-004: Keep the operator in control of the target boundary, VER-005: Consume the assessment as untrusted input (+12 more)
+Cohesion: 0.18
+Nodes (27): Run header: safe read-only mode, no scope file, ci-flag authorisation, build unknown, Requirements for AppSec Verifier (requirements.md), AI Secure Coding Baseline (aiscb), appsec-assessment.yaml (assessment input), Authorisation scope (scope file or target URL), Model profile (agent CLI or API), Test identities (named role labels), VER-001: Require an explicit authorisation scope (+19 more)
 
 ### Community 177 - "model_probe.py"
-Cohesion: 0.08
-Nodes (15): Unusable, bold(), _color_on(), feedback(), host_for(), judge(), load_calls(), main() (+7 more)
+Cohesion: 0.12
+Nodes (13): bold(), _color_on(), feedback(), host_for(), judge(), load_calls(), main(), merge() (+5 more)
 
 ### Community 178 - "Security assessment.annotated (14)"
 Cohesion: 0.17
 Nodes (11): abuse_case_analysis, reason, status, business_context_trace, applied_finding_count, component_coverage, fields_present, sha256 (+3 more)
 
 ### Community 179 - "results"
-Cohesion: 0.17
-Nodes (12): results, class, confidence, deviation, identities_used, limits_hit, observations, rationale (+4 more)
+Cohesion: 0.06
+Nodes (33): reason, status, cwe, id, instance, match_key, title, variant (+25 more)
 
 ### Community 180 - "to_html"
 Cohesion: 0.14
@@ -1154,8 +1183,8 @@ Cohesion: 0.24
 Nodes (11): AC-B-006: User keeps using a withdrawn right, §6.3 Session and Token Controls (Weak), §6.3.1 Anti-CSRF token on login form (Partial), CWE-384 Session Fixation, CWE-613 Insufficient Session Expiration, F-016: Login keeps the pre-authentication session ID at lower (High), F-068: User keeps using a withdrawn right (Medium), M-008: Manual review: verify User keeps using a withdrawn right at Token.php:57 (P3, effort Medium) (+3 more)
 
 ### Community 183 - "Verification (4)"
-Cohesion: 0.18
-Nodes (11): shown, elapsed_ms, facts, request, request_excerpt, response, response_excerpt, role (+3 more)
+Cohesion: 0.12
+Nodes (17): file, shown, steps, poc, elapsed_ms, facts, request, request_excerpt (+9 more)
 
 ### Community 184 - "Verification (5)"
 Cohesion: 0.18
@@ -1166,8 +1195,8 @@ Cohesion: 0.20
 Nodes (9): verifiable_cwes, class, cwe, may_require_state_change, name, notes, proof_method, technique (+1 more)
 
 ### Community 186 - "VER-010: Prove access-control findings by comparison"
-Cohesion: 0.26
-Nodes (18): Not tested findings (49) with reasons, Proof of concept excerpts with marked decisive parts and HAR evidence files, Headless proof browser, Proof of concept record per tested finding, VER-006: Select only verifiable finding classes, VER-010: Prove access-control findings by comparison, VER-022: Keep evidence reviewable, redacted and private, VER-034: Record a proof of concept for every tested finding (+10 more)
+Cohesion: 0.31
+Nodes (15): Not tested findings (49) with reasons, Proof of concept excerpts with marked decisive parts and HAR evidence files, Proof of concept record per tested finding, VER-006: Select only verifiable finding classes, VER-022: Keep evidence reviewable, redacted and private, VER-034: Record a proof of concept for every tested finding, VER-035: Show the successful exploit and its HTTP proof, VER-049: Prove injection that yields authenticated state (+7 more)
 
 ### Community 187 - "Security assessment dvwa standard 0.1.0 (15)"
 Cohesion: 0.22
@@ -1194,8 +1223,8 @@ Cohesion: 0.18
 Nodes (9): test_a_found_scope_file_that_cannot_be_used_blocks_and_is_not_replaced(), test_an_existing_report_is_not_asked_about_with_overwrite_or_resume(), test_an_unavailable_profile_blocks_before_any_question_and_names_the_option(), factory(), test_cancelling_at_any_question_contacts_nothing(), test_main_asks_nothing_without_a_terminal_or_with_the_flag(), test_non_interactive_runs_verify_with_the_options(), test_the_invocation_runs_the_same_settings() (+1 more)
 
 ### Community 194 - "_started"
-Cohesion: 0.17
-Nodes (11): _redact_all(), _shown(), _started(), test_a_block_cut_short_by_a_limit_shows_its_held_controls_before_the_stop(), test_a_control_shows_no_credential_value(), test_a_request_of_the_agent_after_a_block_shows_its_url_again(), test_a_second_round_with_other_answers_shows_each_of_its_controls(), test_a_step_says_in_plain_words_what_it_does_and_never_names_the_action() (+3 more)
+Cohesion: 0.13
+Nodes (12): _experiment(), _redact_all(), _shown(), _started(), test_a_block_cut_short_by_a_limit_shows_its_held_controls_before_the_stop(), test_a_control_shows_no_credential_value(), test_a_request_of_the_agent_after_a_block_shows_its_url_again(), test_a_second_round_with_other_answers_shows_each_of_its_controls() (+4 more)
 
 ### Community 195 - "Security assessment (16)"
 Cohesion: 0.22
@@ -1214,8 +1243,8 @@ Cohesion: 0.25
 Nodes (8): assets, classification, component_refs, description, id, name, component_id, relation
 
 ### Community 199 - "VER-011: Prove injection without exfiltration"
-Cohesion: 0.28
-Nodes (13): T-004 SQL injection in product search (confirmed, 2 variants, engine error), T-033 NoSQL injection in product reviews $where (confirmed, 2 variants), T-034 NoSQL injection in order tracking $where predicate (confirmed, 2 variants), Loopback callback listener, Test agent (model-driven), VER-011: Prove injection without exfiltration, VER-012: Prove traversal, redirect, and SSRF with harmless markers, VER-043: Leave the attack path to the test agent (+5 more)
+Cohesion: 0.46
+Nodes (8): T-004 SQL injection in product search (confirmed, 2 variants, engine error), T-033 NoSQL injection in product reviews $where (confirmed, 2 variants), T-034 NoSQL injection in order tracking $where predicate (confirmed, 2 variants), VER-011: Prove injection without exfiltration, VER-044: Verify injection through path inputs, VER-053: Prove injection by a returned marker or a triggering engine error, VER-054: Probe control characters before other injection forms, VER-055: Observe injection in text and HTML answers
 
 ### Community 200 - "Security assessment (19)"
 Cohesion: 0.25
@@ -1294,20 +1323,20 @@ Cohesion: 0.22
 Nodes (10): name, needs, runs-on, strategy, timeout-minutes, dry, strategy, fail-fast (+2 more)
 
 ### Community 219 - "plans_from"
-Cohesion: 0.09
-Nodes (30): replace(), load_plans(), plans_from(), supplement(), test_related_architecture_and_supplement_are_bounded(), test_variants_that_need_no_write_run_first(), ControllerWithPlan(), document() (+22 more)
+Cohesion: 0.15
+Nodes (18): plans_from(), _annotations(), test_loader_reads_every_finding(), test_recorded_verdicts_match_current_match_keys(), test_verifier_files_refer_to_this_report(), _verification(), ControllerWithPlan(), document() (+10 more)
 
 ### Community 220 - "test_own_access.py"
 Cohesion: 0.06
-Nodes (59): _created_ids(), test_the_assumption_names_the_restriction_of_the_own_resource_and_privileged_forms(), _change_controller(), changed(), _check(), _controller(), owned(), _pinned() (+51 more)
+Nodes (60): _created_ids(), _change(), _change_controller(), changed(), _check(), _controller(), owned(), _pinned() (+52 more)
 
 ### Community 221 - "agent/__init__.py"
-Cohesion: 0.20
-Nodes (9): test_a_mismatched_path_input_names_the_declared_template_and_input(), test_a_template_style_placeholder_is_refused_with_the_forms_that_work(), test_ambiguous_path_binding_is_rejected_at_declaration(), test_mismatched_operator_contract_refuses_path_input(), test_path_control_is_encoded_and_the_guard_sees_the_final_destination(), test_path_sql_controls_exercise_real_query_behavior(), target(), test_unmatched_path_inputs_send_nothing() (+1 more)
+Cohesion: 0.18
+Nodes (11): test_a_mismatched_path_input_names_the_declared_template_and_input(), test_a_template_style_placeholder_is_refused_with_the_forms_that_work(), test_ambiguous_path_binding_is_rejected_at_declaration(), test_mismatched_operator_contract_refuses_path_input(), test_path_control_is_encoded_and_the_guard_sees_the_final_destination(), test_path_inputs_outside_an_injection_experiment_name_the_way_out(), test_path_observations_only_change_one_declared_input(), test_path_sql_controls_exercise_real_query_behavior() (+3 more)
 
-### Community 222 - "browser.py"
-Cohesion: 0.10
-Nodes (16): send(), Abort, answer(), _chrome_binary(), execution_context(), Fulfil, _init_script(), _launch_chrome() (+8 more)
+### Community 222 - "test_browser.py"
+Cohesion: 0.12
+Nodes (24): Abort, answer(), Fulfil, _init_script(), keep(), on_route(), _wrapper_script(), _answer() (+16 more)
 
 ### Community 223 - "Security assessment dvwa standard 0.1.0 (22)"
 Cohesion: 0.40
@@ -1330,12 +1359,12 @@ Cohesion: 0.40
 Nodes (5): platform_security_settings, repositories, reason, selection, status
 
 ### Community 228 - "HostReply"
-Cohesion: 0.06
-Nodes (25): Planner, agent_registry(), failure(), FailureDebug, _message(), _where(), FakeHost, _plans() (+17 more)
+Cohesion: 0.07
+Nodes (17): _code(), failure(), FailureDebug, _message(), _now(), _sha256(), _where(), _plans() (+9 more)
 
-### Community 229 - "model_data"
-Cohesion: 0.22
-Nodes (9): credential_text(), _mask_text(), quoted(), model_data(), clean_text(), remember(), walk(), _body() (+1 more)
+### Community 229 - "entry"
+Cohesion: 0.07
+Nodes (24): send(), credential_text(), _as_bytes(), _body(), capture(), _content_type(), _elapsed_ms(), entry() (+16 more)
 
 ### Community 230 - "changelog"
 Cohesion: 0.06
@@ -1353,9 +1382,9 @@ Nodes (11): _ask(), _prompt(), test_a_allows_writes_for_the_rest_of_the_run_with
 Cohesion: 0.15
 Nodes (13): model, reasoning_effort, requested_model, model_configuration, architect_reviewer, secarch_renderer, stride_analyzer, model (+5 more)
 
-### Community 234 - "sso"
-Cohesion: 0.20
-Nodes (5): Apps, do_GET(), send(), _b64(), sso()
+### Community 234 - "test_source_reader.py"
+Cohesion: 0.12
+Nodes (21): SourceAccessError, _find_repo(), _repo(), _search_repo(), _search_repo_matches(), test_absolute_path_refused(), test_env_templates_and_ordinary_sources_stay_readable(), test_files_holding_secrets_are_refused() (+13 more)
 
 ### Community 235 - "evidence_verifier"
 Cohesion: 0.50
@@ -1397,9 +1426,9 @@ Nodes (4): post_stride_synthesizer, model, reasoning_effort, requested_model
 Cohesion: 0.50
 Nodes (4): recon_scanner, model, reasoning_effort, requested_model
 
-### Community 245 - "test_full_run_fixture.py"
-Cohesion: 0.39
-Nodes (5): _annotations(), test_loader_reads_every_finding(), test_recorded_verdicts_match_current_match_keys(), test_verifier_files_refer_to_this_report(), _verification()
+### Community 245 - "test_query_operators_travel_in_bracket_notation"
+Cohesion: 0.08
+Nodes (17): test_controls_built_on_a_credential_value_still_prove_injection(), next_step(), target(), test_expression_challenges_require_computed_results(), target(), test_literal_inputs_vs_query_operators(), target(), test_operator_controls_reach_a_store_without_eq() (+9 more)
 
 ### Community 246 - "Security assessment dvwa standard 0.1.0 (34)"
 Cohesion: 0.50
@@ -1421,17 +1450,17 @@ Nodes (4): ms_renderer, model, reasoning_effort, requested_model
 Cohesion: 0.08
 Nodes (25): reason, status, results, class, confidence, deviation, eligibility, identities_used (+17 more)
 
-### Community 251 - "system_prompt"
-Cohesion: 0.17
-Nodes (8): system_prompt(), _injection_ctx(), test_a_finding_prompt_carries_only_its_own_class(), test_a_nosql_finding_is_offered_the_javascript_predicate_form(), test_the_javascript_predicate_examples_of_the_prompt_pass_the_template_rule(), test_the_privileged_comparison_names_what_it_cannot_prove(), test_the_system_prompt_requires_no_plan_and_no_strategy(), test_the_system_prompt_steers_read_injection_to_the_automatic_controls()
+### Community 251 - "test_browser_evidence.py"
+Cohesion: 0.12
+Nodes (16): conclude(), attach_explanation(), capture_application(), recapture(), attach(), _write_har(), setup_capture(), test_an_executed_xss_with_its_screenshot_is_not_called_without_one() (+8 more)
 
 ### Community 252 - "test_access_without_credentials.py"
-Cohesion: 0.05
-Nodes (48): _offered_schema(), load_verifiable_cwes(), test_inconclusive_model_keeps_the_comparison_record_without_withheld_bodies(), _args(), _plan_step(), _qa_run(), plan(), target() (+40 more)
+Cohesion: 0.09
+Nodes (28): _offered_schema(), load_verifiable_cwes(), _args(), _change(), _plan_step(), _qa_run(), plan(), target() (+20 more)
 
-### Community 253 - "finding_ref"
-Cohesion: 0.25
-Nodes (8): cwe, id, instance, match_key, title, variant, variant_digest, finding_ref
+### Community 253 - "_marked"
+Cohesion: 0.07
+Nodes (15): _code_excerpt(), _CodeMarks, _image_excerpt(), _image_response(), _json_fields(), visit(), _located(), _marked() (+7 more)
 
 ### Community 254 - "Security assessment (35)"
 Cohesion: 0.50
@@ -1453,9 +1482,9 @@ Nodes (4): model, reasoning_effort, requested_model, architect_reviewer
 Cohesion: 0.50
 Nodes (4): model, reasoning_effort, requested_model, architecture_analyst
 
-### Community 259 - "Page"
-Cohesion: 0.10
-Nodes (4): Browser, Context, Page, Strict
+### Community 259 - "test_several_repositories.py"
+Cohesion: 0.14
+Nodes (17): _inventory(), load_plans(), qualified(), walk(), repository_labels(), _assessment(), _finding(), _service() (+9 more)
 
 ### Community 260 - "Security assessment.annotated (22)"
 Cohesion: 0.50
@@ -1510,12 +1539,12 @@ Cohesion: 0.67
 Nodes (3): unexamined_source, component, files
 
 ### Community 275 - "run"
-Cohesion: 0.18
-Nodes (9): _budget(), Host, run(), test_anything_else_fails(), test_no_call_beyond_the_one_allowed(), test_the_requested_step_passes_with_a_fixed_prompt_only(), test_verify_asks_the_model_one_fixed_prompt_before_the_first_finding(), test_verify_does_not_test_any_finding_when_the_model_test_fails() (+1 more)
+Cohesion: 0.16
+Nodes (9): _budget(), _Factory, Host, test_anything_else_fails(), test_no_call_beyond_the_one_allowed(), test_the_requested_step_passes_with_a_fixed_prompt_only(), test_verify_asks_the_model_one_fixed_prompt_before_the_first_finding(), test_verify_does_not_test_any_finding_when_the_model_test_fails() (+1 more)
 
 ### Community 276 - "worker_thread"
-Cohesion: 0.17
-Nodes (8): _calls_together(), _CappedHost, test_a_call_while_no_other_finding_is_under_test_may_use_the_whole_rest(), test_a_runs_first_calls_run_alone_and_set_the_share(), test_calls_a_host_stops_at_their_share_run_at_the_same_time(), test_calls_at_the_same_time_never_spend_past_the_ceiling(), test_calls_run_at_the_same_time_again_after_one_had_the_whole_rest(), test_near_the_ceiling_or_without_a_cap_calls_take_turns_with_the_whole_rest()
+Cohesion: 0.13
+Nodes (12): worker_thread(), _calls_together(), one(), _CappedHost, test_a_call_while_no_other_finding_is_under_test_may_use_the_whole_rest(), test_a_runs_first_calls_run_alone_and_set_the_share(), test_calls_a_host_stops_at_their_share_run_at_the_same_time(), test_calls_at_the_same_time_never_spend_past_the_ceiling() (+4 more)
 
 ### Community 277 - "End-to-end PoCs"
 Cohesion: 0.22
@@ -1562,8 +1591,8 @@ Cohesion: 0.11
 Nodes (18): at, confirmed, mode, authenticated, role, meta, authorization, contacted_target (+10 more)
 
 ### Community 289 - ".call"
-Cohesion: 0.28
-Nodes (6): _hide(), test_browser_check_refusals_become_tool_errors(), _ctx(), test_a_source_path_the_file_system_cannot_use_is_a_tool_error(), test_an_unreadable_source_file_is_a_tool_error(), test_the_agent_sees_an_oversized_answer_as_a_failed_request()
+Cohesion: 0.22
+Nodes (5): _ctx(), test_a_crashed_browser_is_a_tool_error_and_starts_again(), test_a_source_path_the_file_system_cannot_use_is_a_tool_error(), test_an_unreadable_source_file_is_a_tool_error(), test_the_agent_sees_an_oversized_answer_as_a_failed_request()
 
 ### Community 290 - "idor-orders/poc.sh"
 Cohesion: 0.33
@@ -1573,17 +1602,17 @@ Nodes (5): E2E_CUST_A_PASS, E2E_CUST_A_USER, E2E_CUST_B_PASS, E2E_CUST_B_USER, p
 Cohesion: 0.33
 Nodes (5): E2E_CUST_A_PASS, E2E_CUST_A_USER, E2E_CUST_B_PASS, E2E_CUST_B_USER, poc.sh script
 
-### Community 300 - ".redact"
-Cohesion: 0.22
-Nodes (4): plain_word(), _secret_vars(), text(), walk()
+### Community 300 - "_locked"
+Cohesion: 0.08
+Nodes (3): _locked(), plain_word(), _secret_vars()
 
 ### Community 301 - "run_poc.sh"
 Cohesion: 0.33
 Nodes (5): PORT, run_poc.sh script, TARGET, WINDOW_FROM, WINDOW_UNTIL
 
-### Community 302 - "steps"
-Cohesion: 0.33
-Nodes (6): file, steps, poc, decisive, line, step
+### Community 302 - "_run"
+Cohesion: 0.12
+Nodes (15): FakeHost, _login_tools(), _plans(), Resp, _run(), Target, test_a_401_that_a_new_login_does_not_change_logs_in_only_once(), test_a_failed_probe_logs_type_and_place_but_not_its_message() (+7 more)
 
 ### Community 303 - "LoopbackReceiver"
 Cohesion: 0.21
@@ -1598,8 +1627,8 @@ Cohesion: 0.11
 Nodes (18): name, ok, text, file, presentation, steps, why, composed_by (+10 more)
 
 ### Community 306 - "Requirements for AppSec Verifier (requirements.md)"
-Cohesion: 0.24
-Nodes (11): Cross-run keys per finding (normalized file and CWE), Requirements for AppSec Verifier (requirements.md), AppSec Analyzer (static assessment tool), Cross-run stable key (<normalized-file>|<cwe-family>), VER-007: Preserve the link to the finding, VER-021: Offer a result for the Analyzer to re-ingest, VER-037: Update an earlier report, VER-038: Write the assessment report with the verification results (+3 more)
+Cohesion: 0.27
+Nodes (10): Cross-run keys per finding (normalized file and CWE), AppSec Analyzer (static assessment tool), Cross-run stable key (<normalized-file>|<cwe-family>), VER-007: Preserve the link to the finding, VER-021: Offer a result for the Analyzer to re-ingest, VER-037: Update an earlier report, VER-038: Write the assessment report with the verification results, VER-058: Keep each run's results apart and private (+2 more)
 
 ### Community 307 - "test_anthropic_access_check_fails_with_a_fixed_reason"
 Cohesion: 0.29
@@ -1609,29 +1638,37 @@ Nodes (4): Models, _status_error(), test_anthropic_access_check_fails_with_a_fix
 Cohesion: 0.40
 Nodes (5): on, push, workflow_dispatch, branches, paths
 
-### Community 310 - "planning"
-Cohesion: 0.50
-Nodes (4): hypothesis, path, step, planning
+### Community 309 - "negative_ready"
+Cohesion: 0.11
+Nodes (19): negative_ready(), Goal and guardrails, Handover: fewer inconclusive results (2026-12-09), Next steps, Operator's targeted run, Queued after the full run of 2026-12-10, Results so far (Juice Shop, safe mode, Sonnet 5.5), Second full run of 2026-12-10 (+11 more)
 
-### Community 312 - "target_location"
-Cohesion: 0.67
-Nodes (3): target_location, source_file, source_line
+### Community 310 - "_run"
+Cohesion: 0.11
+Nodes (15): test_inconclusive_model_keeps_the_comparison_record_without_withheld_bodies(), _run(), test_a_configuration_served_without_login_is_confirmed_and_shows_what_anyone_can_read(), target(), test_a_confirmed_comparison_reads_as_the_same_answer_on_the_console_in_the_report_and_image(), target(), test_a_refused_request_without_credentials_confirms_nothing(), target() (+7 more)
 
-### Community 313 - "timing"
-Cohesion: 0.67
-Nodes (3): timing, finished, started
+### Community 311 - "engine_error_signature"
+Cohesion: 0.15
+Nodes (10): engine_error_signature(), test_a_constant_dbms_name_does_not_defeat_the_engine_error_proof(), rec(), test_a_generic_failure_is_not_an_engine_error(), test_a_javascript_predicate_template_joins_the_baseline_with_and_only(), test_a_query_layer_stack_confirms_only_with_the_break_balance_asymmetry(), rec(), test_a_query_layer_stack_without_a_message_is_an_engine_error() (+2 more)
 
-### Community 314 - "Analysis: why so many findings end inconclusive, and a different approach (2026-12-08)"
-Cohesion: 0.50
-Nodes (3): Analysis: why so many findings end inconclusive, and a different approach (2026-12-08), Proposed next steps (need a requirement first), Where an inconclusive result comes from
+### Community 312 - "ScriptedPlanner"
+Cohesion: 0.15
+Nodes (13): ScriptedPlanner, test_browser_source_can_supply_a_missing_request_and_reach_a_checked_proof(), target(), test_stored_workflow_uses_derived_creation_then_read_and_browser_proof(), target(), test_a_routeless_page_script_reaches_its_request_through_a_read_and_a_derivation(), target(), test_derived_input_drives_fresh_sql_controls_against_an_isolated_database() (+5 more)
+
+### Community 313 - ".check_available"
+Cohesion: 0.15
+Nodes (9): _isolation_problem(), _playwright_install_command(), test_check_available_names_what_is_missing_and_how_to_add_it(), test_check_available_refuses_when_chrome_cannot_be_isolated(), test_in_the_container_image_the_hint_points_outside_it(), test_isolation_probe_runs_unshare_with_the_namespace_flags(), test_the_install_command_fits_the_installation(), test_without_network_isolation_the_browser_is_unavailable() (+1 more)
+
+### Community 314 - "test_callback.py"
+Cohesion: 0.23
+Nodes (8): _auto_callback(), _callback_listener(), _plan(), test_a_local_target_without_a_callback_gets_one_on_a_free_loopback_port(), test_guard_refuses_the_listener_by_its_base_url_too(), test_guard_still_allows_the_target_beside_the_listener(), test_listener_is_prepared_only_for_ssrf_findings(), test_no_automatic_callback_otherwise()
 
 ### Community 315 - "cases"
 Cohesion: 0.14
 Nodes (14): cases, actor, blocking_mitigation_ids, chain_verdict, combined_risk, goal, id, matched_finding_ids (+6 more)
 
-### Community 316 - "_arithmetic"
-Cohesion: 0.40
-Nodes (3): test_status_only_answers_do_not_meet_arithmetic_proof(), _arithmetic(), test_each_computed_result_stands_as_a_whole_number_in_its_own_answer_only()
+### Community 316 - "argparse"
+Cohesion: 0.23
+Nodes (4): main(), main(), seed(), Shop
 
 ### Community 318 - "repositories"
 Cohesion: 0.14
@@ -1650,8 +1687,12 @@ Cohesion: 0.18
 Nodes (9): _refusal_facts(), model_refusals(), Guardrails (unchanged), Handover: intrusive Juice Shop runs and next levers (2026-12-12), Next steps, by expected gain, Open items, Operator setup, Results (Juice Shop, intrusive, 134 results) (+1 more)
 
 ### Community 328 - "Handover: sign-in in a browser the Verifier opens (2026-12-06)"
-Cohesion: 0.18
-Nodes (10): Decided with the maintainer, Goal, Handover: sign-in in a browser the Verifier opens (2026-12-06), Not in the first version, Open decision (ask first, before any VER wording), Rejected, with reasons, Requirements and documentation (show the wording before implementing), Tests (+2 more)
+Cohesion: 0.17
+Nodes (11): Decided with the maintainer, Design, Goal, Handover: sign-in in a browser the Verifier opens (2026-12-06), Not in the first version, Open decision (ask first, before any VER wording), Rejected, with reasons, Requirements and documentation (show the wording before implementing) (+3 more)
+
+### Community 329 - "find_form"
+Cohesion: 0.20
+Nodes (6): find_form(), _Forms, LoginForm, submission(), test_only_a_form_with_exactly_one_password_field_is_a_login_form(), test_submission_is_what_a_browser_sends_on_enter()
 
 ### Community 330 - "business_context_trace"
 Cohesion: 0.17
@@ -1673,17 +1714,17 @@ Nodes (10): Caveats / confounds, Goal, Guardrails (unchanged), Handover: PoC —
 Cohesion: 0.27
 Nodes (11): Abuse Cases (§9, verified attack chains), AC-B-001 User reads or changes data of another user or tenant (Fully viable), AC-B-005 User exceeds a limit or a one-time entitlement (Fully viable), AC-T-002 Bulk Data Exfiltration via Broken Object Authorization (Partially blocked), AC-T-007 Privileged Action via Prompt Injection into a Tool-Calling Model (Fully viable), F-002 Systemic missing object ownership checks across address, basket, coupon [High], F-036 Wallet top-up accepts unvalidated attacker-chosen balance [High], F-038 Chatbot accepts client-supplied message roles and history [High] (+3 more)
 
-### Community 335 - "failure_debug.py"
-Cohesion: 0.29
-Nodes (4): _code(), _now(), run_identity(), _sha256()
-
 ### Community 336 - "test_openai_access_check_fails_with_a_fixed_reason"
 Cohesion: 0.50
 Nodes (3): test_openai_access_check_fails_with_a_fixed_reason(), test_openai_access_check_sends_the_key_only_to_the_models_endpoint(), get()
 
-### Community 337 - "Handover: images in the reports and a visible missing proof browser (2026-12-06)"
-Cohesion: 0.22
-Nodes (8): Checks, Decided with the maintainer, Handover: images in the reports and a visible missing proof browser (2026-12-06), Status, Trigger, Work packages, WP1: say before the run that there will be no images (message change, no requirement), WP3: the suite runs the Verifier with a browser (repository appsec-analyzer-test)
+### Community 337 - "Path"
+Cohesion: 0.11
+Nodes (17): annotated_name(), copy_figures(), _data_uri(), _md_figure(), _read_bounded(), _write_bytes_atomically(), Causes (verified), Checks (+9 more)
+
+### Community 338 - "parametrize"
+Cohesion: 0.20
+Nodes (7): screenshot_option(), observed_values(), test_a_page_observation_marks_only_values_it_read(), test_evidence_files_are_named_after_the_finding_and_its_title(), test_screenshot_option_accepts_known_classes(), test_screenshot_option_refuses_anything_else(), test_session_screenshot_selection_and_console_plan()
 
 ### Community 339 - "file"
 Cohesion: 0.43
@@ -1697,9 +1738,9 @@ Nodes (8): cwe, id, instance, match_key, title, variant, variant_digest, finding
 Cohesion: 0.25
 Nodes (8): summary, blocked, confirmed, inconclusive, not_attempted, not_reproducible, shown_without_exploit, total
 
-### Community 342 - "eligibility"
-Cohesion: 0.67
-Nodes (3): reason, status, eligibility
+### Community 342 - "_verify"
+Cohesion: 0.20
+Nodes (7): test_test_all_tests_them_anyway(), test_the_settings_name_the_report_and_only_overwrite_replaces_it(), test_verify_shows_the_test_plan_and_does_not_test_what_this_run_cannot_confirm(), test_when_nothing_can_be_tested_nothing_is_contacted_or_written(), test_without_the_proof_browser_the_settings_say_what_the_run_loses(), missing(), _verify()
 
 ### Community 343 - "steps"
 Cohesion: 0.29
@@ -1720,6 +1761,10 @@ Nodes (7): cost_limit_usd, max_attempts, max_calls, max_duration_s, max_requests
 ### Community 347 - "technical_review"
 Cohesion: 0.29
 Nodes (7): technical_review, inspected_steps, issues, reason, reviews, rounds, status
+
+### Community 348 - "_negative_fixture"
+Cohesion: 0.24
+Nodes (5): _neg_ctx(), _negative_fixture(), test_no_negative_is_named_for_one_context_or_for_controls_that_answer_differently(), test_the_experiment_feedback_names_a_negative_the_recorded_experiments_meet(), test_the_steps_that_already_meet_a_negative_verdict_are_named_without_a_plan_that_cannot_carry_it()
 
 ### Community 349 - "evidence"
 Cohesion: 0.33
@@ -1857,6 +1902,42 @@ Nodes (3): opt_in_actors_not_enabled, id, scope_note
 Cohesion: 0.67
 Nodes (3): unexamined_source, component, files
 
+### Community 387 - "parametrize"
+Cohesion: 0.22
+Nodes (7): _ready(), test_a_comparison_without_the_full_contrast_stays_inconclusive(), test_any_account_allows_the_comparison_except_for_an_idor(), test_the_comparison_supports_no_negative_verdict(), test_the_feedback_after_the_comparison_agrees_with_the_proof_check(), test_the_feedback_names_an_operator_rule_that_allows_the_access(), test_the_random_path_sits_next_to_the_finding()
+
+### Community 388 - "test_effort_poc.py"
+Cohesion: 0.15
+Nodes (11): _fake(), FakeShop, _run(), test_seeding_gives_the_account_an_order_and_a_complaint_and_fills_only_an_empty_basket(), test_seeding_reports_a_wrong_password_and_a_failed_checkout(), test_the_assessment_is_that_of_the_newest_run_against_the_same_target_with_all_the_ids(), test_the_comparison_reads_the_runs_of_the_runner_per_level_class_and_finding(), test_the_comparison_takes_a_findings_best_variant_and_skips_untested_findings() (+3 more)
+
+### Community 390 - "xss_frame"
+Cohesion: 0.25
+Nodes (5): xss_frame(), test_xss_frame_draws_the_kind_of_dialog_that_ran(), test_xss_frame_draws_the_recorded_dialog_and_escapes_every_text(), test_xss_frame_highlights_the_marker_parts_and_says_the_framed_dialog_proves_execution(), test_xss_frame_without_a_dialog_draws_none()
+
+### Community 391 - "proof_ready"
+Cohesion: 0.29
+Nodes (5): proof_ready(), Where the levers are in this run, test_proof_ready_for_open_redirect_and_never_for_access_control(), test_proof_ready_for_xss_keeps_the_route_and_echo_rules_of_the_proof_check(), test_proof_ready_reports_code_checked_signals_only()
+
+### Community 392 - "Handover: reasoning effort per weakness class — PoC plan (2026-12-12)"
+Cohesion: 0.29
+Nodes (5): 1. What is settled, 2. What was built (branch `claude/exciting-carson-ryhmve`), 3. The PoC: effort per weakness class, live, 4. Other open items, Handover: reasoning effort per weakness class — PoC plan (2026-12-12)
+
+### Community 393 - "Handover: effort PoC, runner built, first trial on the operator's machine (2026-12-12)"
+Cohesion: 0.29
+Nodes (7): 1. The question, 2. What was built (all on the branch, offline tests in `tests/test_effort_poc.py`, 8 pass), 3. State on the operator's machine (as of this handover), 4. Next steps, 5. Notes for the session, Handover: effort PoC, runner built, first trial on the operator's machine (2026-12-12), test_unavailable_names_what_is_missing()
+
+### Community 394 - "Handover: Verifier gegen Test-Apps verbessern"
+Cohesion: 0.29
+Nodes (6): Fakten zur Umgebung (Cloud-Session), Handover: Verifier gegen Test-Apps verbessern, Kommunikation, Offen und blockiert, Was gebaut ist (`e2e/`, siehe `e2e/README.md`), Ziel des Nutzers
+
+### Community 395 - "assessment_errors"
+Cohesion: 0.33
+Nodes (5): assessment_errors(), _rule(), context_errors(), test_context_survives_intake_and_can_be_read_separately(), test_malformed_context_is_rejected()
+
+### Community 398 - "parametrize"
+Cohesion: 0.40
+Nodes (3): test_guard_never_lets_the_verifier_reach_the_listener(), test_loopback_callback_is_accepted(), test_unsafe_or_incomplete_callback_is_refused()
+
 ## Ambiguous Edges - Review These
 - `result/verification.yaml` → `appsec-assessment.yaml (assessment input)`  [AMBIGUOUS]
   examples/juice-shop/result/verification.md · relation: semantically_similar_to
@@ -1887,22 +1968,22 @@ Nodes (3): unexamined_source, component, files
 
 ## Knowledge Gaps
 - **208 isolated node(s):** `E2E_CUST_A_PASS`, `E2E_CUST_A_USER`, `E2E_CUST_B_PASS`, `E2E_CUST_B_USER`, `E2E_CUST_A_PASS` (+203 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 3632 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **37 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 3635 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **38 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `AgentProbe` connect `AgentProbe` to `Agent tools tests`, `test_hosts.py`, `Request derivation tests`, `test_evidence_review.py`, `test_planning_changes.py`, `test_poc.py`, `Run budget and limits`, `test_browser.py`, `Run progress tests`, `test_controller.py`, `test_report.py`, `test_cost_followup.py`, `test_priority1_coverage.py`, `_login_ctx`, `HTML login`, `Guarded HTTP client and probes`, `Tests existing record`, `Tests host anthropic`, `loop.py`, `Script`, `Tests technical review`, `test_priority1_coverage.py`, `plans_from`, `sqlite3`, `agent/__init__.py`, `test_own_access.py`, `HostReply`, `Tests name test`, `_page_ctx`, `replace`, `test_access_without_credentials.py`, `test_late_model_response_cannot_read_source`?**
-  _High betweenness centrality (0.021) - this node is a cross-community bridge._
+- **Why does `Resp` connect `Agent tools tests` to `Request derivation tests`, `test_several_repositories.py`, `cli.py`, `test_evidence_review.py`, `test_planning_changes.py`, `Run budget and limits`, `test_controller.py`, `test_cost_followup.py`, `Script`, `test_priority1_coverage.py`, `_login_ctx`, `Tests existing record`, `Script`, `Tests technical review`, `_run`, `ScriptedPlanner`, `Tests earlier confirmations`, `AgentProbe`, `test_access_without_credentials.py`, `plans_from`, `test_engine_error_confirms_nosql_injection`, `test_own_access.py`, `agent/__init__.py`, `Tests name test`, `_page_ctx`, `test_query_operators_travel_in_bracket_notation`, `test_access_without_credentials.py`?**
+  _High betweenness centrality (0.026) - this node is a cross-community bridge._
 - **Are the 2 inferred relationships involving `AgentProbe` (e.g. with `LimitExceeded` and `test_a_write_proof_runs_through_the_loop_and_changes_only_the_created_record()`) actually correct?**
   _`AgentProbe` has 2 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `E2E_CUST_A_PASS`, `E2E_CUST_A_USER`, `E2E_CUST_B_PASS` to the rest of the system?**
   _208 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `Agent tools tests` be split into smaller, more focused modules?**
-  _Cohesion score 0.03078833022967101 - nodes in this community are weakly interconnected._
-- **Why does `Limits` connect `Run budget and limits` to `Agent tools tests`, `test_hosts.py`, `cli.py`, `test_preflight_checks.py`, `test_evidence_review.py`, `test_planning_changes.py`, `test_poc.py`, `test_browser.py`, `Run progress tests`, `test_controller.py`, `run`, `worker_thread`, `test_parallel.py`, `Auth flow tests`, `GuardedHttpClient`, `Endpoint`, `Recorder`, `Browser live tests`, `test_report.py`, `test_failure_handling.py`, `.call`, `Test accounts`, `ProbeResult`, `HTML login`, `Guided run`, `run_verification`, `Guarded HTTP client and probes`, `Tests host anthropic`, `OpenAIHost`, `Tests technical review`, `test_httpx_transport.py`, `Browser`, `Tests auth`, `Tests earlier confirmations`, `Target`, `test_host_kimi.py`, `httpx_transport.py`, `HostReply`, `Tests login program`, `test_actionlog.py`, `test_budget_prompt.py`, `test_late_model_response_cannot_read_source`?**
-  _High betweenness centrality (0.019) - this node is a cross-community bridge._
+  _Cohesion score 0.03168831168831169 - nodes in this community are weakly interconnected._
+- **Why does `AgentProbe` connect `Guarded HTTP client and probes` to `Agent tools tests`, `test_hosts.py`, `Request derivation tests`, `test_evidence_review.py`, `test_planning_changes.py`, `test_poc.py`, `Run budget and limits`, `_ctx`, `Run progress tests`, `test_controller.py`, `test_cost_followup.py`, `Script`, `test_priority1_coverage.py`, `_login_ctx`, `HTML login`, `Tests existing record`, `Tests host anthropic`, `loop.py`, `Script`, `Tests technical review`, `_run`, `ScriptedPlanner`, `AgentProbe`, `test_priority1_coverage.py`, `HostReply`, `hosts.py`, `plans_from`, `test_engine_error_confirms_nosql_injection`, `test_own_access.py`, `test_browser.py`, `agent/__init__.py`, `Tests name test`, `_page_ctx`, `test_query_operators_travel_in_bracket_notation`, `test_access_without_credentials.py`?**
+  _High betweenness centrality (0.021) - this node is a cross-community bridge._
 
 ### Low-confidence Hints
 _AMBIGUOUS edges — the extractor was unsure. Verify before acting on these._
