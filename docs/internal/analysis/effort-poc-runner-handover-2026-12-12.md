@@ -89,7 +89,14 @@ verify --assessment … --url http://127.0.0.1:3000 --account jim@juice-sh.op=JI
    were inconclusive in the recorded 2026-12-09 run; T-072 inconclusive at `low` in the trial.
 3. **Full run started** by the operator on their machine, on `claude/peaceful-mccarthy-u5fmxg`:
    `e2e/juice_effort_poc.sh full T-037,T-038,T-054,T-058,T-072,T-130,T-131,T-135,T-137` (6 runs, at most $90,
-   about 1–3 h). **No result yet**: ask for `effort-poc/compare.md`. Interrupted? Same command again continues.
+   about 1–3 h).  Interrupted? Same command again continues.
+   **Round 1 result** (r1-low, r1-medium, r1-high; round 2 missing, unclear whether still running or stopped):
+   confirmed low 3 (T-054, T-037, T-038), medium 3 (T-054, T-037, T-072), high 0. USD/finding low 0.35, medium
+   0.54, high 0.27; min/finding 1.6 / 3.2 / 1.9; out tok/call 766 / 1371 / 1209. **high is not usable yet**: 6 of
+   9 findings stopped with `stagnation` after 5–11 steps (none at low or medium): `agent/controller.py` stops at 6
+   failures, the same failure 3 times, or an exhausted repetition allowance. Suspected cause: high's answers fail
+   the step schema more often. Asked the operator for the stop reasons and refused steps of
+   `effort-poc/r1-high/agent-log.jsonl`. CWE-639/862 findings other than T-054 stayed inconclusive at every level.
 4. **Evaluate** `effort-poc/compare.md` (or `effort_compare.py --json`): per class, does `medium`/`high` confirm
    what `low` does not; cost and minutes per finding per level; reviews vs steps. Two rounds per level only; treat
    a single differing verdict as noise unless both rounds agree.
