@@ -232,3 +232,13 @@ def test_the_assessment_is_that_of_the_newest_run_against_the_same_target_with_a
     assert finder.find("http://localhost:8080", {"T-072"}, runs) == str(dvwa)
     assert finder.find("http://localhost:8080", {"T-130"}, runs) is None           # dvwa lacks T-130
     assert finder.find("http://localhost:3001", {"T-072"}, runs) is None
+
+
+def test_without_a_fitting_run_the_fallback_is_taken_only_if_it_has_the_ids(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(finder, "data_base", lambda: tmp_path / "no-runs")
+    juice = FIXTURE / "assessment/appsec-assessment.yaml"
+    assert finder.main(["http://localhost:3000", "T-072,T-130", "--fallback", str(juice)]) == 0
+    out = capsys.readouterr()
+    assert out.out.strip() == str(juice.resolve()) and "recorded Juice Shop assessment" in out.err
+    assert finder.main(["http://localhost:3000", "T-999", "--fallback", str(juice)]) == 1
+    assert finder.main(["http://localhost:3000", "T-072"]) == 1

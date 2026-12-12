@@ -49,7 +49,10 @@ verify --assessment … --url http://127.0.0.1:3000 --account jim@juice-sh.op=JI
   (`data_base()` already ends in `appsec-verifier/runs`), fixed; (2) it then took the newest run's assessment,
   which was a DVWA one (`~/appsec-analyzer-examples/dvwa2/security-assessment.yaml`), so verify stopped with "No
   finding matches the selection" (nothing contacted, no cost). Now `e2e/find_assessment.py` takes the newest run
-  against the same host and port whose assessment lists every requested id among its `threats`. Reset and seeding
+  against the same host and port whose assessment lists every requested id among its `threats`; without such a
+  run it falls back to the recorded Juice Shop assessment in `tests/fixtures/full-run/juice-shop-20261209/`
+  (byte-identical to the operator's copy in the appsec-analyzer repo). On the operator's machine no earlier run
+  fitted (the Juice Shop runs there name another path or target), so the fallback is what the trial uses. Reset and seeding
   worked on the operator's machine (container `xenodochial_tharp`). The operator keeps the passwords in
   `VERIFIER_JIM_PASS`, `VERIFIER_BENDER_PASS`, `VERIFIER_ADMIN_PASS`; the wrapper reads them when `JIM_PW` etc. are
   not set.
@@ -73,7 +76,9 @@ verify --assessment … --url http://127.0.0.1:3000 --account jim@juice-sh.op=JI
    assessment picked (`ASSESSMENT`; the script prints the one it uses), login URL, a Verifier-side refusal.
 2. **Choose the findings** for `full` with the operator: 8–10, mixed across classes, that came close to a
    confirmation before and are not gated by a challenge flag (`GET /api/Challenges/`) or missing test data.
-   Candidates: T-072, T-130, T-137 (access control), plus injection, XSS and open-redirect findings from
+   Candidates in the recorded 2026-12-09 assessment: T-072 (open redirect, `routes/redirect.ts`, CWE-601; not
+   access control as `effort-poc-handover-2026-12-12.md` says), T-130, T-131 (CWE-639), T-135, T-137
+   (CWE-862), plus injection and XSS findings from
    `inconclusive-causes-juice-2026-12-09.md`. IDs are those of the operator's assessment; verify them against it.
 3. **Full run** on the operator's machine: `e2e/juice_effort_poc.sh full <ids>` (6 runs, at most $90; about
    1–3 h). Interrupted? Same command again continues.

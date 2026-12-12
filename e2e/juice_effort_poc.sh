@@ -12,7 +12,8 @@
 #   JUICE_CONTAINER  its Docker container (default: the running container whose image names juice-shop)
 #   JUICE_RESET_CMD  a command that restarts Juice Shop instead of `docker restart` (e.g. without Docker)
 #   ASSESSMENT       the appsec-assessment.yaml (default: that of the newest earlier Verifier run against JUICE_URL
-#                    whose assessment holds all the finding ids asked for)
+#                    whose assessment holds all the finding ids asked for, else the recorded Juice Shop assessment
+#                    in tests/fixtures/full-run/juice-shop-20261209/)
 #   JIM_PW, BENDER_PW, ADMIN_PW
 #                    passwords of jim@, bender@ and admin@juice-sh.op; else taken from VERIFIER_JIM_PASS,
 #                    VERIFIER_BENDER_PASS, VERIFIER_ADMIN_PASS; else asked hidden
@@ -106,7 +107,8 @@ reset() {
 find_assessment() {
   local py="$1" ids="$2"
   if [ -n "${ASSESSMENT:-}" ]; then echo "$ASSESSMENT"; return; fi
-  "$py" "$repo/e2e/find_assessment.py" "$url" "$ids"
+  "$py" "$repo/e2e/find_assessment.py" "$url" "$ids" \
+    --fallback "$repo/tests/fixtures/full-run/juice-shop-20261209/assessment/appsec-assessment.yaml"
 }
 
 run_poc() {
