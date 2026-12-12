@@ -156,7 +156,8 @@ verify --assessment … --url http://127.0.0.1:3000 --account jim@juice-sh.op=JI
    course" per finding in the HTML report, a timeline of plan → attempt → check (✓/✗ in plain words, see 3) →
    reaction → result; the console in the same words, shorter. The model's notes must be marked as its own
    statements, not evidence: verdicts rest on recorded steps, never on the model's words (`verify/report.py`).
-   Sketch for T-038:
+   Draft page (English, private to the operator until shared): https://claude.ai/artifact/PGYVzfXXTYJdWJPsh6QCmC
+   (timeline with agent notes, Verifier checks in plain words, a toggle for the checks' own wording). Sketch for T-038:
 
    ```
    T-038 · NoSQL injection in order tracking · GET /rest/track-order/:id
