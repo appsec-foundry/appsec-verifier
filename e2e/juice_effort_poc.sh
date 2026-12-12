@@ -104,7 +104,7 @@ import sys
 from pathlib import Path
 import yaml
 from appsec_verifier.run_dirs import data_base
-reports = sorted((data_base() / "appsec-verifier" / "runs").glob("*/*/verification.yaml"),
+reports = sorted(data_base().glob("*/*/verification.yaml"),     # data_base() is <data>/appsec-verifier/runs
                  key=lambda p: p.stat().st_mtime, reverse=True)
 for report in reports:
     try:
@@ -132,7 +132,7 @@ run_poc() {
   [ -f "$repo/e2e/effort_poc.py" ] || die "e2e/effort_poc.py is missing; switch to the branch that has it"
 
   say "Assessment"
-  assessment="$(find_assessment "$py")" || die "no earlier run names an assessment that still exists; set ASSESSMENT=/path/to/appsec-assessment.yaml"
+  assessment="$(find_assessment "$py")" || die "no earlier run in $("$py" -c 'from appsec_verifier.run_dirs import data_base; print(data_base())') names an assessment that still exists; set ASSESSMENT=/path/to/appsec-assessment.yaml"
   [ -f "$assessment" ] || die "assessment not found: $assessment"
   echo "$assessment"
 
