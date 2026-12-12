@@ -65,3 +65,11 @@ quick check; `make model-probe-full` takes one per finding. `SAMPLE` (a number, 
 options of `e2e/model_probe.py`. A model is `PROFILE:MODEL` or a bare id (`claude-*` uses `claude`, others
 `codex-cli`). `make model-probe-copilot` adds the Copilot models in `COPILOT_MODELS`. `make model-probe-add RUN=…/failed-findings.json` adds a run's calls to the corpus, each once.
 The corpus holds what the model received; check a new run for data that must not be committed before adding it.
+
+## Effort PoC
+
+`e2e/effort_poc.py` runs the Verifier on the same findings once per reasoning effort (`--levels low,medium,high`,
+`default` for none) against a target the operator runs, and `e2e/effort_compare.py DIR` compares the runs'
+verdicts, cost, time and output tokens per class and finding. Only the findings in `--ids` are tested; the
+verify options after `--` must include `--cost-limit`. See the module docstrings and
+`docs/internal/analysis/effort-poc-handover-2026-12-12.md` for the full command.
