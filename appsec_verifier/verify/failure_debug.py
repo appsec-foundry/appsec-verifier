@@ -134,6 +134,7 @@ def run_identity(*, verifier_version: str, agent: dict, assessment: Path, target
         "profile": agent.get("profile"),
         "model": agent.get("model"),
         "runtime": agent.get("runtime"),
+        "effort": agent.get("effort"),
         "mode": "safe" if safe else "intrusive",
         "read_only": bool(read_only),
         "target": target,

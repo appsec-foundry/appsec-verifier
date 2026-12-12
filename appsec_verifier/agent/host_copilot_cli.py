@@ -44,6 +44,8 @@ class CopilotCliHost:
     label = "Copilot CLI"
     profile = "copilot-cli"
     api_billing = False     # subscription: no cost is reported
+    EFFORTS = ("low", "medium", "high")   # the operator may choose one per run (VER-023)
+    effort = REASONING_EFFORT
 
     def __init__(self, binary: str, version: str, *, model: str, environ, run=run_process):
         self.binary, self.version, self.model = binary, version, model
@@ -82,7 +84,7 @@ class CopilotCliHost:
             "--available-tools",                # given without a list: no tools
             "--secret-env-vars", "COPILOT_GITHUB_TOKEN,GH_TOKEN,GITHUB_TOKEN",
             "--model", self.model,
-            "--reasoning-effort", REASONING_EFFORT,
+            "--reasoning-effort", self.effort,
             "--max-ai-credits", str(MAX_AI_CREDITS),
             "--log-level", "none", "--log-dir", str(cwd / "logs"),
             "--silent", "--output-format", "text",

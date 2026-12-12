@@ -219,8 +219,8 @@ def test_the_run_identity_names_only_selected_fields(tmp_path):
     agent = {"profile": "claude", "model": "m", "runtime": "Claude CLI 2.1", "auth": "login", "check": "x"}
     run = run_identity(verifier_version="1.0", agent=agent, assessment=assessment, target=BASE, safe=True,
                        read_only=True)
-    assert set(run) == {"started", "verifier_version", "profile", "model", "runtime", "mode", "read_only", "target",
-                        "assessment", "assessment_sha256"}
+    assert set(run) == {"started", "verifier_version", "profile", "model", "runtime", "effort", "mode", "read_only",
+                        "target", "assessment", "assessment_sha256"}
     assert run["mode"] == "safe" and len(run["assessment_sha256"]) == 64
 
 

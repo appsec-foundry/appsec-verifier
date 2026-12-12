@@ -720,8 +720,8 @@ def _build_planner_factory(args, environ=None, *, check_access: bool = True):
         raise ProfileError(f"--cost-limit is not available with {profile}, which reports no cost; "
                            "bound the run with --max-calls and --max-duration")
     try:
-        return resolve(profile, model=args.model, environ=os.environ if environ is None else environ,
-                       check_access=check_access)
+        return resolve(profile, model=args.model, effort=getattr(args, "effort", None),
+                       environ=os.environ if environ is None else environ, check_access=check_access)
     except HostUnavailable as exc:
         raise ProfileError(f"{profile}: {exc}") from exc
 
@@ -2103,7 +2103,9 @@ def _verify_settings(st, assessment, target, scope, sel, limits, safe, read_only
         ("Mode", "safe: only GET, HEAD and OPTIONS" if safe else
          f"intrusive · {'read-only' if read_only else 'state-changing'}", "ok" if safe else "warn"),
         # The profile's own check is not repeated: the pre-flight model test shows whether the model answers.
-        ("Profile", " · ".join(v for v in (agent_info.get(k) for k in ("profile", "model", "runtime", "auth")) if v)),
+        ("Profile", " · ".join(v for v in (*(agent_info.get(k) for k in ("profile", "model")),
+                                           agent_info.get("effort") and f"effort {agent_info['effort']}",
+                                           *(agent_info.get(k) for k in ("runtime", "auth"))) if v)),
         ("Limits", f"{cost} · ≤ {limits.max_calls} model calls · ≤ {limits.max_requests} requests · ≤ "
                    + (f"{seconds // 60} min" if seconds % 60 == 0 else f"{seconds} s") + f" · {rate}"),
         # VER-065: findings that may send write requests are tested alone, so an intrusive run tests one at a time.
@@ -2386,6 +2388,8 @@ _PROFILE_CHOICES = ["claude", "codex-cli", "copilot-cli", "codex", "anthropic-ap
 _PROFILE_HELP = ("claude (Claude CLI, default when interactive), codex-cli (ChatGPT login), copilot-cli "
                  "(Copilot login), codex (OPENAI_API_KEY), anthropic-api (ANTHROPIC_API_KEY), "
                  "kimi (MOONSHOT_API_KEY)")
+_EFFORT_HELP = ("reasoning effort of an agent CLI profile for this run: low, medium or high, with claude also xhigh "
+                "or max (default: claude the CLI's own, codex-cli and copilot-cli medium)")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -2443,6 +2447,7 @@ def build_parser() -> argparse.ArgumentParser:
                     help="show the test plan verify --allow-intrusive would run; sends no write request")
     pf.add_argument("--profile", choices=_PROFILE_CHOICES, metavar="PROFILE", help=f"model profile: {_PROFILE_HELP}")
     pf.add_argument("--model", help="model of the profile (default: the profile's model)")
+    pf.add_argument("--effort", metavar="LEVEL", help=_EFFORT_HELP)
     pf.add_argument("--offline", action="store_true",
                     help="contact nothing: neither the target, its login endpoints, nor the model provider")
     pf.add_argument("--test-model", action="store_true",
@@ -2612,6 +2617,7 @@ def _add_run_options(vf: argparse.ArgumentParser, *, guided: bool) -> None:
         help=f"{_PROFILE_HELP}; required with --non-interactive",
     )
     model.add_argument("--model", help="model of the profile (default: the profile's model)")
+    model.add_argument("--effort", metavar="LEVEL", help=_EFFORT_HELP)
 
     lim = vf.add_argument_group("limits", "Without these, the values in data/limits.yaml apply.")
     lim.add_argument("--cost-limit", type=float, metavar="USD", help="spending limit for model calls")

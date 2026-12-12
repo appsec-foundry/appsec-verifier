@@ -42,6 +42,11 @@ properties:
       model:
         type: [string, "null"]
         description: Reasoning model used by the verification agent.
+      model_effort:
+        type: string
+        description: |
+          Reasoning effort sent to an agent CLI profile (VER-023); absent where
+          the CLI's own default applied or the profile has none.
       profile:
         enum: [claude, codex-cli, copilot-cli, codex, anthropic-api, kimi, null]
         description: |
