@@ -7,8 +7,8 @@ MOONSHOT_REGION names (`global`, the default, or `cn`), with no tools and
 structured output for the step schema. Redirects are not followed, so the key
 only ever goes to that endpoint. The cost is computed from the reported token
 usage at the installed catalog prices (data/kimi-model-catalog.yaml) and
-charged against the USD ceiling (VER-015); a model without a price there is
-refused. `check_access` reads the model's metadata once, without generating,
+charged against the USD ceiling (VER-015); KIMI_MODEL_CATALOG can name a YAML
+file that adds models or replaces prices. A model without a price is refused. `check_access` reads the model's metadata once, without generating,
 for the pre-flight check (VER-032).
 """
 
@@ -26,25 +26,59 @@ from .steps import STEP_SCHEMA, strict_json
 # The only origins the key is sent to; MOONSHOT_REGION chooses one, nothing else can.
 BASE_URLS = {"global": "https://api.moonshot.ai/v1", "cn": "https://api.moonshot.cn/v1"}
 DEFAULT_REGION = "global"
-DEFAULT_MODEL = "kimi-k2.5"
+DEFAULT_MODEL = "kimi-k3"
 MAX_TOKENS = 16_000
 # finish_reason -> the stop names the other hosts use (STOP_FAILURES); anything else is no answer.
 _STOPS = {"length": "max_tokens", "content_filter": "refusal"}
 
 
-def catalog_prices(name: str) -> tuple[str, dict]:
-    """The model's id and prices from the installed catalog, or HostUnavailable: a model
-    whose cost cannot be counted is not used."""
+REQUIRED_PRICES = ("input_usd_per_million", "output_usd_per_million", "cache_read_usd_per_million")
+OPTIONAL_PRICES = ("cache_write_usd_per_million",)
+CATALOG_ENV = "KIMI_MODEL_CATALOG"
+
+
+def _load_catalog(path, origin: str) -> tuple[dict, dict]:
+    try:
+        with open(path, encoding="utf-8") as fh:
+            catalog = yaml.safe_load(fh) or {}
+    except (OSError, yaml.YAMLError):
+        raise HostUnavailable(f"{origin} cannot be read as YAML") from None
+    aliases, models = (catalog.get("aliases") or {}, catalog.get("models") or {}) if isinstance(catalog, dict) else (0, 0)
+    if not isinstance(aliases, dict) or not isinstance(models, dict):
+        raise HostUnavailable(f"{origin} needs mappings `aliases` and `models`")
+    for name, entry in models.items():
+        check_model_name(name)
+        prices = entry if isinstance(entry, dict) else {}
+        if any(not _price(prices.get(k)) for k in REQUIRED_PRICES) or any(
+                k in prices and not _price(prices[k]) for k in OPTIONAL_PRICES):
+            raise HostUnavailable(f"{origin}: model {name!r} needs non-negative "
+                                  f"{', '.join(REQUIRED_PRICES)} (and optionally {OPTIONAL_PRICES[0]})")
+    return aliases, models
+
+
+def _price(value) -> bool:
+    return type(value) in (int, float) and value >= 0 and value == value and value != float("inf")
+
+
+def catalog_prices(name: str, environ=None) -> tuple[str, dict]:
+    """The model's id and prices, or HostUnavailable: a model whose cost cannot be
+    counted is not used. The installed catalog lists every model Moonshot prices;
+    a YAML file named by KIMI_MODEL_CATALOG, in the same form, adds models and
+    aliases or replaces their prices, so a new Kimi model needs no new release."""
     check_model_name(name)
-    with open(resource_root() / "data" / "kimi-model-catalog.yaml", encoding="utf-8") as fh:
-        catalog = yaml.safe_load(fh) or {}
-    model = (catalog.get("aliases") or {}).get(name, name)
-    entry = (catalog.get("models") or {}).get(model)
+    aliases, models = _load_catalog(resource_root() / "data" / "kimi-model-catalog.yaml",
+                                    "data/kimi-model-catalog.yaml")
+    extra = (environ or {}).get(CATALOG_ENV)
+    if extra:
+        more_aliases, more_models = _load_catalog(extra, CATALOG_ENV)
+        aliases, models = {**aliases, **more_aliases}, {**models, **more_models}
+    model = aliases.get(name, name)
+    entry = models.get(model)
     if not isinstance(entry, dict):
-        known = sorted({*(catalog.get("aliases") or {}), *(catalog.get("models") or {})})
-        raise HostUnavailable(f"model {name!r} has no price in data/kimi-model-catalog.yaml "
+        known = sorted({*aliases, *models})
+        raise HostUnavailable(f"model {name!r} has no price in data/kimi-model-catalog.yaml or {CATALOG_ENV} "
                               f"({', '.join(known)}), so its cost cannot be counted")
-    return model, entry
+    return check_model_name(model), entry
 
 
 def _post(url: str, headers: dict, body: dict, timeout: float) -> tuple[int, bytes]:
@@ -89,7 +123,7 @@ class KimiHost:
         region = environ.get("MOONSHOT_REGION") or DEFAULT_REGION
         if region not in BASE_URLS:
             raise HostUnavailable(f"MOONSHOT_REGION must be one of {', '.join(BASE_URLS)}")
-        model_id, prices = catalog_prices(model or DEFAULT_MODEL)
+        model_id, prices = catalog_prices(model or DEFAULT_MODEL, environ)
         return cls(model=model_id, prices=prices, api_key=key, base_url=BASE_URLS[region], post=post, get=get)
 
     @property
@@ -112,22 +146,30 @@ class KimiHost:
     supports_images = True   # PNG screenshots of an evidence review (VER-042)
 
     def _cost(self, usage: dict) -> tuple[float, dict]:
-        """USD for one response. Moonshot counts cached tokens inside prompt_tokens and
-        reports them as `cached_tokens` (or `prompt_tokens_details.cached_tokens`);
-        they are priced at the cache-hit rate, the rest at the input rate."""
+        """USD for one response. Moonshot counts cache reads and cache writes inside
+        prompt_tokens and names them in `prompt_tokens_details` (`cached_tokens`,
+        `cache_write_tokens`; older responses carry `cached_tokens` at the top level).
+        Reads use the cache-hit rate, writes the catalog's write rate (K2 models
+        charge none), the rest of the prompt the input rate. The write rate is the
+        higher one-hour rate, because the response does not say how long an entry
+        lives (VER-060)."""
         tokens_in, tokens_out = _count(usage["prompt_tokens"]), _count(usage["completion_tokens"])
-        cached = usage.get("cached_tokens")
-        if cached is None:
-            cached = (usage.get("prompt_tokens_details") or {}).get("cached_tokens", 0)
-        cached = _count(cached)
-        if cached > tokens_in:
+        details = usage.get("prompt_tokens_details")
+        if details is None:
+            details = {}
+        if not isinstance(details, dict):
             raise ValueError("invalid cache usage")
-        ordinary = tokens_in - cached
+        read = details.get("cached_tokens", usage.get("cached_tokens", 0))
+        read, written = _count(0 if read is None else read), _count(details.get("cache_write_tokens") or 0)
+        if read + written > tokens_in:
+            raise ValueError("invalid cache usage")
+        ordinary = tokens_in - read - written
         usd = (ordinary * self.prices["input_usd_per_million"]
-               + cached * self.prices["cache_read_usd_per_million"]
+               + read * self.prices["cache_read_usd_per_million"]
+               + written * self.prices.get("cache_write_usd_per_million", self.prices["input_usd_per_million"])
                + tokens_out * self.prices["output_usd_per_million"]) / 1_000_000
         return usd, {"input_tokens": ordinary, "output_tokens": tokens_out,
-                     "cache_read_input_tokens": cached, "cache_creation_input_tokens": 0}
+                     "cache_read_input_tokens": read, "cache_creation_input_tokens": written}
 
     def call(self, system: str, prompt: str, timeout: float, budget, *, schema=None, images=()) -> HostReply:
         user = prompt if not images else [
@@ -137,7 +179,7 @@ class KimiHost:
         body = {
             "model": self.model,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-            "max_tokens": MAX_TOKENS,
+            "max_completion_tokens": MAX_TOKENS,
             "response_format": {"type": "json_schema", "json_schema": {
                 "name": "verification_step", "strict": True,
                 "schema": schema if schema is not None else STEP_SCHEMA}},

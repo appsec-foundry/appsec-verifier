@@ -9,7 +9,7 @@
 #   E2E_PROFILE   model profile for live runs: anthropic-api (default, needs ANTHROPIC_API_KEY), claude
 #                 (the Claude CLI: its login, or a subscription's CLAUDE_CODE_OAUTH_TOKEN), kimi (needs
 #                 MOONSHOT_API_KEY) or copilot-cli / codex-cli (their login; bounded by E2E_MAX_CALLS, not cost)
-#   E2E_MODEL     model of that profile (default: the profile's model), e.g. kimi-k2.5
+#   E2E_MODEL     model of that profile (default: the profile's model), e.g. kimi-k3.1-pro
 #   E2E_MAX_CALLS model calls per run for copilot-cli and codex-cli, which report no cost (default 60)
 #   E2E_COST      cost limit per run in USD; with a subscription it caps the calls at API prices
 #   E2E_STRICT    1: a hoped-for verdict that is missing fails the run as well
