@@ -148,6 +148,28 @@ verify --assessment … --url http://127.0.0.1:3000 --account jim@juice-sh.op=JI
    used on the console too (the technical wording stays in the action log). Example: "the chosen part of the
    answer only repeats the sent input, not a result of the query".
 
+4. **Show the course of a test, not only its result.** The operator asked for a clearer view of how the model
+   went about a finding. The model's internal reasoning is not available (the Claude CLI does not return it, the
+   Verifier keeps none) and should not be relied on. What `agent-log.jsonl` holds is enough for a readable course:
+   per step the model's note on what it checks, the request with status and length, every refusal or check of the
+   Verifier with its reason, plan revisions and the verdict (no response bodies). Proposal: a collapsible "Test
+   course" per finding in the HTML report, a timeline of plan → attempt → check (✓/✗ in plain words, see 3) →
+   reaction → result; the console in the same words, shorter. The model's notes must be marked as its own
+   statements, not evidence: verdicts rest on recorded steps, never on the model's words (`verify/report.py`).
+   Sketch for T-038:
+
+   ```
+   T-038 · NoSQL injection in order tracking · GET /rest/track-order/:id
+   1 Plan      model: "the id reaches a $where query; I test true/false conditions"
+   2 Attempt   Verifier sends: normal id x2, "true" x4, "false" x4          -> all 200
+   3 Check     ✗ the chosen part of the answer only repeats the sent id, no result of the query
+   4 Reaction  model: "I check whether 'true' returns several orders"
+   5 Check     ✗ "true" and "false" got the same answer: no evidence
+   6 Verdict?  model wants to conclude -> ✗ refused: the chosen text is missing from the normal answer
+   7 New plan  ...
+   Result      undecided: the conditions did not change the answer demonstrably
+   ```
+
 ## 6. Notes for the session
 
 - `ruff check .` fails on `main` already (15 findings in `host_kimi.py`, `cli.py`, `e2e/gaps.py`,
