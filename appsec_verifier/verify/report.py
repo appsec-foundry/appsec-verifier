@@ -636,6 +636,9 @@ def why_not_confirmed(r: dict, variant: dict | None = None) -> str | None:
         failed = failed.removeprefix(_MODEL_CALL_FAILED).rstrip(".")
         if re.search(r"call failed: model_refused\b", failed):    # agent/hosts.py STOP_FAILURES
             return f"Model refused to answer: {failed}. Another model (--model) or a new run may get further."
+        if re.search(r"call failed: model_unavailable\b", failed):    # agent/hosts.py classify
+            return (f"Model not available: {failed}. Your access to this host may not offer it; choose another "
+                    "model with --model.")
         return f"Model call failed: {failed}. A new run may get further."
     experiments = [o.removeprefix(_EXPERIMENT_NO_PROOF) for o in observations if o.startswith(_EXPERIMENT_NO_PROOF)]
     missing = [str(m) for m in (r.get("proof") or {}).get("missing") or []]

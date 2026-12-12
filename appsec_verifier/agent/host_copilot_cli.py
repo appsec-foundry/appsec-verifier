@@ -27,6 +27,7 @@ from .hosts import (
     check_model_name,
     classify,
     host_env,
+    provider_block,
     run_process,
     write_images,
 )
@@ -102,8 +103,10 @@ class CopilotCliHost:
         code, out, err = result
         if code:
             # stdout carries model text; it counts for classification only when stderr is empty.
-            return HostReply(error=f"{classify(err if err.strip() else out)} (exit {code})")
+            text = err if err.strip() else out
+            return HostReply(error=provider_block(text, code) or f"{classify(text)} (exit {code})")
         try:
             return HostReply(step=strict_json(out.strip()))
         except ValueError:
-            return HostReply(error="invalid_response")
+            # A content filter can end the call without an error, with its notice in place of the answer.
+            return HostReply(error=provider_block(out, code) or "invalid_response")

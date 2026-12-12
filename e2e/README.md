@@ -53,3 +53,14 @@ options per variant, cost limit): see the head of `run_poc.sh`.
 After a live run `gaps.md` lists every finding that was not confirmed, grouped by why: a setting the run lacked,
 a class the Verifier has no proof method for, or a finding it tried without success. That list is the work of
 the next improvement round. `python3 e2e/gaps.py verification.yaml` works on any report.
+
+## Model probe
+
+`make model-probe MODELS=gpt-sol,copilot-cli:kimi-k3` replays recorded model calls from `e2e/model-probe/calls.json`
+against Sonnet 5.5 and Sonnet 5, always, and each model named, as the Verifier sends them, and ends with one verdict per model:
+suitable, limited or unsuitable, from how many calls it answered itself, how many it refused (e.g. `cyber`) and
+how many answers were unusable. By default it takes calls a recorded run saw refused, spread over the findings;
+`SAMPLE`, `MAX_USD` and `REPEAT` set how many, the cost ceiling and repetitions, `PROBE_ARGS` passes further
+options of `e2e/model_probe.py`. A model is `PROFILE:MODEL` or a bare id (`claude-*` uses `claude`, others
+`codex-cli`). `make model-probe-copilot` adds the Copilot models in `COPILOT_MODELS`. `make model-probe-add RUN=…/failed-findings.json` adds a run's calls to the corpus, each once.
+The corpus holds what the model received; check a new run for data that must not be committed before adding it.
