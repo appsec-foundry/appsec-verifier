@@ -196,7 +196,7 @@ The same read request may run twice per finding, so proof controls can be repeat
 | --- | --- | --- | --- | --- |
 | `claude` | `claude -p` | Claude login, or `ANTHROPIC_API_KEY` / `CLAUDE_CODE_OAUTH_TOKEN` | `claude-sonnet-5-5` | reported in USD (API prices on a subscription) |
 | `codex-cli` | `codex exec`, 0.163.0 or later | ChatGPT login only | `gpt-sol` | not reported |
-| `copilot-cli` | `copilot`, exactly 1.0.101 | Copilot login | `gpt-5.4` | not reported; soft limit of 30 AI credits per call |
+| `copilot-cli` | `copilot`, exactly 1.0.101 | Copilot login | `gpt-5.4`; `--model` takes any model the Copilot plan offers, such as `kimi-k3` (Kimi K3 by Moonshot AI) | not reported; soft limit of 30 AI credits per call |
 | `codex` | OpenAI Responses API | `OPENAI_API_KEY` | `gpt-sol` | tokens × `data/model-catalog.yaml` prices |
 | `anthropic-api` | Anthropic Messages API through the `anthropic` SDK (`[agent]`, 0.87 or later) | `ANTHROPIC_API_KEY` | `claude-sonnet-5-5` | tokens × `data/anthropic-model-catalog.yaml` prices (Opus 5.5, Sonnet 5.5, Haiku 5.5, Fable 5.1; Haiku 5.5 at its higher rates when a prompt exceeds 100 000 tokens); an unlisted model is refused |
 | `kimi` | Moonshot AI Chat Completions API (`api.moonshot.ai`, or `api.moonshot.cn` with `MOONSHOT_REGION=cn`) | `MOONSHOT_API_KEY` | `kimi-k3` | tokens × `data/kimi-model-catalog.yaml` prices (all models Moonshot lists: K3.1 Pro, K3, K2.7 Code, K2.6; cache reads and writes at their own rates); `KIMI_MODEL_CATALOG` names a YAML file of the same form that adds models or replaces prices; an unpriced model is refused |
