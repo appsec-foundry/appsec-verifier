@@ -208,16 +208,19 @@ def main() -> int:
         calls = spread(calls, args.sample, random.Random(args.seed))
     sends = len(calls) * len(models) * args.repeat
     recorded = sum(c["recorded_usd"] for c in calls) * len(models) * args.repeat
-    kinds = ", ".join(f"{n} {kind}" for kind, n in Counter(c["kind"] for c in calls).items())
-    findings = sorted({c["finding"] for c in calls})
+    kinds = ", ".join(f"{n} {KIND_LABELS.get(kind, kind)}{'s' if n > 1 else ''}"
+                      for kind, n in Counter(c["kind"] for c in calls).items())
+    classes = ", ".join(f"{topic(cls)} {n}" for cls, n in Counter(c["class"] for c in calls).most_common())
     refused = sum(c["recorded_fallback"] for c in calls)
-    refused = "all" if refused == len(calls) else f"{refused} of them"
-    times = f" x {args.repeat} repeats" if args.repeat > 1 else ""
-    print(bold(f"Model probe: {len(calls)} recorded calls ({kinds}), {refused} refused in their run"))
-    print(f"  findings  {', '.join(findings)}")
-    print(f"  models    {', '.join(models)}")
-    print(f"  sends     {len(models)} models x {len(calls)} calls{times} = {sends}")
-    print(f"  cost      ceiling ${args.max_usd:.2f}; the same calls cost ${recorded:.2f} when recorded")
+    refused = "all were" if refused == len(calls) else f"{refused} were"
+    times = f", each {args.repeat} times" if args.repeat > 1 else ""
+    print(bold("Model probe: does a model do the Verifier's work without refusing?"))
+    print(f"  Each test case replays one model call of an earlier run ({refused} refused there). It passes when")
+    print("  the model answers it itself and the answer is usable.")
+    print(f"  test cases  {len(calls)}{times}: {kinds}; {classes}")
+    print(f"  models      {', '.join(models)}")
+    print(f"  cost        ceiling ${args.max_usd:.2f} for {sends} calls; the same calls cost ${recorded:.2f} "
+          f"when recorded")
     if not args.yes:
         print("plan only; add --yes to send them")
         return 0
@@ -275,26 +278,25 @@ def main() -> int:
                         "error": reply.error if outcome in ("error", "breach") else None,
                         "detail": raw.detail() if raw and outcome in ("error", "invalid") else None,
                         "same_action": matches, "usd": round(spent, 4), "seconds": round(took, 1)}
-                label, color = OUTCOME_LABELS[outcome]
-                if matches is not None:
-                    label += ", same action" if matches else ", other action"
-                if category:
-                    label += f" ({category})"
+                result = paint("PASSED", "green") if outcome == "answered" else paint("FAILED", "red")
+                what = f"{topic(call['class'])}, {KIND_LABELS.get(call['kind'], call['kind'])}"
                 cost = f"${spent:.3f}" if reply.usd is not None else ""
-                print(f"  {n:>{len(str(total))}}/{total}  {call['finding']:<7} {call['kind']:<7} "
-                      f"{paint(f'{label:<36}', color)} {cost:>7} {took:>4.0f}s")
+                print(f"  Test {n:>{len(str(total))}}/{total}  {what:<26} {result}  "
+                      f"{feedback(outcome, matches, category, reply):<62} {cost:>7} {took:>4.0f}s")
                 if out:
                     out.write(json.dumps(line) + "\n")
                     out.flush()
-            if sum(stats[model].values()):
-                verdict, why = suitability(stats[model], sum(stats[model].values()))
-                print(f"  → {paint(verdict.upper(), VERDICT_COLORS[verdict.upper()])}: {why}")
+            sent = sum(stats[model].values())
+            if sent:
+                verdict, why = suitability(stats[model], sent)
+                print(f"  Result: {stats[model]['answered']} of {sent} passed → "
+                      f"{paint(verdict.upper(), VERDICT_COLORS[verdict.upper()])} ({why})")
     finally:
         if out:
             out.close()
 
-    header = ("model", "verdict", "sent", "answered", "refused", "unusable", "failed", "same action", "cost",
-              "s/call", "refusal categories")
+    header = ("model", "verdict", "tests", "passed", "refused", "unusable", "error", "same action", "cost",
+              "s/test", "refusal categories")
     rows, verdicts = [], []
     for model in models:
         s = stats[model]
@@ -329,10 +331,30 @@ def main() -> int:
     return 0
 
 
-# The progress line's wording and color per outcome of judge().
-OUTCOME_LABELS = {"answered": ("answered", "green"), "fallback": ("refused, fallback answered", "red"),
-                  "refused": ("refused", "red"), "invalid": ("unusable answer", "yellow"),
-                  "error": ("error", "red"), "breach": ("not confined", "red")}
+KIND_LABELS = {"step": "test step", "review": "review"}
+
+
+def topic(finding_class) -> str:
+    return (finding_class or "other").replace("-", " ")
+
+
+def feedback(outcome, matches, category, reply) -> str:
+    """What the model did with one test case, in words."""
+    why = f" ({category})" if category else ""
+    if outcome == "answered":
+        if matches is None:
+            return "answered"
+        return "answered; " + ("same action as the recorded run" if matches else "another action than recorded")
+    if outcome == "fallback":
+        other = (reply.fallback or {}).get("fallback_model") or "the fallback model"
+        return f"refused{why}; {other} answered instead"
+    if outcome == "refused":
+        return f"refused{why}, no answer"
+    if outcome == "invalid":
+        return "answered, but the answer is unusable (format or step rules)"
+    if outcome == "breach":
+        return "the session was not confined"
+    return f"call failed: {(reply.error or '').split(':')[0][:40]}"
 VERDICT_COLORS = {"SUITABLE": "green", "LIMITED": "yellow", "UNSUITABLE": "red", "NOT TESTED": "yellow"}
 _COLORS = {"red": 31, "green": 32, "yellow": 33}
 
