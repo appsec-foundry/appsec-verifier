@@ -785,6 +785,28 @@ def test_a_step_a_fallback_model_chose_names_that_model(monkeypatch):
     assert "Sonnet 5" not in _rows(out)[-1]
 
 
+def test_the_first_step_a_fallback_model_answered_says_once_that_the_chosen_model_refused(monkeypatch):
+    """VER-070: a step naming another model in place of `model` means a refusal only to someone who knows it;
+    the first such step of the run says so, later ones do not repeat it."""
+    monkeypatch.setenv("COLUMNS", "200")
+    out, clock = io.StringIO(), Clock()
+    progress = RunProgress(out, model="claude-sonnet-5-5", clock=clock, env={})
+    progress.begin([_plan()])
+    progress.finding(_plan())
+    progress.step({"step": 1, "tool": "read_source", "args": {"path": "a.ts"}, "result": {}})
+    assert "refused" not in out.getvalue()
+    progress.step({"step": 2, "tool": "read_source", "args": {"path": "b.ts"}, "result": {},
+                   "answered_by": "claude-sonnet-5", "refusal_category": "cyber"})
+    notice = [row for row in _rows(out) if "refused" in row]
+    assert len(notice) == 1
+    assert notice[0].endswith("Sonnet 5.5 refused (cyber): Sonnet 5 answers instead · "
+                              "here and in every step that names Sonnet 5")
+    assert "answered by Sonnet 5" in _rows(out)[-1]            # the step itself follows the notice
+    progress.step({"step": 3, "tool": "read_source", "args": {"path": "c.ts"}, "result": {},
+                   "answered_by": "claude-sonnet-5", "refusal_category": "cyber"})
+    assert len([row for row in _rows(out) if "refused" in row]) == 1
+
+
 def test_with_costs_shown_entries_give_the_running_total_and_the_status_line_the_run_spend(monkeypatch):
     """The cost runs along with the run, not only at a finding's end; each amount is the run's total so far,
     not what one step cost."""

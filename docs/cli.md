@@ -157,7 +157,7 @@ While it runs, `verify` prints one line per event, in the columns time, finding,
 | `rating` | the rating after verification differs from the Analyzer's |
 | `done` | the verdict, the time the finding took and, for a confirmed finding, a short explanation |
 
-At the end, `Results` lists each finding with its verdict and the reason. For a finding the run could not test, it says what is missing and how to add it. `Done` names the files the run wrote.
+At the end, `Results` lists each finding with its verdict and the reason. For a finding the run could not test, it says what is missing and how to add it. `Done` names the files the run wrote. When the model refused to answer, the `Model` line under it says how many calls a fallback model answered instead and which tests stopped because no model answered; during the run, the first step a fallback model answered says so once.
 
 The output is in colour on a terminal. `NO_COLOR` turns colour off, and `FORCE_COLOR=1` turns it on without a terminal. `--console-log` also saves the output as `console.log`.
 

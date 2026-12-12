@@ -134,9 +134,13 @@ def _log(ctx, step: int | None, **record) -> None:
         calls = take_model_calls(ctx)
         ctx.log({"finding": ctx.plan.id, "step": step, **record, **({"model": calls} if calls else {})})
     if ctx.progress is not None:
-        # VER-017: the console names the model that answered when a fallback answered after a refusal.
-        fallback = next((c["fallback_model"] for c in calls if isinstance(c, dict) and c.get("fallback_model")), None)
-        ctx.progress.step({"step": step, **record, **({"answered_by": fallback} if fallback else {})})
+        # VER-017, VER-070: the console names the model that answered when a fallback answered after a refusal,
+        # and why the chosen model refused.
+        call = next((c for c in calls if isinstance(c, dict) and c.get("fallback_model")), None)
+        fallback = {"answered_by": call["fallback_model"],
+                    **({"refusal_category": call["refusal_category"]} if call.get("refusal_category") else {})
+                    } if call else {}
+        ctx.progress.step({"step": step, **record, **fallback})
 
 
 def _stopped(ctx, step: int, exc: LimitExceeded, **record) -> ProbeResult:

@@ -41,7 +41,7 @@ from .preflight import (
     proxy_for,
     render,
 )
-from .progress import RunProgress, duration, spent_text
+from .progress import RunProgress, duration, short_model, spent_text
 from .scope import ScopeGuard
 from .term_style import Style, columns, logo
 from .verify import build_annotations, run_verification, write_reports
@@ -2268,8 +2268,28 @@ def _verify_summary(st: Style, doc, paths, extra: list[tuple[str, str]]) -> list
         *([("Evidence", f"{evidence}/")] if evidence.is_dir() and any(evidence.iterdir()) else []),
         *extra,
         ("Verdicts", [(f"{n} {label}", role) for n, label, role in verdicts if n] or [("none", "muted")]),
+        *([("Model", refused)] if (refused := _refusal_facts(doc)) else []),
     ]
     return ["", st("Done", "bold"), *_facts(st, rows)]
+
+
+def _refusal_facts(doc) -> list[tuple[str, str]]:
+    """VER-070: how many model calls a fallback model answered after the chosen one refused, and which tests
+    ended because no model answered, as parts of the summary's Model line; none when nothing was refused."""
+    from .verify.report import _counted, model_refusals
+
+    refusals = model_refusals(doc)
+    chosen = short_model(str(doc["meta"].get("model") or "")) or "the chosen model"
+    total = refusals["model_calls"]
+    parts = [(f"{chosen} refused {f['calls']}" + (f" of {total}" if total else "")
+              + f" calls{' (' + f['refusal_category'] + ')' if f.get('refusal_category') else ''}; "
+              + f"{short_model(str(f['model']))} answered instead", "warn")
+             for f in refusals["fallbacks"]]
+    if stopped := refusals["stopped"]:
+        n = len(stopped)
+        parts.append((f"{n} test{'s' if n != 1 else ''} stopped because no model answered: "
+                      + ", ".join(_counted(stopped)), "warn"))
+    return parts
 
 
 def cmd_export(args: argparse.Namespace) -> int:

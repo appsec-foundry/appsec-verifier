@@ -253,6 +253,44 @@ def test_the_report_names_the_calls_a_fallback_model_answered():
     assert "model_fallbacks" not in plain["meta"] and "Fallback model" not in to_markdown(plain)
 
 
+def test_the_report_and_the_summary_name_the_tests_that_ended_at_a_refusal():
+    """VER-070, as in the intrusive Juice Shop run of 2026-12-10: besides the 228 calls a fallback answered, two
+    tests ended because no model answered; only each finding's entry said so."""
+    from appsec_verifier import cli
+    from appsec_verifier.term_style import Style
+    from appsec_verifier.verify.report import _run_lines, model_refusals
+
+    budget = RunBudget(Limits())
+    budget.calls = 377
+    for _ in range(228):
+        budget.note_fallback({"fallback_model": "claude-sonnet-5", "refusal_category": "cyber"})
+    doc = run_verification(assessment_path=Path("a.yaml"), scope={"base_url": "https://app.example.com"},
+                           scope_path=None, plans=[], limits=Limits(), identities=[], budget=budget,
+                           registry=ProbeRegistry({}), verifier_version="t",
+                           target_base="https://app.example.com", authorization={})
+    doc["meta"]["model"] = "claude-sonnet-5-5"
+    refused = "Model call failed: Claude CLI call failed: model_refused (cyber, exit 1)"
+    doc["results"] = [{"finding_ref": {"id": "T-005"}, "verdict": "inconclusive", "observations": [refused]},
+                      {"finding_ref": {"id": "T-005"}, "verdict": "inconclusive", "observations": [refused]},
+                      {"finding_ref": {"id": "T-062"}, "verdict": "inconclusive", "observations": [refused]},
+                      {"finding_ref": {"id": "T-063"}, "verdict": "inconclusive",
+                       "observations": ["Model call failed: Claude CLI call failed: timeout"]}]
+    assert model_refusals(doc)["stopped"] == ["T-005", "T-005", "T-062"]     # a timeout is no refusal
+    lines = _run_lines(doc)
+    assert "- **Fallback model:** 228 of 377 model calls answered by claude-sonnet-5 after a refusal (cyber)" in lines
+    assert "- **Stopped at a refusal:** 3 tests ended because no model answered: T-005 (2), T-062" in lines
+    doc["meta"]["summary"] = {"confirmed": 0, "not_reproducible": 0, "blocked": 0, "inconclusive": 4,
+                              "not_attempted": 0}
+    paths = {"md": "r.md", "html": "r.html", "yaml": "r.yaml", "evidence": "/nonexistent-evidence"}
+    text = "\n".join(cli._verify_summary(Style(False), doc, paths, []))
+    assert "Sonnet 5.5 refused 228 of 377 calls (cyber); Sonnet 5 answered instead" in text
+    assert "3 tests stopped because no model answered: T-005 (2), T-062" in text
+    doc["meta"].pop("model_fallbacks")
+    doc["results"] = []
+    assert "Model" not in "\n".join(cli._verify_summary(Style(False), doc, paths, []))
+    assert not any("refusal" in line for line in _run_lines(doc))
+
+
 def _verify(tmp_path, monkeypatch, *answers):
     """Three findings, one after another, spend USD 0.20 per step under a USD 1 ceiling: each stays under its
     USD 0.50 finding cap (VER-051), and the third reaches the run ceiling without bypassing the finding cap.

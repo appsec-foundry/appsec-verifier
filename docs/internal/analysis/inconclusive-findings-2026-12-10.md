@@ -65,3 +65,45 @@ From full run 2, every variant ran to its end.
 ## How to measure a run
 
 Install the branch or main with `pipx runpip appsec-verifier install --force-reinstall --no-deps --no-cache-dir "git+https://github.com/appsec-foundry/appsec-verifier.git@BRANCH"` and check `appsec-verifier --version`. Run `appsec-verifier verify` with `--assessment`, `--url`, `--source`, `--account USER=ENVVAR` (twice), `--admin-account USER=ENVVAR`, `--profile claude`, `--cost-limit 10` and `--output DIR`; placeholders in the command must not keep angle brackets, which the shell reads as a redirection. Then measure `DIR` with `python tests/tools/inconclusive_causes.py DIR [--all] [--json]`; a run stopped with Ctrl-C is read from `agent-log.jsonl` alone. For the model's share, read `meta.model_fallbacks` in `verification.yaml` or the `fallback_model` entries in `agent-log.jsonl`.
+
+## Intrusive run of 2026-12-10 (evening)
+
+Same assessment (`20261209-175251`), accounts and profile as the full runs above, Verifier e24fd826, with `--allow-intrusive`, a scope file (writes allowed, `marker_file`, built-in callback listener, an `anonymous_only` test resource for `/metrics` on the exposure finding T-109), `--cost-limit 40` and `--max-duration 5400`. No proof browser. The run was started with a helper script on a fresh local container; it was measured offline from its `verification.yaml` alone (no `agent-log.jsonl`, so no per-step counts and no cost per variant).
+
+| | full 2 (safe) | intrusive |
+| --- | --- | --- |
+| confirmed | 9 | 12 |
+| not reproducible | 0 | 2 (T-037, T-122) |
+| inconclusive | 17 | 21 |
+| not attempted | 108 | 99 |
+
+377 model calls; 228 of them (60 %) were answered by `claude-sonnet-5` after a `cyber` refusal (full 2: 92 of 275, 33 %), and two variants ended at a refusal no fallback answered (T-005, T-062).
+
+### Why 99 stayed not attempted
+
+| Reason | Results | Lever |
+| --- | --- | --- |
+| no proof method for the CWE | 64 | code only; the same 64 were in full 2's 108 |
+| the run's time limit, reached by an earlier finding | 22 (20 findings) | scheduling; a rerun with `--only` |
+| no proof browser | 8 (XSS) | operator: Playwright and Chrome |
+| no operator-identified session cookie in `session_checks` | 3 | operator: scope entry |
+| already confirmed through another variant | 2 | none, intended |
+
+This corrects an assumption made before the run: for this assessment safe mode was not the largest share of the 108. About 44 depended on a setting; 64 lack a proof method and stay untested in every mode. "Safe mode" no longer appears as a reason.
+
+Unsupported CWEs among the 64, by count: CWE-915 6, CWE-347 4, CWE-307 4, CWE-798 3, CWE-204 3, CWE-352 3, CWE-770 3, CWE-640 2, CWE-1427 2, CWE-345 2, CWE-916 2, CWE-611 2, CWE-521 2, CWE-506 2, 24 others once. The dynamically observable ones are mass assignment (915), JWT (347), brute-force protection (307), observable response discrepancy (204), CSRF (352), XXE (611) and prompt injection (1427); most of the rest are static (hard-coded secrets, hashing, randomness).
+
+### Observations
+
+1. **Time, not cost, bounded the run.** The tested results' durations add up to 86 of the 90 minutes: findings ran effectively one after another. T-005 alone spent about 25 minutes on seven variants, all inconclusive. The 20 findings never reached include cheap ones (path traversal 4, SSRF 2, open redirect 1) and five that full 2 tested (T-033, T-130, T-131, T-135, T-137), so the totals above are not a like-for-like comparison.
+2. **Writes unlocked access-control tests, but none reached a verdict.** T-001, T-005 (variants 2–7), T-056, T-057 and T-063 ended inconclusive because the finding does not fit the access-control proof shapes, which need an identifier in the path and a GET that reads the record back. Not covered: an identifier in the request body (T-001 `UserId`, T-057 `credentialID`), data returned inline in a POST answer (T-001 data export), and an action without a text field to carry the marker (T-005 checkout and coupon). The routes are Juice Shop's; the shapes are not specific to it.
+3. **No own-record anchor, again.** T-005 variant 1: account-1 read account-2's basket byte-identical to account-2's own read, but the proof was rejected because nothing established that the basket belongs to account-2 (the answer names a `UserId`, not a user name, and `GET /rest/basket` without an id answers 500). Same cause as T-058, T-130 and T-135 above.
+4. **The `/metrics` test resource worked where it applies.** T-109 (CWE-306) is confirmed through it. T-114 (CWE-862) stayed inconclusive: `anonymous_only` applies to the exposure CWEs only, and the counters change between requests.
+5. **Writes found one more injection.** T-097 (CWE-943 through `PATCH /rest/products/reviews`) is confirmed; a write-only injection is tested only in intrusive mode.
+
+### Next steps from this run
+
+1. Rerun the 20 findings the time limit cut off with `--only`, intrusive, on a fresh container; add the eight XSS findings once a proof browser is installed. No code.
+2. Candidate requirement: access-control proof shapes for an identifier in the request body and for data returned in the answer of the request itself (observation 2). Needs VER wording and approval first, and a second target showing the same shapes.
+3. Candidate: keep one finding with many variants from taking most of a run (observation 1), for example cheap read-only findings first or a time share per finding. Changes documented scheduling; needs VER wording.
+4. Model refusals with the provider, as in step 1 above; the share doubled in this run.
