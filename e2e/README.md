@@ -73,3 +73,10 @@ The corpus holds what the model received; check a new run for data that must not
 verdicts, cost, time and output tokens per class and finding. Only the findings in `--ids` are tested; the
 verify options after `--` must include `--cost-limit`. See the module docstrings and
 `docs/internal/analysis/effort-poc-handover-2026-12-12.md` for the full command.
+
+Against a local Juice Shop in Docker, `e2e/juice_effort_poc.sh` does all of it in one command: `test [ID]` (one
+finding, effort low, at most $3), `full IDS` (low, medium and high, two rounds, $15 per run), `compare [DIR]`. It
+checks that the installed Verifier knows `--effort`, takes the assessment of the newest earlier run (or
+`ASSESSMENT`), asks for the test accounts' passwords unless `JIM_PW`, `BENDER_PW` and `ADMIN_PW` are set, and
+before every run restarts the Juice Shop container and gives jim and bender an order and a complaint of their own
+(`e2e/juice_seed.py`). The runs stay in `effort-poc*/` of the checkout, which git ignores.

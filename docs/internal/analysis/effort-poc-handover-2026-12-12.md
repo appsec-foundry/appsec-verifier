@@ -61,7 +61,9 @@ python3 e2e/effort_poc.py --ids <ids> --out effort-poc --levels low,medium,high 
   --allow-intrusive --profile claude --model claude-sonnet-5 --cost-limit 15 --max-duration 3600
 ```
 
-It adds `--only`, `--effort`, `--output effort-poc/rN-LEVEL` and `--no-earlier-hints --non-interactive --yes`, refuses verify options without `--cost-limit`, and asks once after showing the plan and the most it can cost (runs × `--cost-limit`, here 6 × $15). `--prepare` is the operator's own command (restart Juice Shop, seed an order and a complaint per test account); without it the script waits for Enter before each run. Confounds seen in the first A/B that this avoids: earlier hints, state left by the previous run, order.
+With Juice Shop in Docker, `e2e/juice_effort_poc.sh test` (one finding, `low`, $3) and then `e2e/juice_effort_poc.sh full <ids>` do the same with the reset, the seeding (`e2e/juice_seed.py`), the passwords and the comparison included.
+
+`effort_poc.py` adds `--only`, `--effort`, `--output effort-poc/rN-LEVEL` and `--no-earlier-hints --non-interactive --yes`, refuses verify options without `--cost-limit`, and asks once after showing the plan and the most it can cost (runs × `--cost-limit`, here 6 × $15). `--prepare` is the operator's own command (restart Juice Shop, seed an order and a complaint per test account); without it the script waits for Enter before each run. Confounds seen in the first A/B that this avoids: earlier hints, state left by the previous run, order.
 
 **What to compare, per class and per finding:** `python3 e2e/effort_compare.py effort-poc` prints Markdown tables per run, per effort (rounds added up), per class, per call kind (test steps vs reviews) and per finding: verdict (a finding's best variant), cost (Σ `model[].usd` in `agent-log.jsonl`), minutes, steps used, `limits_hit`, output tokens per call, fallbacks and technical-review objections; `--json` prints the numbers. Keep run directories local.
 

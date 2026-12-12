@@ -149,3 +149,60 @@ def test_the_comparison_takes_a_findings_best_variant_and_skips_untested_finding
     only = cmp.load_run(FIXTURE / "verification", {"T-037"})
     assert list(only["findings"]) == ["T-037"]
     assert cmp.main([str(FIXTURE), "--ids", "T-037"]) == 0
+
+
+seed = _load("juice_seed")
+
+
+class FakeShop(seed.Shop):
+    """Juice Shop's answers for one account; records the calls, sends nothing."""
+
+    def __init__(self, basket=(), checkout=200):
+        super().__init__("http://shop.invalid")
+        self.basket, self.checkout, self.calls, self.orders, self.complaints = list(basket), checkout, [], [], []
+
+    def call(self, method, path, body=None):
+        self.calls.append((method, path))
+        if path == "/rest/user/login":
+            ok = body == {"email": "jim@juice-sh.op", "password": "pw"}
+            return (200, {"authentication": {"token": "t", "bid": 2}}) if ok else (401, "Invalid email or password.")
+        assert self.token == "t", path
+        if path == "/rest/user/whoami":
+            return 200, {"user": {"id": 2}}
+        if path == "/rest/basket/2":
+            return 200, {"data": {"Products": self.basket}}
+        if path == "/api/BasketItems":
+            self.basket.append(body["ProductId"])
+            return 200, {"status": "success"}
+        if path == "/rest/basket/2/checkout":
+            if self.checkout != 200:
+                return self.checkout, "error"
+            self.orders.append("o"), self.basket.clear()
+            return 200, {"orderConfirmation": "ad9b-1"}
+        if path == "/api/Complaints" and method == "POST":
+            self.complaints.append({"UserId": body["UserId"]})
+            return 201, {"status": "success"}
+        if path == "/api/Complaints":
+            return 200, {"data": [{"UserId": 1}, *self.complaints]}
+        if path == "/rest/order-history":
+            return 200, {"data": self.orders}
+        raise AssertionError(path)
+
+
+def test_seeding_gives_the_account_an_order_and_a_complaint_and_fills_only_an_empty_basket():
+    shop = FakeShop()
+    assert seed.seed(shop, "jim@juice-sh.op", "pw") == ["order ad9b-1", "1 order(s) in history", "1 own complaint(s)"]
+    assert ("POST", "/api/BasketItems") in shop.calls and shop.token is None
+    full = FakeShop(basket=[7])
+    seed.seed(full, "jim@juice-sh.op", "pw")
+    assert ("POST", "/api/BasketItems") not in full.calls
+
+
+def test_seeding_reports_a_wrong_password_and_a_failed_checkout(monkeypatch, capsys):
+    with pytest.raises(RuntimeError, match="sign-in failed"):
+        seed.seed(FakeShop(), "jim@juice-sh.op", "wrong")
+    with pytest.raises(RuntimeError, match="checkout failed"):
+        seed.seed(FakeShop(checkout=500), "jim@juice-sh.op", "pw")
+    monkeypatch.delenv("NO_SUCH_PW", raising=False)
+    assert seed.main(["--url", "http://shop.invalid", "jim@juice-sh.op=NO_SUCH_PW"]) == 1
+    assert "NO_SUCH_PW is not set" in capsys.readouterr().err
