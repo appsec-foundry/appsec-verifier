@@ -1,7 +1,7 @@
 """Replay recorded model calls against other models: how often each refuses (e.g. `cyber`) and whether its answers fit.
 
     python3 e2e/model_probe.py FAILED_FINDINGS_JSON [...] --models claude-sonnet-5-5,claude-sonnet-5,gpt-sol --max-usd 3
-        [--sample 10] [--all-calls] [--class injection] [--repeat 1] [--seed 0] [--out results.jsonl] [--yes]
+        [--sample 10|class|finding] [--all-calls] [--class injection] [--repeat 1] [--seed 0] [--out results.jsonl] [--yes]
 
 A model is `PROFILE:MODEL` with one of the Verifier's profiles (claude, anthropic-api, codex-cli, copilot-cli,
 codex), or a bare model: `claude-*` goes to the `claude` profile, any other (e.g. `gpt-sol`) to `codex-cli`. The
@@ -24,6 +24,7 @@ import random
 import sys
 import time
 from collections import Counter, defaultdict
+from itertools import zip_longest
 
 import jsonschema
 
@@ -110,7 +111,8 @@ def merge(corpus: str, paths) -> int:
 
 
 def spread(calls, n, rng):
-    """n calls drawn in turn from each finding, so that as many different findings as possible are tested."""
+    """n calls drawn in turn from each finding, the findings taken in turn from each class,
+    so that as many different classes, then findings, as possible are tested."""
     by_finding = defaultdict(list)
     for call in calls:
         by_finding[(call["source"], call["finding"])].append(call)
@@ -118,6 +120,10 @@ def spread(calls, n, rng):
     rng.shuffle(pools)
     for pool in pools:
         rng.shuffle(pool)
+    by_class = defaultdict(list)
+    for pool in pools:
+        by_class[pool[0]["class"]].append(pool)
+    pools = [pool for group in zip_longest(*by_class.values()) for pool in group if pool]
     picked = []
     while len(picked) < n:
         for pool in pools:
@@ -186,7 +192,8 @@ def main() -> int:
     ap.add_argument("--merge-into", metavar="CORPUS", help="add the files to this corpus and exit; no model call")
     ap.add_argument("--models", help="comma-separated model ids or PROFILE:MODEL")
     ap.add_argument("--max-usd", type=float, help="cost ceiling of the whole probe")
-    ap.add_argument("--sample", type=int, default=10, help="calls per model (0: all selected)")
+    ap.add_argument("--sample", default="10",
+                    help="calls per model: a number (0: all selected), class or finding (one call per class or finding)")
     ap.add_argument("--all-calls", action="store_true", help="also calls the recorded run did not see refused")
     ap.add_argument("--class", dest="classes", action="append", help="finding class, e.g. injection (repeatable)")
     ap.add_argument("--repeat", type=int, default=1, help="send each call this many times per model")
@@ -204,8 +211,12 @@ def main() -> int:
     if not calls:
         print("no usable calls in the given files")
         return 1
-    if args.sample and len(calls) > args.sample:
-        calls = spread(calls, args.sample, random.Random(args.seed))
+    per = {"class": lambda c: c["class"], "finding": lambda c: (c["source"], c["finding"])}.get(args.sample)
+    if per is None and not args.sample.isdigit():
+        ap.error("--sample takes a number, class or finding")
+    sample = len({per(c) for c in calls}) if per else int(args.sample)
+    if sample and len(calls) > sample:
+        calls = spread(calls, sample, random.Random(args.seed))
     sends = len(calls) * len(models) * args.repeat
     recorded = sum(c["recorded_usd"] for c in calls) * len(models) * args.repeat
     kinds = ", ".join(f"{n} {KIND_LABELS.get(kind, kind)}{'s' if n > 1 else ''}"

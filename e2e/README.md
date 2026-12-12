@@ -57,10 +57,11 @@ the next improvement round. `python3 e2e/gaps.py verification.yaml` works on any
 ## Model probe
 
 `make model-probe MODELS=gpt-sol,copilot-cli:kimi-k3` replays recorded model calls from `e2e/model-probe/calls.json`
-against Sonnet 5.5 and Sonnet 5, always, and each model named, as the Verifier sends them, and ends with one verdict per model:
+against the models named (without `MODELS`: Sonnet 5.5 and Sonnet 5), as the Verifier sends them, and ends with one verdict per model:
 suitable, limited or unsuitable, from how many calls it answered itself, how many it refused (e.g. `cyber`) and
-how many answers were unusable. By default it takes calls a recorded run saw refused, spread over the findings;
-`SAMPLE`, `MAX_USD` and `REPEAT` set how many, the cost ceiling and repetitions, `PROBE_ARGS` passes further
+how many answers were unusable. By default it takes calls a recorded run saw refused, one per finding class, as a
+quick check; `make model-probe-full` takes one per finding. `SAMPLE` (a number, 0 for all, `class` or `finding`),
+`MAX_USD` and `REPEAT` set how many, the cost ceiling and repetitions, `PROBE_ARGS` passes further
 options of `e2e/model_probe.py`. A model is `PROFILE:MODEL` or a bare id (`claude-*` uses `claude`, others
 `codex-cli`). `make model-probe-copilot` adds the Copilot models in `COPILOT_MODELS`. `make model-probe-add RUN=…/failed-findings.json` adds a run's calls to the corpus, each once.
 The corpus holds what the model received; check a new run for data that must not be committed before adding it.
