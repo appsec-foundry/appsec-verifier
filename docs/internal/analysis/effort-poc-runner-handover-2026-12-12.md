@@ -17,14 +17,15 @@ does each level cost per finding and in time? Levels compared: `low`, `medium`, 
 `medium`). The CLI default (no `--effort`) can be added as level `default`. Hypotheses and the earlier probe numbers
 are in `effort-poc-handover-2026-12-12.md` section 1 and 3.
 
-## 2. What was built (all on the branch, offline tests in `tests/test_effort_poc.py`, 8 pass)
+## 2. What was built (all on the branch, offline tests in `tests/test_effort_poc.py`, 10 pass)
 
 | File | What it does |
 | --- | --- |
 | `e2e/effort_poc.py` | Runs `appsec-verifier verify` on the same findings once per level. Only `--ids` are tested (refuses without); the verify options after `--` must hold `--cost-limit`; it sets `--only`, `--effort` (`default` sends none), `--output OUT/rN-LEVEL`, `--no-earlier-hints --non-interactive --yes` and refuses them from the caller. `--rounds 2` reverses the order in round 2. `--prepare CMD` runs before every run (else it waits for Enter). Shows plan and maximum cost (runs × limit), asks once (`--yes` skips). Skips finished runs, repeats interrupted ones with `--overwrite`, waits on Ctrl-C until verify wrote its report. `OUT/effort-poc.json`: order, times, exit codes, no options or credentials. |
 | `e2e/effort_compare.py` | Reads run directories (or a parent such as `effort-poc/`) and prints Markdown tables: per run, per level (rounds added), per class, per call kind (test steps vs evidence/technical reviews), per finding (`*` where verdicts differ). Fields: verdict, cost (Σ `model[].usd` of `agent-log.jsonl`), minutes, steps, `limits_hit`, output tokens per call (mean, max), fallbacks, technical-review objections (`needs-attention`). A finding's verdict is the best of its variants (`verification.yaml` has one result per variant; the recorded run counts 4 confirmed / 5 inconclusive results, which are 4 / 4 findings). `--ids`, `--json`. |
 | `e2e/juice_seed.py` | Juice Shop only, stdlib only. Per account (`USER=VAR`, password from env): sign in, fill the own basket if empty, check out, file a complaint, then check order history and complaints list. The token goes as `Authorization: Bearer` and as cookie (`/rest/user/whoami` reads only the cookie). |
-| `e2e/juice_effort_poc.sh` | One command for the operator: `test [ID]` (default T-072, `low`, 1 round, $3, 900 s), `full IDS` (`low,medium,high`, 2 rounds, $15 per run, 3600 s), `compare [DIR]`, `reset`. Checks that the installed Verifier knows `--effort` (offers `pipx install --force --python python3.12 <repo>`), runs the Python scripts with the Verifier's own interpreter (first line of `appsec-verifier`), takes the assessment of the newest earlier run (`meta.source_assessment`, else `ASSESSMENT`), asks the passwords of jim@, bender@, admin@juice-sh.op hidden unless `JIM_PW`, `BENDER_PW`, `ADMIN_PW` are set, uses `<itself> reset` as `--prepare` (docker restart of the container whose image names juice-shop, or `JUICE_RESET_CMD`; wait for `/rest/admin/application-version`; seed jim and bender), writes the comparison to `DIR/compare.md`. Env: `JUICE_URL`, `JUICE_CONTAINER`, `JUICE_RESET_CMD`, `ASSESSMENT`, `MODEL` (default `claude-sonnet-5`), `MAX_DURATION`. |
+| `e2e/find_assessment.py` | Prints the assessment of the newest earlier run (`<data>/appsec-verifier/runs/*/*/verification.yaml`) whose `meta.target.base_url` has the same host and port as the URL (localhost, 127.0.0.1, ::1 count as one) and whose `meta.source_assessment` still exists and lists every requested id among its `threats`; else `--fallback FILE` if that lists them; else exit 1. |
+| `e2e/juice_effort_poc.sh` | One command for the operator: `test [ID]` (default T-072, `low`, 1 round, $3, 900 s), `full IDS` (`low,medium,high`, 2 rounds, $15 per run, 3600 s), `compare [DIR]`, `reset`. Checks that the installed Verifier knows `--effort` (offers `pipx install --force --python python3.12 <repo>`), runs the Python scripts with the Verifier's own interpreter (first line of `appsec-verifier`), takes `ASSESSMENT`, else what `find_assessment.py` finds, falling back to the recorded Juice Shop assessment in `tests/fixtures/full-run/juice-shop-20261209/`; takes the passwords of jim@, bender@, admin@juice-sh.op from `JIM_PW`, `BENDER_PW`, `ADMIN_PW`, else from `VERIFIER_JIM_PASS`, `VERIFIER_BENDER_PASS`, `VERIFIER_ADMIN_PASS` (must be exported), else asks hidden; uses `<itself> reset` as `--prepare` (docker restart of the container whose image names juice-shop, or `JUICE_RESET_CMD`; wait for `/rest/admin/application-version`; seed jim and bender), writes the comparison to `DIR/compare.md`. Env: `JUICE_URL`, `JUICE_CONTAINER`, `JUICE_RESET_CMD`, `ASSESSMENT`, `MODEL` (default `claude-sonnet-5`), `MAX_DURATION`. |
 
 `.gitignore` ignores `/effort-poc*/`. `e2e/README.md` (section Effort PoC) and `effort-poc-handover-2026-12-12.md`
 section 3 point to the scripts.
@@ -43,34 +44,35 @@ verify --assessment … --url http://127.0.0.1:3000 --account jim@juice-sh.op=JI
 
 ## 3. State on the operator's machine (as of this handover)
 
-- Checkout `~/appsec-verifier`, on `claude/tender-archimedes-sx2hgz`, `git pull` done, `e2e/juice_effort_poc.sh test`
-  started; **no result reported yet**. Ask for the output (or `effort-poc-test/compare.md`) first.
-- First trial attempts: (1) the assessment lookup searched `<data>/appsec-verifier/runs/appsec-verifier/runs`
-  (`data_base()` already ends in `appsec-verifier/runs`), fixed; (2) it then took the newest run's assessment,
-  which was a DVWA one (`~/appsec-analyzer-examples/dvwa2/security-assessment.yaml`), so verify stopped with "No
-  finding matches the selection" (nothing contacted, no cost). Now `e2e/find_assessment.py` takes the newest run
-  against the same host and port whose assessment lists every requested id among its `threats`; without such a
-  run it falls back to the recorded Juice Shop assessment in `tests/fixtures/full-run/juice-shop-20261209/`
-  (byte-identical to the operator's copy in the appsec-analyzer repo). On the operator's machine no earlier run
-  fitted (the Juice Shop runs there name another path or target), so the fallback is what the trial uses. Reset and seeding
-  worked on the operator's machine (container `xenodochial_tharp`). The operator keeps the passwords in
-  `VERIFIER_JIM_PASS`, `VERIFIER_BENDER_PASS`, `VERIFIER_ADMIN_PASS`; the wrapper reads them when `JIM_PW` etc. are
-  not set.
-- The Verifier is installed with pipx (`~/.local/pipx/venvs/appsec-verifier/bin/python`, Python 3.12). Its
-  installed version did **not** know `--effort`; the script offers the pipx update, which installs the branch's
-  state (non-editable). The system `python3`/`pip` are 3.10: `pip install -e .` fails (`requires >=3.12`) and the
-  e2e scripts must not be started with `python3` directly; the wrapper avoids both.
+- **The trial is running**: `e2e/juice_effort_poc.sh test` (T-072, effort `low`, $3, at most 900 s), started with
+  `ASSESSMENT=/home/mrohr/appsec-analyzer/tests/fixtures/full-run/juice-shop-20261209/assessment/appsec-assessment.yaml`
+  (byte-identical to the copy in this repo's `tests/fixtures/`). **No result reported yet.** Ask the operator for
+  the tables (`effort-poc-test/compare.md` in the checkout) and, if something looks off, the last lines of the run.
+- Checkout `~/appsec-verifier`, on `claude/tender-archimedes-sx2hgz`. Juice Shop runs in Docker on
+  `http://localhost:3000` (container `xenodochial_tharp`); restart plus seeding worked there (jim and bender: one
+  order, one own complaint each; bender has one pre-seeded complaint, so 2).
+- The Verifier is installed with pipx (`~/.local/pipx/venvs/appsec-verifier/bin/python`, Python 3.12). It did not
+  know `--effort`; the wrapper's offer `pipx install --force --python python3.12 <checkout>` updated it (non-editable,
+  the branch's state at that moment; a later Verifier change on the branch needs the same command again). The
+  system `python3`/`pip` are 3.10: `pip install -e .` fails (`requires >=3.12`); never start the e2e scripts with
+  `python3`, the wrapper uses the Verifier's interpreter.
+- Passwords: the operator keeps them in `VERIFIER_JIM_PASS`, `VERIFIER_BENDER_PASS`, `VERIFIER_ADMIN_PASS`. They
+  were first set without `export`, so the wrapper asked again; exported they are picked up.
+- What went wrong on the way, all fixed on the branch: the assessment lookup doubled `appsec-verifier/runs` in the
+  path; then it took the newest run's assessment, a DVWA one (`~/appsec-analyzer-examples/dvwa2/security-assessment.yaml`),
+  so verify stopped with "No finding matches the selection" (nothing contacted, no cost); no earlier Juice Shop run
+  on the operator's machine names an assessment with T-072 (paths or target differ), hence the fallback to the
+  recorded assessment.
 - The operator's local `main` had uncommitted changes, stashed as `vor effort-poc`
   (`git stash push -u -- e2e/model_probe.py graphify-out`): a staged change to `e2e/model_probe.py` (content
-  unknown; possibly an older local edit) and local graphify cache churn. Restore with
-  `git switch main && git stash pop`. Untracked probe outputs `effort.jsonl`, `probe-20.jsonl` lie in the checkout
-  root (results of the operator's model probes; not analysed in this session).
-- Placeholders such as `<assessment.yaml>` in commands were taken literally once (bash redirection). Give the
-  operator complete commands; the wrapper needs none.
+  unknown) and local graphify cache churn. Restore with `git switch main && git stash pop`. Untracked probe outputs
+  `effort.jsonl`, `probe-20.jsonl` lie in the checkout root (the operator's model probes; not analysed yet).
+- Communication: the operator works in German and prefers one concrete step at a time with complete commands.
+  Placeholders such as `<assessment.yaml>` were once typed literally (bash redirection); give finished commands.
 
 ## 4. Next steps
 
-1. **Trial result.** Check the trial's output: seeding lines (`1 order(s) in history, 1 own complaint(s)` per
+1. **Trial result** (running at handover). Check the trial's output: seeding lines (`1 order(s) in history, 1 own complaint(s)` per
    account), `verify` ran with `effort low`, a `verification.yaml` exists, the tables show cost and tokens. Typical
    failures to expect: Juice Shop not on `localhost:3000` (`JUICE_URL`), not in Docker (`JUICE_RESET_CMD`), wrong
    assessment picked (`ASSESSMENT`; the script prints the one it uses), login URL, a Verifier-side refusal.
