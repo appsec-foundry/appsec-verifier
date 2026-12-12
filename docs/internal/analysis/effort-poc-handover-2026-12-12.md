@@ -37,7 +37,7 @@ Question: does a higher effort confirm findings that `low` leaves inconclusive, 
 **Step 1 — probe per class (cheap, ~$3–5, operator).** More calls per class and reviews included; the default model first so the cache is warm for the others:
 
 ```bash
-make model-probe MODELS=claude-sonnet-5,claude-sonnet-5@low,claude-sonnet-5@high SAMPLE=12 REPEAT=2 MAX_USD=5 PROBE_ARGS="--class access-control --class injection --all-calls --out effort-class.jsonl"
+make model-probe MODELS=claude-sonnet-5,claude-sonnet-5@low,claude-sonnet-5@high SAMPLE=12 REPEAT=2 MAX_USD=7 PROBE_ARGS="--class access-control --class injection --all-calls --out effort-class.jsonl"
 ```
 
 Per model, class and call kind:
