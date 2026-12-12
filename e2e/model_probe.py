@@ -309,6 +309,8 @@ def main() -> int:
                 verdict, why = suitability(stats[model], sent)
                 print(f"  Result: {stats[model]['answered']} of {sent} passed → "
                       f"{paint(verdict.upper(), VERDICT_COLORS[verdict.upper()])} ({why})")
+    except KeyboardInterrupt:       # Ctrl-C stops the probe; the calls answered so far still get their summary
+        print(f"\n  {paint('interrupted; the summary counts the calls sent so far', 'yellow')}")
     finally:
         if out:
             out.close()
