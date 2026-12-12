@@ -126,7 +126,29 @@ verify --assessment … --url http://127.0.0.1:3000 --account jim@juice-sh.op=JI
 6. Optional: Step 1 probe of the earlier handover (`make model-probe … MAX_USD=7`) if the operator wants it in
    addition; the operator's `effort.jsonl` may already be such a probe.
 
-## 5. Notes for the session
+## 5. Open questions for the maintainer (from the PoC, not part of it; each needs VER wording before code)
+
+1. **Target down mid-run.** The Verifier keeps testing after the target stopped answering and reports the remaining
+   findings inconclusive (stagnation from repeated `ConnectError`). Stop the run, or mark such results as "target
+   unreachable", once several requests in a row get no answer? (Seen twice in r1-high, section 4 item 3b.)
+2. **A crash the test caused.** `GET /rest/products/abc/reviews` (T-037) took Juice Shop down with one request.
+   That is an observation in its own right (a one-request denial of service through the same `$where` sink) and
+   is reported nowhere. Record it on the finding, or as its own note in the report?
+3. **Check messages on the console are hard to read.** The operator found the boolean-experiment checks
+   unclear, e.g. for T-038 (`/rest/track-order/:id`, which echoes the id in its answer):
+   - `the selected observation reflects the test input` (`agent/experiments.py` `boolean_classes`): the chosen
+     part of the answer only echoes what was sent, not a result of the query;
+   - `the true and false predicates did not separate the observation into two classes`: true and false got the
+     same answer;
+   - `verdict not accepted: the selected text is missing from the baseline's answer` (`agent/proof.py`): a
+     text-based proof needs the text in the normal answer (true repeats it) and absent for false.
+   `verify/report.py` `_EXPERIMENT` already has plain wording for the second (and two engine-error reasons), but
+   only the report uses `_plain()`; the live console (`progress.py`) prints the check's own wording, and the first
+   and third have no plain wording at all. Proposal: plain wording for every experiment and proof-check reason,
+   used on the console too (the technical wording stays in the action log). Example: "the chosen part of the
+   answer only repeats the sent input, not a result of the query".
+
+## 6. Notes for the session
 
 - `ruff check .` fails on `main` already (15 findings in `host_kimi.py`, `cli.py`, `e2e/gaps.py`,
   `e2e/model_probe.py`, `tests/test_host_kimi.py`); check changed files with `ruff check <files>`.
