@@ -4,6 +4,8 @@ This handover lets a fresh session run one clean A/B proof of concept and nothin
 intrusive-run handover `juice-intrusive-handover-2026-12-12.md` (item 6, model refusals) and the measurements in
 `inconclusive-findings-2026-12-10.md`. Read this file first; the A/B is self-contained.
 
+**Status: run on 2026-12-12; result and recommendation (do not pin) under "Result".**
+
 ## Goal
 
 Decide, with a measurement rather than an estimate, whether running the `claude` profile with
@@ -54,27 +56,64 @@ Run the **same** small `--only` set **twice**, changing **only `--model`**, ever
 assessment, same identities, same scope, same limits). Do **not** fold in the cookie-session change here, or the
 result cannot be attributed to the model.
 
-Pick ONLY findings that already produced evidence in earlier full runs and whose confirmation does **not** depend on
-the cookie lever, so the quality axis is meaningful — e.g. `T-001` (XSS in About/search), `T-004` (SQLi in product
-search), `T-058` (encryption keys/logs without authz), `T-060` (any authenticated user lists all accounts). These
-are the four with committed evidence under `examples/juice-shop/result/`. Adjust to IDs the operator knows confirm.
+Pick ONLY findings of **the assessment being run** that came close to a confirmation in an earlier full run and
+whose confirmation does **not** depend on the cookie lever or a challenge flag. Finding ids are per assessment: the
+ids under `examples/juice-shop/result/` belong to the example assessment, not to the operator's (a first attempt
+with `T-001,T-004,T-058,T-060` tested only one finding — see Result). For the operator's assessment of 2026-12-09
+the set used was `T-072,T-130,T-131,T-135,T-137`.
 
-Run A — baseline (default model):
-
-```
-appsec-verifier verify <assessment.yaml> --identities <identities.yaml> --profile claude \
-  --only T-001,T-004,T-058,T-060 --cost-limit 10
-```
-
-Run B — pinned to sonnet-5:
+`verify` takes the assessment as `--assessment FILE` and needs `--scope FILE` or `--url URL`. Run A — baseline
+(default model), with the scope of the intrusive run:
 
 ```
-appsec-verifier verify <assessment.yaml> --identities <identities.yaml> --profile claude \
-  --model claude-sonnet-5 --only T-001,T-004,T-058,T-060 --cost-limit 10
+appsec-verifier verify --assessment <assessment.yaml> --scope <scope.yaml> --url http://localhost:3000 \
+  --account jim@juice-sh.op=JIM_PW --account bender@juice-sh.op=BENDER_PW \
+  --admin-account admin@juice-sh.op=ADMIN_PW --login-url http://localhost:3000/rest/user/login \
+  --allow-intrusive --profile claude --only T-072,T-130,T-131,T-135,T-137 \
+  --cost-limit 15 --max-duration 2700 --non-interactive --yes --output <dir>/A-default
 ```
 
-The assessment of the last run was `/home/mrohr/assessments/juice-shop/20261209-175251-_w69wjfi/assessment/appsec-assessment.yaml`;
-the operator's `~/juice.sh` wrapper (ONLY=, COST_LIMIT, MAX_DURATION) can drive both runs if preferred.
+Run B — pinned to sonnet-5: the same command plus `--model claude-sonnet-5` and `--output <dir>/B-sonnet-5`.
+
+The assessment was `/home/mrohr/assessments/juice-shop/20261209-175251-_w69wjfi/assessment/appsec-assessment.yaml`,
+the scope `~/run-intrusive-20261212-072131-scope.yaml`.
+
+## Result (2026-12-12, operator's machine)
+
+Run A 09:30–09:44 UTC, run B 09:44–10:18 UTC; both intrusive, same scope, accounts and limits, neither hit a
+run limit.
+
+| Metric | A: default (`sonnet-5-5`) | B: `--model claude-sonnet-5` |
+| --- | --- | --- |
+| agent model calls | 60 | 63 |
+| of these fallbacks (`cyber`) | **42 (70 %)** | **0** |
+| cost (Σ `model[].usd`) | **$5.07** | **$3.63** (−28 %) |
+| cache-creation / cache-read tokens | 750k / 759k | 446k / 622k |
+| output tokens | 62k | **172k** (2.8×) |
+| wall clock | ~14 min | **~33 min** (2.3×) |
+| confirmed / inconclusive | **1** / 4 | 0 / 5 |
+
+Per finding (A → B): T-072 $1.23 → $0.63, T-130 $0.69 → $1.05, T-131 $2.30 → $0.66, T-135 $0.69 → $0.67,
+T-137 $0.17 → $0.61. The one confirmation, **T-137 in run A, was answered by `sonnet-5-5` itself** (7 calls, no
+fallback, $0.17); in B `sonnet-5` left the same finding inconclusive ("technical QA left the expected restriction
+unresolved"), as in the 06:22 run where most calls were also answered by `sonnet-5`. T-131 in A shows the cache
+effect the hypothesis named (12 of 13 calls fell back, 333k cache-creation tokens, $2.30); in findings where
+nearly every call falls back from the first step, the fallback's cache stays warm and the effect is small.
+
+A first attempt with `T-001,T-004,T-058,T-060` (read-only) tested only T-058 (the other ids mean different
+findings in this assessment, T-060 does not exist): A 14/14 fallbacks $1.07, B 0 fallbacks $1.12, 63k vs 17k
+output tokens; no verdict either way.
+
+**Reading.** Pinning removes the fallbacks completely, as expected. It saves about a quarter of the cost, not the
+projected 3×, because `sonnet-5` as primary writes far more output, and it is more than twice as slow. Quality
+did not improve: the only confirmation came from the primary model. The 06:22 run was bounded by time, so a
+2.3× slower model would test fewer findings in the same limit. With one run per arm and five findings this is
+not significant, but nothing in it supports pinning.
+
+**Recommendation:** do not pin `claude-sonnet-5` as default. The inconclusive verdicts in both arms share causes
+that are not the model: the step budget (T-130 stopped by `attempts` in A, with the cross-account read already
+sent in its last step), and test accounts without own records (T-131: neither account has an order; T-135: no
+own complaint), so the existing-record proof (VER-067) cannot be built. Those are the levers to look at next.
 
 ## What to compare
 
@@ -126,3 +165,5 @@ lever.
   `Authorization: Bearer` and `Cookie: token=…`, while `form` sends only the bearer) was built and passed on the real
   code path; it is unrelated to this model PoC and lives only in a prior session's scratchpad.
 - This PoC changes no code and needs no approval; it is a measurement the operator runs.
+- The result was recorded on branch `claude/serene-pascal-f6s3qp`. Run directories stay on the operator's machine
+  (`~/model-ab-20261212-103019/`).
