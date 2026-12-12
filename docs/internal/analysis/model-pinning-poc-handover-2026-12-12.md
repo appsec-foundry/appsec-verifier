@@ -4,7 +4,7 @@ This handover lets a fresh session run one clean A/B proof of concept and nothin
 intrusive-run handover `juice-intrusive-handover-2026-12-12.md` (item 6, model refusals) and the measurements in
 `inconclusive-findings-2026-12-10.md`. Read this file first; the A/B is self-contained.
 
-**Status: run on 2026-12-12; result and recommendation (do not pin) under "Result".**
+**Status: run on 2026-12-12; result and recommendation (keep the default) under "Result".**
 
 ## Goal
 
@@ -94,26 +94,40 @@ run limit.
 | confirmed / inconclusive | **1** / 4 | 0 / 5 |
 
 Per finding (A → B): T-072 $1.23 → $0.63, T-130 $0.69 → $1.05, T-131 $2.30 → $0.66, T-135 $0.69 → $0.67,
-T-137 $0.17 → $0.61. The one confirmation, **T-137 in run A, was answered by `sonnet-5-5` itself** (7 calls, no
-fallback, $0.17); in B `sonnet-5` left the same finding inconclusive ("technical QA left the expected restriction
-unresolved"), as in the 06:22 run where most calls were also answered by `sonnet-5`. T-131 in A shows the cache
-effect the hypothesis named (12 of 13 calls fell back, 333k cache-creation tokens, $2.30); in findings where
-nearly every call falls back from the first step, the fallback's cache stays warm and the effect is small.
+T-137 $0.17 → $0.61.
+
+Per call: in A a call `sonnet-5-5` answered itself cost $0.036 (7k cache-creation, 615 output tokens), a fallback
+call $0.105 (15k cache-creation, 1.2k output); in B every call cost $0.058 (7k cache-creation, 2.7k output). Pinning
+removes the doubled cache build of the fallback, as the hypothesis said, but `sonnet-5` as primary writes more than
+twice the output it writes as fallback, which eats most of the saving.
+
+**Quality — no measurable difference; the 1 : 0 is not a model effect.**
+
+- T-137: both runs sent the same three requests and got the same answers (configuration readable by account-1 and
+  without credentials, random neighbour path 500). A's technical QA cleared it; B's QA objected that the endpoint is
+  plausibly public by design (pre-login configuration, grouped with `/rest/captcha` and `/rest/country-mapping`,
+  only `llmApiUrl` redacted). The Juice Shop front end does load this configuration before login, so B's objection
+  is sound and A's confirmation is doubtful, not a better result.
+- T-130: B got further — account-2 read account-1's basket item, anonymous got 401 — and stopped on the proof
+  check (one cited step not a GET of the planned path) and a QA coverage note (DELETE untested). A sent the same
+  cross-account read in its last step and stopped on `attempts`.
+- Confounds: both runs had `earlier_hints: true` and B ran after A on the same target without cleanup
+  (`state_changes_cleaned: false`), so B could reuse A's requests (T-137 in B repeats A's requests) and saw A's
+  leftover state. A clean comparison needs `--no-earlier-hints` and alternating order.
 
 A first attempt with `T-001,T-004,T-058,T-060` (read-only) tested only T-058 (the other ids mean different
-findings in this assessment, T-060 does not exist): A 14/14 fallbacks $1.07, B 0 fallbacks $1.12, 63k vs 17k
-output tokens; no verdict either way.
+findings in this assessment, T-060 does not exist): A 14/14 fallbacks $1.07, B 0 fallbacks $1.12; no verdict.
 
-**Reading.** Pinning removes the fallbacks completely, as expected. It saves about a quarter of the cost, not the
-projected 3×, because `sonnet-5` as primary writes far more output, and it is more than twice as slow. Quality
-did not improve: the only confirmation came from the primary model. The 06:22 run was bounded by time, so a
-2.3× slower model would test fewer findings in the same limit. With one run per arm and five findings this is
-not significant, but nothing in it supports pinning.
+**Reading.** Pinning removes the fallbacks completely and saves about a quarter of the cost (not 3×); it is about
+2.3× slower; result quality is not measurably different. Scaled to the 06:22 run: about $29 instead of $40, but
+that run was bounded by time (90 min, $40 of $100 spent), so a 2.3× slower model would test about half the
+findings.
 
-**Recommendation:** do not pin `claude-sonnet-5` as default. The inconclusive verdicts in both arms share causes
-that are not the model: the step budget (T-130 stopped by `attempts` in A, with the cross-account read already
-sent in its last step), and test accounts without own records (T-131: neither account has an order; T-135: no
-own complaint), so the existing-record proof (VER-067) cannot be built. Those are the levers to look at next.
+**Recommendation.** Keep the default; do not change the profile. Use `--model claude-sonnet-5` only for a run
+where cost, not time, is the limit (and then raise `--max-duration`). More A/B runs are not worth it; the
+inconclusive verdicts in both arms come from the step budget (`--max-attempts`, T-130) and from test accounts
+without own records (T-131: no order; T-135: no own complaint), so the existing-record proof (VER-067) cannot be
+built. Those are the next levers.
 
 ## What to compare
 
