@@ -20,6 +20,7 @@ from appsec_verifier.agent.host_claude import ClaudeHost
 from appsec_verifier.agent.host_codex_cli import CodexCliHost
 from appsec_verifier.agent.host_copilot_cli import CopilotCliHost
 from appsec_verifier.agent.host_openai import ENDPOINT, OpenAIHost
+from appsec_verifier.agent.hosts import _passing
 from appsec_verifier.agent.steps import (
     NOTE_CAP,
     STEP_SCHEMA,
@@ -724,6 +725,14 @@ def test_codex_resolve_disables_every_feature_and_needs_chatgpt_login():
     assert not {"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GH_TOKEN", "TA"} & set(run.calls[0]["env"])
 
 
+def test_codex_resolve_switches_off_a_deprecated_feature_that_is_still_on():
+    """Codex CLI 0.174 lists `multi_agent deprecated true`: still active, so it is switched off like any other."""
+    features = CODEX_FEATURES.replace("multi_agent stable true", "multi_agent deprecated true")
+    host, _ = _codex_resolve([(0, "codex-cli 0.174.0\n", ""), (0, CODEX_HELP, ""), (0, features, ""),
+                              (0, "Logged in using ChatGPT\n", "")])
+    assert host.features["multi_agent"] is False and "old_thing" not in host.features
+
+
 @pytest.mark.parametrize("outputs", [
     [(0, "codex-cli 0.162.9\n", "")],
     [(0, "codex-cli 0.166.0\n", ""), (0, "--json --sandbox", "")],
@@ -792,6 +801,14 @@ def test_codex_failures_are_errors(output):
     assert reply.error and not reply.breach
 
 
+def test_codex_names_a_provider_block_a_refusal_not_a_host_error():
+    """OpenAI's cyber flag arrives only as text of a failed turn; VER-015 does not repeat a refusal."""
+    flagged = "This content was flagged for possible cybersecurity risk. If this seems wrong, try rephrasing."
+    host, _ = _codex([(1, _lines({"type": "turn.failed", "error": {"message": flagged}}), "")])
+    reply = host.call("s", "p", 10, _ctx().budget)
+    assert reply.error == "model_refused (cyber, exit 1)" and not _passing(reply.error)
+
+
 def test_codex_tolerates_reconnect_notices_and_uses_only_the_last_message():
     good = json.dumps(_wire("submit_verdict", verdict="inconclusive", rationale="r"))
     out = _lines({"type": "error", "message": "Reconnecting... 1/5"},
@@ -827,6 +844,19 @@ def test_copilot_command_is_tool_less_and_answer_is_validated():
 def test_copilot_failures_are_errors(output):
     host, _ = _copilot([output])
     assert host.call("s", "p", 10, _ctx().budget).error
+
+
+def test_copilot_names_a_provider_block_a_refusal_not_a_host_error():
+    """Copilot's content safety policy arrives only on stderr of a failed call, a content filter's notice in place of
+    the answer; either is a refusal, which VER-015 does not repeat."""
+    blocked = "Execution failed: CAPIError: 422 The request was blocked by the content safety policy. (Request ID: X)"
+    host, _ = _copilot([(1, "", blocked)])
+    reply = host.call("s", "p", 10, _ctx().budget)
+    assert reply.error == "model_refused (content-safety, exit 1)" and not _passing(reply.error)
+    # Sonnet 5.5 through Copilot: the CLI ends without an error and says so in place of the answer.
+    filtered = "The model returned no content because the response was blocked by content filtering."
+    host, _ = _copilot([(0, filtered, "")])
+    assert host.call("s", "p", 10, _ctx().budget).error == "model_refused (content-filter, exit 0)"
 
 
 def test_copilot_resolve_requires_the_reviewed_version_and_an_explicit_model():
@@ -1002,6 +1032,11 @@ def test_a_failed_model_call_is_the_report_s_reason_and_no_model_text_can_claim_
     refused = run(HostReply(error="model_refused (exit 1)"))
     assert why_not_confirmed(refused) == ("Model refused to answer: Test host call failed: model_refused (exit 1). "
                                           "Another model (--model) or a new run may get further.")
+    # A model the host does not offer stays unavailable in a new run: the reason line points to --model instead.
+    unavailable = run(HostReply(error="model_unavailable (exit 1)"))
+    assert why_not_confirmed(unavailable) == (
+        "Model not available: Test host call failed: model_unavailable (exit 1). Your access to this host may not "
+        "offer it; choose another model with --model.")
 
 
 def _openai_cache_reply(details, *, tokens=1000, status="completed"):

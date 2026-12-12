@@ -106,6 +106,20 @@ def check_model_name(model: str) -> str:
     return model
 
 
+# A provider's block that a CLI reports only as text of a failed call (Copilot, Codex), with its refusal category:
+# a refusal, not a host error, so it is named as one and not repeated (VER-015).
+_PROVIDER_BLOCKS = (("blocked by the content safety policy", "content-safety"),
+                    ("flagged for possible cybersecurity risk", "cyber"),
+                    ("blocked by content filtering", "content-filter"))
+
+
+def provider_block(text: str, code: int) -> str | None:
+    """The refusal error for a failed call whose text names a provider's block, else None."""
+    text = text.lower()
+    category = next((c for marker, c in _PROVIDER_BLOCKS if marker in text), None)
+    return f"{STOP_FAILURES['refusal']} ({category}, exit {code})" if category else None
+
+
 def refusal_category(value) -> str | None:
     """The provider's category of a refusal, or None; never free text (VER-017)."""
     if isinstance(value, str) and _REFUSAL_CATEGORY.fullmatch(value.strip().lower()):

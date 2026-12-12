@@ -22,7 +22,16 @@ import tempfile
 from pathlib import Path
 
 from .host_openai import DEFAULT_MODEL, REASONING_EFFORT, catalog_model
-from .hosts import HostReply, HostUnavailable, call_process, classify, host_env, run_process, write_images
+from .hosts import (
+    HostReply,
+    HostUnavailable,
+    call_process,
+    classify,
+    host_env,
+    provider_block,
+    run_process,
+    write_images,
+)
 from .steps import STEP_SCHEMA, strict_json
 
 MINIMUM_VERSION = (0, 163, 0)
@@ -137,7 +146,8 @@ class CodexCliHost:
         failures = [e for e in events if e.get("type") == "turn.failed"
                     or (e.get("type") == "error" and not _reconnect(e))]
         if code or failures:
-            return HostReply(error=f"{classify(json.dumps(failures) + ' ' + err[-16384:])} (exit {code})")
+            text = json.dumps(failures) + " " + err[-16384:]
+            return HostReply(error=provider_block(text, code) or f"{classify(text)} (exit {code})")
         messages = [e["item"].get("text") for e in events if e.get("type") == "item.completed"
                     and e["item"].get("type") == "agent_message"]
         completed = [e for e in events if e.get("type") == "turn.completed"]
@@ -160,13 +170,14 @@ def _version(text: str) -> str:
 
 
 def _features(text: str) -> dict:
-    """Every listed feature switched off, except skipping host skill discovery."""
+    """Every listed feature switched off, except skipping host skill discovery. A deprecated feature can still be on
+    (Codex CLI 0.174: `multi_agent deprecated true`), so only a removed one is left out."""
     features = {}
     for line in text.splitlines():
         parts = line.split()
         if len(parts) < 3 or not re.fullmatch(r"[a-z0-9_.]+", parts[0]) or parts[-1] not in ("true", "false"):
             raise HostUnavailable("Codex CLI feature list is not in the expected format")
-        if parts[1] not in ("removed", "deprecated"):
+        if parts[1] != "removed":
             features[parts[0]] = False
     missing = REQUIRED_FEATURES - features.keys()
     if missing:
