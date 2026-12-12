@@ -1884,9 +1884,9 @@
     "semantic_hash": ""
   },
   "e2e/effort_compare.py": {
-    "mtime": 1797085993.4922674,
-    "seen": 1797086054.762605,
-    "ast_hash": "b5f6b1fbd17e1cc11d68622169d06e46",
+    "mtime": 1797104793.2269855,
+    "seen": 1797104817.2526824,
+    "ast_hash": "a485d2bc52a2fc7f1e32384eea0fd48c",
     "semantic_hash": ""
   },
   "e2e/effort_poc.py": {
@@ -1896,9 +1896,9 @@
     "semantic_hash": ""
   },
   "tests/test_effort_poc.py": {
-    "mtime": 1797086028.6995354,
-    "seen": 1797086054.7635853,
-    "ast_hash": "1a7932cde5f6f589d9a5421126dc90c0",
+    "mtime": 1797104784.3926988,
+    "seen": 1797104817.2553155,
+    "ast_hash": "7a2a16bf2da81e4525d3163db85784d3",
     "semantic_hash": ""
   },
   "e2e/juice_effort_poc.sh": {
@@ -1920,9 +1920,9 @@
     "semantic_hash": ""
   },
   "docs/internal/analysis/effort-poc-runner-handover-2026-12-12.md": {
-    "mtime": 1797085737.582633,
-    "seen": 1797086054.7644129,
-    "ast_hash": "651858d373d4cb4a1be4015b51b2251f",
+    "mtime": 1797104598.0992618,
+    "seen": 1797104817.257913,
+    "ast_hash": "e98c9a003a58f798002bddd2bf5f9cec",
     "semantic_hash": ""
   }
 }

@@ -18,6 +18,8 @@
 #                    passwords of jim@, bender@ and admin@juice-sh.op; else taken from VERIFIER_JIM_PASS,
 #                    VERIFIER_BENDER_PASS, VERIFIER_ADMIN_PASS; else asked hidden
 #   MODEL            model of the claude profile (default claude-sonnet-5)
+#   LEVELS           levels of `full` (default low,medium,high); `default` sends no --effort (the CLI's own);
+#                    runs already done are kept, so LEVELS=low,medium,high,default adds only the default runs
 #   MAX_DURATION     seconds per run (default 3600; test 900)
 #
 # The runs land in effort-poc-test/ or effort-poc/ in this checkout (ignored by git) and stay on this machine.
@@ -116,7 +118,7 @@ run_poc() {
   if [ "$mode" = test ]; then
     out=effort-poc-test; levels=low; rounds=1; cost=3; duration="${MAX_DURATION:-900}"
   else
-    out=effort-poc; levels=low,medium,high; rounds=2; cost=15; duration="${MAX_DURATION:-3600}"
+    out=effort-poc; levels="${LEVELS:-low,medium,high}"; rounds=2; cost=15; duration="${MAX_DURATION:-3600}"
   fi
   say "Checking the Verifier"
   need_effort

@@ -82,3 +82,6 @@ passwords from `JIM_PW`, `BENDER_PW`, `ADMIN_PW` or `VERIFIER_JIM_PASS`, `VERIFI
 `VERIFIER_ADMIN_PASS` and asks for missing ones, and
 before every run restarts the Juice Shop container and gives jim and bender an order and a complaint of their own
 (`e2e/juice_seed.py`). The runs stay in `effort-poc*/` of the checkout, which git ignores.
+
+`LEVELS=low,medium,high,default e2e/juice_effort_poc.sh full IDS` adds runs without `--effort` (the Claude CLI's
+own default, today's behaviour of the `claude` profile) to an existing PoC; finished runs are kept.

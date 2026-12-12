@@ -1,7 +1,7 @@
 # Graph Report - appsec-verifier  (2026-12-12)
 
 ## Corpus Check
-- 271 files · ~1,316,619 words
+- 271 files · ~1,316,847 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 23 file(s) not represented in the graph (top: (none) 7, .har 7, .log 4)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `4d052d11`
+- Built from commit: `c5cfb620`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -1844,16 +1844,16 @@ Nodes (6): run(), test_a_malformed_assessment_stops_before_any_contact(), test_c
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `Limits` connect `Run budget and limits` to `Agent tools tests`, `test_hosts.py`, `cli.py`, `test_preflight_checks.py`, `test_evidence_review.py`, `.call`, `test_poc.py`, `test_browser.py`, `Run progress tests`, `test_controller.py`, `run`, `test_parallel.py`, `Auth flow tests`, `Endpoint`, `Recorder`, `Browser live tests`, `test_report.py`, `test_failure_handling.py`, `Test accounts`, `ProbeResult`, `HTML login`, `Guided run`, `Guarded HTTP client and probes`, `Tests host anthropic`, `Tests technical review`, `GuardedHttpClient`, `Browser`, `Tests auth`, `Tests earlier confirmations`, `Target`, `test_late_model_response_cannot_read_source`, `HostReply`, `test_host_kimi.py`, `httpx_transport.py`, `Tests login program`, `test_path_inputs.py`, `test_planning_changes.py`, `test_budget_prompt.py`, `_role_ctx`?**
-  _High betweenness centrality (0.020) - this node is a cross-community bridge._
+- **Why does `AgentProbe` connect `AgentProbe` to `Agent tools tests`, `test_hosts.py`, `Request derivation tests`, `test_evidence_review.py`, `.call`, `test_poc.py`, `Run budget and limits`, `test_browser.py`, `Run progress tests`, `test_controller.py`, `Recorder`, `_login_ctx`, `test_priority1_coverage.py`, `HTML login`, `Script`, `Guarded HTTP client and probes`, `Tests existing record`, `Tests host anthropic`, `_page_ctx`, `test_cost_followup.py`, `Tests technical review`, `AgentProbe`, `test_priority1_coverage.py`, `test_late_model_response_cannot_read_source`, `HostReply`, `hosts.py`, `xss_context`, `test_own_access.py`, `Tests name test`, `sqlite3`, `test_path_inputs.py`, `test_planning_changes.py`, `test_browser_evidence.py`, `test_access_without_credentials.py`?**
+  _High betweenness centrality (0.021) - this node is a cross-community bridge._
 - **Are the 2 inferred relationships involving `AgentProbe` (e.g. with `LimitExceeded` and `test_a_write_proof_runs_through_the_loop_and_changes_only_the_created_record()`) actually correct?**
   _`AgentProbe` has 2 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `E2E_CUST_A_PASS`, `E2E_CUST_A_USER`, `E2E_CUST_B_PASS` to the rest of the system?**
   _208 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `Agent tools tests` be split into smaller, more focused modules?**
   _Cohesion score 0.03051438535309503 - nodes in this community are weakly interconnected._
-- **Why does `RunBudget` connect `Run budget and limits` to `Agent tools tests`, `test_hosts.py`, `cli.py`, `test_preflight_checks.py`, `test_evidence_review.py`, `.call`, `test_poc.py`, `test_browser.py`, `Run progress tests`, `test_controller.py`, `Conftest`, `run`, `test_parallel.py`, `Auth flow tests`, `Recorder`, `Browser live tests`, `test_failure_handling.py`, `Test accounts`, `ProbeResult`, `HTML login`, `Guarded HTTP client and probes`, `Tests host anthropic`, `Tests technical review`, `GuardedHttpClient`, `Browser`, `Tests auth`, `Target`, `test_late_model_response_cannot_read_source`, `HostReply`, `test_host_kimi.py`, `httpx_transport.py`, `Tests login program`, `test_path_inputs.py`, `test_planning_changes.py`, `test_budget_prompt.py`, `_role_ctx`?**
-  _High betweenness centrality (0.016) - this node is a cross-community bridge._
+- **Why does `Limits` connect `Run budget and limits` to `Agent tools tests`, `test_hosts.py`, `cli.py`, `test_preflight_checks.py`, `test_evidence_review.py`, `.call`, `test_poc.py`, `test_browser.py`, `Run progress tests`, `test_controller.py`, `run`, `test_parallel.py`, `Auth flow tests`, `Endpoint`, `Recorder`, `Browser live tests`, `test_report.py`, `test_failure_handling.py`, `Test accounts`, `ProbeResult`, `HTML login`, `Guided run`, `Guarded HTTP client and probes`, `Tests host anthropic`, `Tests technical review`, `GuardedHttpClient`, `Browser`, `Tests auth`, `Tests earlier confirmations`, `Target`, `test_late_model_response_cannot_read_source`, `HostReply`, `test_host_kimi.py`, `httpx_transport.py`, `Tests login program`, `test_path_inputs.py`, `test_planning_changes.py`, `test_budget_prompt.py`, `_role_ctx`?**
+  _High betweenness centrality (0.020) - this node is a cross-community bridge._
 
 ### Low-confidence Hints
 _AMBIGUOUS edges — the extractor was unsure. Verify before acting on these._

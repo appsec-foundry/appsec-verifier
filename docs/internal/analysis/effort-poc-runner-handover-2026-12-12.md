@@ -100,6 +100,13 @@ verify --assessment … --url http://127.0.0.1:3000 --account jim@juice-sh.op=JI
    (`request failed: …` in the action log) so a run against a dead target shows. Open question for the maintainer:
    the Verifier itself keeps testing after the target stopped answering and reports the findings inconclusive;
    stopping the run (or marking such results) would need VER wording first. CWE-639/862 findings other than T-054 stayed inconclusive at every level.
+3a. **`default` level (agreed with the operator, after round 2)**: the decision is `low` against today's behaviour
+   (`claude` profile sends no `--effort`), and `medium` is only a proxy for it. If round 2 still shows `low` holding
+   up, the operator adds two runs without `--effort` (at most $30):
+   `LEVELS=low,medium,high,default e2e/juice_effort_poc.sh full <same ids>`; finished runs are kept. If `medium`
+   or `high` clearly confirm more in both rounds, `default` is not needed. Note on the operator's model probe
+   (`effort.jsonl`): `@low` looked dearer per call than `@medium` only because it ran first and paid the cache
+   writes; compare tokens and time there, costs in the PoC runs (r1: $0.030 vs $0.041 per step call).
 4. **Evaluate** `effort-poc/compare.md` (or `effort_compare.py --json`): per class, does `medium`/`high` confirm
    what `low` does not; cost and minutes per finding per level; reviews vs steps. Two rounds per level only; treat
    a single differing verdict as noise unless both rounds agree.
