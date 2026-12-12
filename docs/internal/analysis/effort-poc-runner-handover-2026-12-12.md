@@ -110,6 +110,11 @@ verify --assessment … --url http://127.0.0.1:3000 --account jim@juice-sh.op=JI
    r1-low/r1-medium are read without T-037. T-038 (`$where` in track-order) may crash it the same way: watch
    "target errors". For the maintainer: the Verifier neither notices that it took the target down nor reports
    the crash (a one-request DoS) as an observation; both need VER wording.
+3c. **`high` is slow: r1-high hit the 60-minute limit.** Second try of r1-high (8 findings): after 55 minutes
+   only 5 findings were done (model answers up to 53 s per step; r1-medium did 9 in 31 minutes). The operator
+   was told to stop it with Ctrl-C (interrupted, rerun automatically) and to restart with
+   `MAX_DURATION=7200 e2e/juice_effort_poc.sh full T-038,T-054,T-058,T-072,T-130,T-131,T-135,T-137`. A higher
+   time limit does not change the low and medium runs, which never hit it; check that "limits hit" stays 0.
 3a. **`default` level (agreed with the operator, after round 2)**: the decision is `low` against today's behaviour
    (`claude` profile sends no `--effort`), and `medium` is only a proxy for it. If round 2 still shows `low` holding
    up, the operator adds two runs without `--effort` (at most $30):
@@ -170,6 +175,12 @@ verify --assessment … --url http://127.0.0.1:3000 --account jim@juice-sh.op=JI
    7 New plan  ...
    Result      undecided: the conditions did not change the answer demonstrably
    ```
+
+5. **The console's progress reads like an estimate but is not one.** `67%` is the share of finished tests
+   (`6 of 9 done`, variants counted) and stands still while a finding runs (5 minutes on T-135 in r1-high);
+   `≤1m` under LEFT is the time to the run's `--max-duration`, not the expected remaining time. The operator read
+   both as broken. Proposal: label them ("tests done", "time limit in"), and show the running finding's step
+   (already in the spinner line) next to the percentage.
 
 ## 6. Notes for the session
 
