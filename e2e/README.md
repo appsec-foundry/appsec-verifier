@@ -76,7 +76,9 @@ verify options after `--` must include `--cost-limit`. See the module docstrings
 
 Against a local Juice Shop in Docker, `e2e/juice_effort_poc.sh` does all of it in one command: `test [ID]` (one
 finding, effort low, at most $3), `full IDS` (low, medium and high, two rounds, $15 per run), `compare [DIR]`. It
-checks that the installed Verifier knows `--effort`, takes the assessment of the newest earlier run (or
-`ASSESSMENT`), asks for the test accounts' passwords unless `JIM_PW`, `BENDER_PW` and `ADMIN_PW` are set, and
+checks that the installed Verifier knows `--effort`, takes the assessment of the newest earlier run against the
+same URL that holds all the finding ids (`e2e/find_assessment.py`; or `ASSESSMENT`), takes the test accounts'
+passwords from `JIM_PW`, `BENDER_PW`, `ADMIN_PW` or `VERIFIER_JIM_PASS`, `VERIFIER_BENDER_PASS`,
+`VERIFIER_ADMIN_PASS` and asks for missing ones, and
 before every run restarts the Juice Shop container and gives jim and bender an order and a complaint of their own
 (`e2e/juice_seed.py`). The runs stay in `effort-poc*/` of the checkout, which git ignores.

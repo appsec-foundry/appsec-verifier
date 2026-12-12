@@ -45,6 +45,14 @@ verify --assessment … --url http://127.0.0.1:3000 --account jim@juice-sh.op=JI
 
 - Checkout `~/appsec-verifier`, on `claude/tender-archimedes-sx2hgz`, `git pull` done, `e2e/juice_effort_poc.sh test`
   started; **no result reported yet**. Ask for the output (or `effort-poc-test/compare.md`) first.
+- First trial attempts: (1) the assessment lookup searched `<data>/appsec-verifier/runs/appsec-verifier/runs`
+  (`data_base()` already ends in `appsec-verifier/runs`), fixed; (2) it then took the newest run's assessment,
+  which was a DVWA one (`~/appsec-analyzer-examples/dvwa2/security-assessment.yaml`), so verify stopped with "No
+  finding matches the selection" (nothing contacted, no cost). Now `e2e/find_assessment.py` takes the newest run
+  against the same host and port whose assessment lists every requested id among its `threats`. Reset and seeding
+  worked on the operator's machine (container `xenodochial_tharp`). The operator keeps the passwords in
+  `VERIFIER_JIM_PASS`, `VERIFIER_BENDER_PASS`, `VERIFIER_ADMIN_PASS`; the wrapper reads them when `JIM_PW` etc. are
+  not set.
 - The Verifier is installed with pipx (`~/.local/pipx/venvs/appsec-verifier/bin/python`, Python 3.12). Its
   installed version did **not** know `--effort`; the script offers the pipx update, which installs the branch's
   state (non-editable). The system `python3`/`pip` are 3.10: `pip install -e .` fails (`requires >=3.12`) and the

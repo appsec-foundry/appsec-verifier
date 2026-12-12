@@ -11,9 +11,11 @@
 #   JUICE_URL        Juice Shop's URL (default http://localhost:3000)
 #   JUICE_CONTAINER  its Docker container (default: the running container whose image names juice-shop)
 #   JUICE_RESET_CMD  a command that restarts Juice Shop instead of `docker restart` (e.g. without Docker)
-#   ASSESSMENT       the appsec-assessment.yaml (default: the one of the newest earlier Verifier run)
+#   ASSESSMENT       the appsec-assessment.yaml (default: that of the newest earlier Verifier run against JUICE_URL
+#                    whose assessment holds all the finding ids asked for)
 #   JIM_PW, BENDER_PW, ADMIN_PW
-#                    passwords of jim@, bender@ and admin@juice-sh.op; asked hidden when not set
+#                    passwords of jim@, bender@ and admin@juice-sh.op; else taken from VERIFIER_JIM_PASS,
+#                    VERIFIER_BENDER_PASS, VERIFIER_ADMIN_PASS; else asked hidden
 #   MODEL            model of the claude profile (default claude-sonnet-5)
 #   MAX_DURATION     seconds per run (default 3600; test 900)
 #
@@ -52,9 +54,14 @@ need_effort() {
 }
 
 ask_passwords() {
-  local var user
+  local var user alias
   for spec in "${accounts[@]}" admin@juice-sh.op=ADMIN_PW; do
     user="${spec%%=*}"; var="${spec#*=}"
+    alias="VERIFIER_${var%_PW}_PASS"           # JIM_PW <- VERIFIER_JIM_PASS
+    if [ -z "${!var:-}" ] && [ -n "${!alias:-}" ]; then
+      printf -v "$var" '%s' "${!alias}"
+      echo "$user: password from $alias"
+    fi
     if [ -z "${!var:-}" ]; then
       read -r -s -p "Password of $user ($var): " "${var?}"
       echo
@@ -97,25 +104,9 @@ reset() {
 }
 
 find_assessment() {
-  local py="$1"
+  local py="$1" ids="$2"
   if [ -n "${ASSESSMENT:-}" ]; then echo "$ASSESSMENT"; return; fi
-  "$py" - <<'EOF'
-import sys
-from pathlib import Path
-import yaml
-from appsec_verifier.run_dirs import data_base
-reports = sorted(data_base().glob("*/*/verification.yaml"),     # data_base() is <data>/appsec-verifier/runs
-                 key=lambda p: p.stat().st_mtime, reverse=True)
-for report in reports:
-    try:
-        path = ((yaml.safe_load(report.read_text()) or {}).get("meta") or {}).get("source_assessment")
-    except (OSError, yaml.YAMLError):
-        continue
-    if path and Path(path).is_file():
-        print(path)
-        sys.exit(0)
-sys.exit(1)
-EOF
+  "$py" "$repo/e2e/find_assessment.py" "$url" "$ids"
 }
 
 run_poc() {
@@ -132,7 +123,7 @@ run_poc() {
   [ -f "$repo/e2e/effort_poc.py" ] || die "e2e/effort_poc.py is missing; switch to the branch that has it"
 
   say "Assessment"
-  assessment="$(find_assessment "$py")" || die "no earlier run in $("$py" -c 'from appsec_verifier.run_dirs import data_base; print(data_base())') names an assessment that still exists; set ASSESSMENT=/path/to/appsec-assessment.yaml"
+  assessment="$(find_assessment "$py" "$ids")" || die "no earlier run against $url with $ids in its assessment, in $("$py" -c 'from appsec_verifier.run_dirs import data_base; print(data_base())'); set ASSESSMENT=/path/to/appsec-assessment.yaml"
   [ -f "$assessment" ] || die "assessment not found: $assessment"
   echo "$assessment"
 

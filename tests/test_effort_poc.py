@@ -4,6 +4,7 @@ Offline: the runner calls a fake verifier script that writes a report, never app
 
 import importlib.util
 import json
+import os
 import sys
 import textwrap
 from pathlib import Path
@@ -206,3 +207,28 @@ def test_seeding_reports_a_wrong_password_and_a_failed_checkout(monkeypatch, cap
     monkeypatch.delenv("NO_SUCH_PW", raising=False)
     assert seed.main(["--url", "http://shop.invalid", "jim@juice-sh.op=NO_SUCH_PW"]) == 1
     assert "NO_SUCH_PW is not set" in capsys.readouterr().err
+
+
+finder = _load("find_assessment")
+
+
+def _run(runs: Path, name: str, assessment: Path, base_url: str, mtime: int) -> None:
+    report = runs / "proj" / name / "verification.yaml"
+    report.parent.mkdir(parents=True)
+    meta = {"source_assessment": str(assessment), "target": {"base_url": base_url}}
+    report.write_text(yaml.safe_dump({"meta": meta}))
+    os.utime(report, (mtime, mtime))
+
+
+def test_the_assessment_is_that_of_the_newest_run_against_the_same_target_with_all_the_ids(tmp_path):
+    juice = FIXTURE / "assessment/appsec-assessment.yaml"
+    dvwa = tmp_path / "dvwa.yaml"
+    dvwa.write_text(yaml.safe_dump({"threats": [{"id": "T-001"}, {"id": "T-072"}]}))
+    runs = tmp_path / "runs"
+    _run(runs, "2026-12-09T10-00-00", juice, "http://127.0.0.1:3000/", 1_000)
+    _run(runs, "2026-12-11T10-00-00", dvwa, "http://localhost:8080", 3_000)      # newer, another target
+    _run(runs, "2026-12-10T10-00-00", tmp_path / "gone.yaml", "http://localhost:3000", 2_000)  # assessment gone
+    assert finder.find("http://localhost:3000", {"T-072", "T-130"}, runs) == str(juice)
+    assert finder.find("http://localhost:8080", {"T-072"}, runs) == str(dvwa)
+    assert finder.find("http://localhost:8080", {"T-130"}, runs) is None           # dvwa lacks T-130
+    assert finder.find("http://localhost:3001", {"T-072"}, runs) is None
