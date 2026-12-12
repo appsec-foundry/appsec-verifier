@@ -157,7 +157,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"  reset  {args.prepare or 'by hand: the script waits for Enter before each run'}")
     print(f"  output {args.out}")
     if not todo:
-        print("Nothing to run. Compare with: python3 e2e/effort_compare.py " + shlex.quote(str(args.out)))
+        print(f"Nothing to run. Compare with: {_compare_hint(args.out)}")
         return 0
     if not args.yes and input("Start? [y/N] ").strip().lower() not in ("y", "yes", "j", "ja"):
         print("Not started.")
@@ -188,8 +188,15 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         print("\nStopped. Runs with a verification.yaml are kept; start the same command again to continue.")
         return 130
-    print(f"\nDone. Compare with: python3 e2e/effort_compare.py {shlex.quote(str(args.out))}")
+    print(f"\nDone. Compare with: {_compare_hint(args.out)}")
     return 1 if failed else 0
+
+
+
+def _compare_hint(out: Path) -> str:
+    """The comparison command with this interpreter: the system python3 may be older than the Verifier's 3.12."""
+    script = Path(__file__).with_name("effort_compare.py")
+    return " ".join(shlex.quote(str(x)) for x in (sys.executable, script, out))
 
 
 if __name__ == "__main__":

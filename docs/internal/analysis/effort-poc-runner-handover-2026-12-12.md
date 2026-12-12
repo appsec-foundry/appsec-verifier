@@ -2,7 +2,7 @@
 
 For a fresh session. Self-contained; continues [`effort-poc-handover-2026-12-12.md`](effort-poc-handover-2026-12-12.md) (the question, the probe results
 and the decision the PoC feeds). Branch: `claude/tender-archimedes-sx2hgz` (restarted from `main` after PR #13 was
-merged; no pull request for the new commits yet, the maintainer opens or merges PRs themselves and wants none
+merged), continued on `claude/peaceful-mccarthy-u5fmxg` after the trial (no pull request for the new commits yet, the maintainer opens or merges PRs themselves and wants none
 without asking).
 
 Guardrails (AGENTS.md, unchanged): no real `verify` run or model call from a cloud session; the operator runs Juice
@@ -44,10 +44,21 @@ verify --assessment … --url http://127.0.0.1:3000 --account jim@juice-sh.op=JI
 
 ## 3. State on the operator's machine (as of this handover)
 
-- **The trial is running**: `e2e/juice_effort_poc.sh test` (T-072, effort `low`, $3, at most 900 s), started with
+- **The trial ran through** (`e2e/juice_effort_poc.sh test`: T-072, effort `low`, $3, at most 900 s), started with
   `ASSESSMENT=/home/mrohr/appsec-analyzer/tests/fixtures/full-run/juice-shop-20261209/assessment/appsec-assessment.yaml`
-  (byte-identical to the copy in this repo's `tests/fixtures/`). **No result reported yet.** Ask the operator for
-  the tables (`effort-poc-test/compare.md` in the checkout) and, if something looks off, the last lines of the run.
+  (byte-identical to the copy in this repo's `tests/fixtures/`). Result: T-072 inconclusive ("undecided"), 2m19s,
+  13 model calls / 13 requests, $0.40 in 11 logged step calls, 935 output tokens per call (max 1619), no limit
+  hit, no fallback, no review (inconclusive results get none). The agent's own reading: it needs a string from
+  the redirect allowlist embedded in an attacker URL so that `url.includes(allowedUrl)` passes, which it did not
+  find in 10 steps at `low`. So the open redirect is a good candidate for the `full` run. The runner, the reset and
+  seeding, the verify command and the comparison all work on the operator's machine.
+- Two things the trial showed, fixed on the branch after it: verify counts 13 model calls, the action log holds 11;
+  the other two are calls outside a finding's steps (most likely the question for the login fields,
+  `auth/accounts.py`), whose cost is in the run's budget but not in `agent-log.jsonl`. `effort_compare.py` now
+  shows them per run as "unlogged calls" (`meta.model_calls` minus logged calls); USD leaves them out. And the
+  runner's "Compare with:" hint named `python3` (3.10 on the operator's machine); it now names its own interpreter.
+  Neither needs a reinstall of the Verifier (the e2e scripts run from the checkout); the operator needs `git pull`
+  on the new branch (see below).
 - Checkout `~/appsec-verifier`, on `claude/tender-archimedes-sx2hgz`. Juice Shop runs in Docker on
   `http://localhost:3000` (container `xenodochial_tharp`); restart plus seeding worked there (jim and bender: one
   order, one own complaint each; bender has one pre-seeded complaint, so 2).
@@ -72,10 +83,7 @@ verify --assessment … --url http://127.0.0.1:3000 --account jim@juice-sh.op=JI
 
 ## 4. Next steps
 
-1. **Trial result** (running at handover). Check the trial's output: seeding lines (`1 order(s) in history, 1 own complaint(s)` per
-   account), `verify` ran with `effort low`, a `verification.yaml` exists, the tables show cost and tokens. Typical
-   failures to expect: Juice Shop not on `localhost:3000` (`JUICE_URL`), not in Docker (`JUICE_RESET_CMD`), wrong
-   assessment picked (`ASSESSMENT`; the script prints the one it uses), login URL, a Verifier-side refusal.
+1. **Trial result**: done, see section 3 (T-072 inconclusive at `low`, $0.40, 2m19s; everything worked).
 2. **Choose the findings** for `full` with the operator: 8–10, mixed across classes, that came close to a
    confirmation before and are not gated by a challenge flag (`GET /api/Challenges/`) or missing test data.
    Candidates in the recorded 2026-12-09 assessment: T-072 (open redirect, `routes/redirect.ts`, CWE-601; not

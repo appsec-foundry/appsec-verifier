@@ -66,7 +66,7 @@ FAKE_VERIFIER = textwrap.dedent("""\
     effort = a[a.index("--effort") + 1] if "--effort" in a else None
     with open(pathlib.Path(sys.argv[0]).with_name("calls.log"), "a") as log:
         log.write(" ".join(a) + "\\n")
-    meta = {"model": "m", "interrupted": effort == "high" and "{interrupt_high}" == "1"}
+    meta = {"model": "m", "interrupted": effort == "high" and "{interrupt_high}" == "1", "model_calls": 3}
     if effort:
         meta["model_effort"] = effort
     verdict = "confirmed" if effort in ("medium", "high") else "inconclusive"
@@ -103,6 +103,7 @@ def test_the_runner_runs_each_level_once_skips_finished_runs_and_records_them(tm
 
     assert poc.main(argv) == 0                                  # everything done: nothing runs again
     assert len(calls.read_text().splitlines()) == 3
+    assert f"Compare with: {sys.executable} " in capsys.readouterr().out   # not the system python3
 
 
 def test_the_runner_runs_an_interrupted_run_again_and_stops_when_prepare_fails(tmp_path, monkeypatch):
@@ -133,7 +134,9 @@ def test_the_comparison_reads_the_runs_of_the_runner_per_level_class_and_finding
     assert c["kinds"]["review"]["default"]["calls"] == 2
     assert c["classes"]["injection"]["high"]["minutes_per_finding"] == 3.0
     assert c["findings"]["T-1"]["differs"] is True
+    assert {r["unlogged_calls"] for r in c["runs"]} == {1}      # 3 counted by verify, 2 in the action log
     text = cmp.markdown(c)
+    assert "| r1-low | low | m | 1 | 0 | 1 | 0 | 0.05 | 0.05 | 3.00 | 2 | 1 | 350 |" in text
     assert "| T-1 * | injection | inc $0.05 1st 3m / inc $0.05 1st 3m | conf $0.05 1st 3m" in text
 
 

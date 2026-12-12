@@ -92,6 +92,9 @@ def load_run(path: Path, ids: set[str] | None = None) -> dict:
     return {"dir": path.name, "level": meta.get("model_effort") or "default", "model": meta.get("model"),
             "interrupted": bool(meta.get("interrupted")), "findings": findings,
             "unassigned_calls": calls_of.get(None, []),
+            # VER-017: verify counts every model call of the run in meta.model_calls; calls outside the action log
+            # (the login-field question of auth/accounts.py, the model test) have no cost there, so USD omits them.
+            "run_calls": meta.get("model_calls") if isinstance(meta.get("model_calls"), int) else None,
             "minutes": (max(ends) - min(starts)).total_seconds() / 60 if starts and ends else None}
 
 
@@ -130,7 +133,9 @@ def compare(runs: list[dict]) -> dict:
     for r in runs:
         out["runs"].append({"dir": r["dir"], "level": r["level"], "model": r["model"], "interrupted": r["interrupted"],
                             "minutes": round(r["minutes"], 1) if r["minutes"] else None,
-                            **_stats(list(r["findings"].values()), r["unassigned_calls"])})
+                            **(st := _stats(list(r["findings"].values()), r["unassigned_calls"])),
+                            "unlogged_calls": (r["run_calls"] - st["calls"]) if r.get("run_calls") is not None
+                            else None})
     for lvl, rs in by_level.items():
         all_f = [f for r in rs for f in r["findings"].values()]
         out["levels_total"][lvl] = {"runs": len(rs), **_stats(all_f, [c for r in rs for c in r["unassigned_calls"]])}
@@ -180,11 +185,14 @@ def markdown(c: dict) -> str:
     levels = c["levels"]
     parts = ["## Runs", _table(
         ["run", "effort", "model", "findings", "conf", "inc", "other", "USD", "USD/finding", "min", "calls",
-         "out tok/call", "max out tok", "fallbacks", "limits hit", "QA objections"],
+         "unlogged calls", "out tok/call", "max out tok", "fallbacks", "limits hit", "QA objections"],
         [[r["dir"] + (" (interrupted)" if r["interrupted"] else ""), r["level"], r["model"], r["findings"],
           r["confirmed"], r["inconclusive"], r["other"], r["usd"], r["usd_per_finding"], r["minutes"], r["calls"],
-          r["output_tokens_mean"], r["output_tokens_max"], r["fallbacks"], r["limits_hit"], r["review_objections"]]
-         for r in c["runs"]])]
+          r["unlogged_calls"], r["output_tokens_mean"], r["output_tokens_max"], r["fallbacks"], r["limits_hit"],
+          r["review_objections"]]
+         for r in c["runs"]]),
+        "Unlogged calls: model calls verify counted (`meta.model_calls`) outside the action log, such as the "
+        "question for login fields; USD and tokens leave them out."]
     parts += ["## Per effort (rounds added up)", _table(
         ["effort", "runs", "findings", "conf", "inc", "other", "USD", "USD/finding", "min/finding", "steps/finding",
          "out tok/call", "max out tok", "limits hit", "QA objections"],
