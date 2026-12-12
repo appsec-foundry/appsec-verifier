@@ -2,7 +2,7 @@
 
 AppSec Analyzer finds weaknesses by reading code, so each finding in its `appsec-assessment.yaml` is a well-founded suspicion. The Verifier tests that suspicion against the running application: a language model plans the test one step at a time, and the Verifier's code runs every step and decides the result. A finding counts as `confirmed` only when the code has found the proof in the recorded steps, never on the model's word. This page explains the mechanism and then follows one XSS finding through it. Options and file formats are in the [command guide](cli.md), the exact proof rules of every class in the [specification](specification.md); the links below lead to the section concerned.
 
-Three terms recur. The *model* is the language model of the profile chosen with `--profile`. The *host* is what runs it: an agent CLI (`claude`, `codex-cli`, `copilot-cli`) or a provider API (`codex`, `anthropic-api`). The *agent* is the model together with the loop in the Verifier that asks it for steps and runs them.
+Three terms recur. The *model* is the language model of the profile chosen with `--profile`. The *host* is what runs it: an agent CLI (`claude`, `codex-cli`, `copilot-cli`) or a provider API (`codex`, `anthropic-api`, `kimi`). The *agent* is the model together with the loop in the Verifier that asks it for steps and runs them.
 
 ## The run at a glance
 

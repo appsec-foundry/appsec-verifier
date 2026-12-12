@@ -6,8 +6,11 @@
 #
 # Environment:
 #   E2E_MODE      live (default): verify with the model; dry: preflight and --dry-run only, no model, no key
-#   E2E_PROFILE   model profile for live runs: anthropic-api (default, needs ANTHROPIC_API_KEY) or claude
-#                 (the Claude CLI: its login, or a subscription's CLAUDE_CODE_OAUTH_TOKEN)
+#   E2E_PROFILE   model profile for live runs: anthropic-api (default, needs ANTHROPIC_API_KEY), claude
+#                 (the Claude CLI: its login, or a subscription's CLAUDE_CODE_OAUTH_TOKEN), kimi (needs
+#                 MOONSHOT_API_KEY) or copilot-cli / codex-cli (their login; bounded by E2E_MAX_CALLS, not cost)
+#   E2E_MODEL     model of that profile (default: the profile's model), e.g. kimi-k3.1-pro
+#   E2E_MAX_CALLS model calls per run for copilot-cli and codex-cli, which report no cost (default 60)
 #   E2E_COST      cost limit per run in USD; with a subscription it caps the calls at API prices
 #   E2E_STRICT    1: a hoped-for verdict that is missing fails the run as well
 #
@@ -87,6 +90,11 @@ if [ -n "${POC_SOURCE_REPO:-}" ]; then
 fi
 plan_args=(); [[ " ${verify_args[*]} " == *" --allow-intrusive "* ]] && plan_args=(--allow-intrusive)
 profile="${E2E_PROFILE:-anthropic-api}"
+model_args=(); [ -n "${E2E_MODEL:-}" ] && model_args=(--model "$E2E_MODEL")
+case "$profile" in
+  copilot-cli|codex-cli) bound_args=(--max-calls "${E2E_MAX_CALLS:-60}") ;;
+  *) bound_args=(--cost-limit "${E2E_COST:-${POC_COST:-3}}") ;;
+esac
 if [ "$mode" = dry ]; then
   # No model and no key: the files and the test plan offline. check.py above has already exercised the target
   # and its logins. (verify --dry-run is no help here: it checks the model's credentials online.)
@@ -97,12 +105,12 @@ if [ "$mode" = dry ]; then
 fi
 
 # Preflight first: target, the Verifier's own logins and the model, before any money is spent on findings.
-if ! appsec-verifier preflight "${common[@]}" "${plan_args[@]}" --profile "$profile" --non-interactive --yes | tee "$out/preflight.log"; then
+if ! appsec-verifier preflight "${common[@]}" "${plan_args[@]}" --profile "$profile" "${model_args[@]}" --non-interactive --yes | tee "$out/preflight.log"; then
   echo "preflight failed; nothing was verified" >&2; exit 1
 fi
 set +e
-appsec-verifier verify "${common[@]}" "${category[@]}" "${verify_args[@]}" --profile "$profile" \
-  --non-interactive --yes --cost-limit "${E2E_COST:-${POC_COST:-3}}" --screenshots none \
+appsec-verifier verify "${common[@]}" "${category[@]}" "${verify_args[@]}" --profile "$profile" "${model_args[@]}" \
+  --non-interactive --yes "${bound_args[@]}" --screenshots none \
   --output "$out/verification" --overwrite --console-log plain
 status=$?
 set -e

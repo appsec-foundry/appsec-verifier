@@ -870,6 +870,16 @@ def test_copilot_resolve_requires_the_reviewed_version_and_an_explicit_model():
         CopilotCliHost.resolve(model="auto", environ=ENV, which=lambda _: "/c", run=FakeRun([]))
 
 
+@pytest.mark.parametrize("model", ["kimi-k3", "kimi-k2.7-code"])
+def test_copilot_passes_a_kimi_model_through(model):
+    # Copilot offers Moonshot's Kimi models (Copilot CLI added kimi-k2.7-code in 1.0.68, kimi-k3 in 1.0.79);
+    # the reviewed 1.0.101 takes them with --model like any other model.
+    host = CopilotCliHost.resolve(model=model, environ=ENV, which=lambda _: "/usr/bin/copilot",
+                                  run=FakeRun([(0, "GitHub Copilot CLI 1.0.101.\n", "")]))
+    argv = host.command(Path("/tmp/x"))
+    assert argv[argv.index("--model") + 1] == model
+
+
 # ── codex: OpenAI Responses API ───────────────────────────────────────────────
 
 def _openai_response(step, status="completed", tokens=(1000, 200)):

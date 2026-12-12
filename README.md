@@ -133,9 +133,10 @@ Choose the model with `--profile`, as in AppSec Analyzer.
 | --- | --- | --- |
 | `claude` (default) | Claude CLI with its login or `ANTHROPIC_API_KEY` | cost, calls, time |
 | `codex-cli` | Codex CLI 0.163.0 or later with a ChatGPT login | calls, time |
-| `copilot-cli` | GitHub Copilot CLI 1.0.101 with its login | calls, time |
+| `copilot-cli` | GitHub Copilot CLI 1.0.101 with its login; any model of your Copilot plan via `--model`, such as Moonshot's `kimi-k3` | calls, time |
 | `codex` | OpenAI API with `OPENAI_API_KEY` | cost, calls, time |
 | `anthropic-api` | Anthropic API with `ANTHROPIC_API_KEY`, no CLI needed | cost, calls, time |
+| `kimi` | Moonshot AI's Kimi API with `MOONSHOT_API_KEY` (`MOONSHOT_REGION=cn` for the China endpoint), no CLI needed; every listed Kimi model via `--model`, others with their prices in a file named by `KIMI_MODEL_CATALOG` | cost, calls, time |
 
 The CLIs run without tools, MCP servers, settings or session history; using a subscription is subject to the provider's terms. With API billing the console shows the model costs, with a Claude subscription `--show-costs` shows them at API prices ([costs](docs/cli.md#model-and-costs)).
 

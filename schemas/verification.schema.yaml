@@ -43,7 +43,7 @@ properties:
         type: [string, "null"]
         description: Reasoning model used by the verification agent.
       profile:
-        enum: [claude, codex-cli, copilot-cli, codex, anthropic-api, null]
+        enum: [claude, codex-cli, copilot-cli, codex, anthropic-api, kimi, null]
         description: |
           Model profile that planned the verification (agent CLI or API, as in
           AppSec Analyzer). Null when no agent ran.

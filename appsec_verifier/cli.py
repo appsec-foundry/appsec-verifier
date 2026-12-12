@@ -2382,9 +2382,10 @@ class _Parser(argparse.ArgumentParser):
         return names
 
 
-_PROFILE_CHOICES = ["claude", "codex-cli", "copilot-cli", "codex", "anthropic-api"]
+_PROFILE_CHOICES = ["claude", "codex-cli", "copilot-cli", "codex", "anthropic-api", "kimi"]
 _PROFILE_HELP = ("claude (Claude CLI, default when interactive), codex-cli (ChatGPT login), copilot-cli "
-                 "(Copilot login), codex (OPENAI_API_KEY), anthropic-api (ANTHROPIC_API_KEY)")
+                 "(Copilot login), codex (OPENAI_API_KEY), anthropic-api (ANTHROPIC_API_KEY), "
+                 "kimi (MOONSHOT_API_KEY)")
 
 
 def build_parser() -> argparse.ArgumentParser:
