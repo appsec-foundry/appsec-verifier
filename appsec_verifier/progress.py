@@ -857,10 +857,35 @@ class RunProgress:
             self._record("done", _line(*parts), *([_line(why)] if why else []), role=role)
             if rating and rating.get("changed"):
                 self._rating(rating)
+            self._verification_digest(plan, result)
             for entry in result.evidence or []:
                 if isinstance(entry, dict) and entry.get("kind") == "screenshot" and entry.get("path"):
                     path = os.path.join(self._out_dir, entry["path"]) if self._out_dir else entry["path"]
                     self._record("img", _line(f"screenshot {printable(path)}"))
+
+    def _verification_digest(self, plan, result) -> None:
+        """A short account of how the finding was verified, under its done line: the Idea, the
+        Test and the Result in plain words (verify/narrative.py). The verdict is the done line
+        above, so it is not repeated. Built from agent-log.jsonl; never fails a run."""
+        if not self._out_dir or result.verdict == "not-attempted":
+            return
+        try:
+            from .verify.narrative import load_passes, narrative_console
+
+            passes = load_passes(os.path.join(self._out_dir, "agent-log.jsonl")).get(plan.id) or []
+            index = len(self._group_verdicts.get(plan.id, [])) - 1      # this finish, among the finding's passes
+            records = passes[index] if 0 <= index < len(passes) else (passes[-1] if passes else None)
+            r = {"verdict": result.verdict, "class": getattr(plan, "cls", None), "proof": result.proof,
+                 "poc": result.poc, "rationale": result.rationale, "observations": result.observations,
+                 "finding_ref": {"id": plan.id, "path": getattr(plan, "path", None)}}
+            lines = narrative_console(r, records)
+        except Exception:                           # the digest is a convenience; never break the run for it
+            return
+        if not lines:
+            return
+        self._record("·", _line(("how the verification went", "muted")))
+        for label, text in lines:
+            self._record("·", [(f"{label:<7}", "muted"), (" ",), (_clip(self._text(text), 200),)], hang=8)
 
     @contextmanager
     def paused(self):
