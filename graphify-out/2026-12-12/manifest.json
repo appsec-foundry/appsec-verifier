@@ -1764,9 +1764,9 @@
     "semantic_hash": ""
   },
   "e2e/README.md": {
-    "mtime": 1797084577.6520734,
-    "seen": 1797084589.8006668,
-    "ast_hash": "fce0dec04ab69c11d36074d33ce8dde7",
+    "mtime": 1797084938.8463855,
+    "seen": 1797084951.990854,
+    "ast_hash": "7ab46ec374fa32e8216379a04aaeb46f",
     "semantic_hash": ""
   },
   "appsec_verifier/agent/host_kimi.py": {
@@ -1896,21 +1896,33 @@
     "semantic_hash": ""
   },
   "tests/test_effort_poc.py": {
-    "mtime": 1797084567.067259,
-    "seen": 1797084589.7987015,
-    "ast_hash": "0e8d71ebd691e0b7175b140acf4c89e4",
+    "mtime": 1797084917.3945618,
+    "seen": 1797084951.9878502,
+    "ast_hash": "8b6eba9046d9eaa9547652bc4f951d55",
     "semantic_hash": ""
   },
   "e2e/juice_effort_poc.sh": {
-    "mtime": 1797084479.2552538,
-    "seen": 1797084589.79714,
-    "ast_hash": "ef28b20a5abdaa11e8006a3bdccbf262",
+    "mtime": 1797084914.5483308,
+    "seen": 1797084951.9852803,
+    "ast_hash": "04cf61cee598d57b375c083e1e57c38f",
     "semantic_hash": ""
   },
   "e2e/juice_seed.py": {
     "mtime": 1797084450.7352521,
     "seen": 1797084589.7971425,
     "ast_hash": "7ecec580a4cc9aa9a12136d40425676a",
+    "semantic_hash": ""
+  },
+  "e2e/find_assessment.py": {
+    "mtime": 1797084903.643279,
+    "seen": 1797084951.985246,
+    "ast_hash": "e64f6df9da6ade51b2c925348bd659c5",
+    "semantic_hash": ""
+  },
+  "docs/internal/analysis/effort-poc-runner-handover-2026-12-12.md": {
+    "mtime": 1797084938.84716,
+    "seen": 1797084951.9900527,
+    "ast_hash": "bc08b26789d3f1055c197e499fdb10c3",
     "semantic_hash": ""
   }
 }
