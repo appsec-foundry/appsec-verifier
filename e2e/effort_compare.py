@@ -87,6 +87,10 @@ def load_run(path: Path, ids: set[str] | None = None) -> dict:
             "verdict": min(verdicts, key=lambda v: RANK.index(v) if v in RANK else len(RANK)),
             "variants": verdicts,
             "limits_hit": next((r["limits_hit"] for r in results if r.get("limits_hit")), None),
+            # agent/hosts.py: a failed model call ends the finding inconclusive with "<host> call failed: <code>"
+            # or "<host> stopped for this run: ..." (a usage limit of a subscription login, for one).
+            "model_failed": any(m in str(r.get("rationale") or "") for r in results
+                                for m in (" call failed: ", " stopped for this run: ")),
             "calls": calls_of.get(fid, []), "steps": steps_of.get(fid, 0),
             "minutes": (max(ends) - min(starts)).total_seconds() / 60 if starts and ends else None,
             "technical_review": ("needs-attention" if "needs-attention" in reviews
@@ -130,6 +134,7 @@ def _stats(findings: list[dict], extra_calls=()) -> dict:
             "output_tokens_max": max(tokens) if tokens else None,
             "steps_mean": round(mean(f["steps"] for f in findings), 1) if findings else None,
             "limits_hit": sum(bool(f["limits_hit"]) for f in findings),
+            "model_failed": sum(bool(f.get("model_failed")) for f in findings),
             "review_objections": sum(f["technical_review"] == "needs-attention" for f in findings)}
 
 
@@ -191,18 +196,19 @@ def markdown(c: dict) -> str:
     levels = c["levels"]
     parts = ["## Runs", _table(
         ["run", "effort", "model", "findings", "conf", "inc", "other", "USD", "USD/finding", "min", "calls",
-         "unlogged calls", "target errors", "out tok/call", "max out tok", "fallbacks", "limits hit",
+         "unlogged calls", "target errors", "model failed", "out tok/call", "max out tok", "fallbacks", "limits hit",
          "QA objections"],
         [[r["dir"] + (" (interrupted)" if r["interrupted"] else ""), r["level"], r["model"], r["findings"],
           r["confirmed"], r["inconclusive"], r["other"], r["usd"], r["usd_per_finding"], r["minutes"], r["calls"],
-          r["unlogged_calls"], r["target_errors"], r["output_tokens_mean"], r["output_tokens_max"],
+          r["unlogged_calls"], r["target_errors"], r["model_failed"], r["output_tokens_mean"], r["output_tokens_max"],
           r["fallbacks"], r["limits_hit"],
           r["review_objections"]]
          for r in c["runs"]]),
         "Unlogged calls: model calls verify counted (`meta.model_calls`) outside the action log, such as the "
         "question for login fields; USD and tokens leave them out. Target errors: requests the target did not "
         "answer (`request failed: ConnectError` and the like); a run with many of them tested a target that was "
-        "down, and its verdicts do not count."]
+        "down, and its verdicts do not count. Model failed: findings a failed model call ended (a usage limit, "
+        "for one); their verdicts do not count either."]
     parts += ["## Per effort (rounds added up)", _table(
         ["effort", "runs", "findings", "conf", "inc", "other", "USD", "USD/finding", "min/finding", "steps/finding",
          "out tok/call", "max out tok", "limits hit", "QA objections"],

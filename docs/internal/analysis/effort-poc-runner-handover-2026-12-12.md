@@ -127,6 +127,17 @@ verify --assessment … --url http://127.0.0.1:3000 --account jim@juice-sh.op=JI
    follow-up, no code change: a short run of the four access-control findings with `method: command` identities
    (`auth/program.py`) whose login program prints `{"headers": {"Authorization": "Bearer …"}, "cookies":
    {"token": "…"}}`, to measure what the gap costs; evidence for the maintainer's cookie-rule decision.
+3e. **Round 1 complete (8 findings, T-037 out); round 2 broken by the operator's usage limit.**
+   r1 per level (one run each): low 2 confirmed (T-054, T-038), $0.35/finding, 1.7 min/finding; medium 2 (T-054,
+   T-072), $0.54, 3.5 min; high 4 (T-054, T-058, T-038, T-072), $0.70, 4.8 min, output tokens per call 2544 (max
+   11,597; reviews are the long ones). No target errors, no limit hit. T-058 confirmed at high for the first time
+   in any run, despite the empty `whoami` (3d). Then the operator's Claude subscription hit its usage limit
+   (profile `claude`, login): r2-high ended every finding but T-038 after one step at $0.00 (13 calls), r2-medium
+   wrote no report, r2-low stopped in preflight ("the model call for the login fields failed: host_error (exit
+   1)"). Note: the usage limit was classified `host_error`, not `quota_exhausted` (`agent/hosts.py` `classify`):
+   the CLI's message apparently did not reach the classifier; worth a look. `effort_compare.py` now has a
+   "model failed" column (findings a failed model call ended). r2-high must be moved out of `effort-poc/` and
+   all of round 2 run again after the limit reset.
 3a. **`default` level (agreed with the operator, after round 2)**: the decision is `low` against today's behaviour
    (`claude` profile sends no `--effort`), and `medium` is only a proxy for it. If round 2 still shows `low` holding
    up, the operator adds two runs without `--effort` (at most $30):

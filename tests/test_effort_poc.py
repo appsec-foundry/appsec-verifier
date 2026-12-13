@@ -70,7 +70,9 @@ FAKE_VERIFIER = textwrap.dedent("""\
     if effort:
         meta["model_effort"] = effort
     verdict = "confirmed" if effort in ("medium", "high") else "inconclusive"
+    rationale = "Claude CLI call failed: quota_exhausted" if effort == "high" else "no proof"
     results = [{"finding_ref": {"id": "T-1", "variant": "v1"}, "class": "injection", "verdict": verdict,
+                "rationale": rationale,
                 "timing": {"started": "2026-12-12T10:00:00Z", "finished": "2026-12-12T10:03:00Z"}}]
     (out / "verification.yaml").write_text(yaml.safe_dump({"meta": meta, "results": results}))
     tokens = {"low": 400, "medium": 1400, "high": 1100}.get(effort, 1900)
@@ -137,8 +139,9 @@ def test_the_comparison_reads_the_runs_of_the_runner_per_level_class_and_finding
     assert c["classes"]["injection"]["high"]["minutes_per_finding"] == 3.0
     assert c["findings"]["T-1"]["differs"] is True
     assert {r["unlogged_calls"] for r in c["runs"]} == {1}      # 3 counted by verify, 2 in the action log
+    assert [r["model_failed"] for r in c["runs"] if r["level"] == "high"] == [1, 1]
     text = cmp.markdown(c)
-    assert "| r1-low | low | m | 1 | 0 | 1 | 0 | 0.05 | 0.05 | 3.00 | 2 | 1 | 1 | 350 |" in text
+    assert "| r1-low | low | m | 1 | 0 | 1 | 0 | 0.05 | 0.05 | 3.00 | 2 | 1 | 1 | 0 | 350 |" in text
     assert "| T-1 * | injection | inc $0.05 1st 3m / inc $0.05 1st 3m | conf $0.05 1st 3m" in text
 
 
