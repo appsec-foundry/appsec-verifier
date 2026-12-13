@@ -56,7 +56,8 @@ verify --assessment … --url http://127.0.0.1:3000 --account jim@juice-sh.op=JI
 
 - **Both rounds done and valid** (`MAX_DURATION=7200 e2e/juice_effort_poc.sh full
   T-038,T-054,T-058,T-072,T-130,T-131,T-135,T-137`): low 5/16, medium 5/16, high 7/16 confirmed; tables and reading
-  in analysis sections 3 and 6. Next: the `default` runs (section 4, step 3).
+  in analysis sections 3 and 6. `default` runs dropped (operator); the PoC is closed. Summary for the maintainer:
+  [`effort-poc-summary-2026-12-13.md`](effort-poc-summary-2026-12-13.md).
 - From this session on, the docs are updated on `claude/dazzling-cerf-11yt1f` (based on
   `claude/peaceful-mccarthy-u5fmxg`); the scripts are unchanged, so the operator's checkout of
   `claude/peaceful-mccarthy-u5fmxg` runs the next step as it is.
@@ -88,7 +89,7 @@ verify --assessment … --url http://127.0.0.1:3000 --account jim@juice-sh.op=JI
 2. ~~**Read both rounds**~~ Done (analysis section 6): only T-058 shows an effort effect in both rounds; `low`
    holds up. Original note: **Read both rounds** (analysis section 6): per class, does `medium`/`high` confirm what `low` does not in both
    rounds; cost and minutes per finding; reviews vs steps. A single differing verdict is noise.
-3. **Next: `default` level** (indicated: `low` held up and `high` did not clearly win in round 2) (agreed with the operator, only if `low` still holds up after round 2; if `high` clearly
+3. ~~**`default` level**~~ Dropped by the operator 2026-12-13 (reason: analysis section 6). Original note: (agreed with the operator, only if `low` still holds up after round 2; if `high` clearly
    wins in both rounds it is not needed): two runs without `--effort`, today's behaviour of the `claude` profile.
    Only the four findings where levels differ, to halve time and cost (at most 2 × $15):
    `LEVELS=low,medium,high,default MAX_DURATION=7200 e2e/juice_effort_poc.sh full T-038,T-054,T-058,T-072`
@@ -98,7 +99,7 @@ verify --assessment … --url http://127.0.0.1:3000 --account jim@juice-sh.op=JI
    (`auth/program.py`) whose login program signs in and prints `{"headers": {"Authorization": "Bearer …"},
    "cookies": {"token": "…"}}`; run T-058, T-130, T-131, T-135 at one level to measure what the session gap costs.
    Needs an identities file and the program (to be written here, offline-tested); the operator runs it.
-5. **Write up for the maintainer**: recommendation (default effort, model, per call kind or class) with the
+5. ~~**Write up for the maintainer**~~ Done: `effort-poc-summary-2026-12-13.md`. Original note: recommendation (default effort, model, per call kind or class) with the
    numbers, and the Verifier issues of analysis section 7. Each change needs VER wording first; no default
    changes without the maintainer's approval. Ask the operator before publishing anything.
 6. Speed (asked by the operator): model latency dominates; findings run one at a time in intrusive mode by design.

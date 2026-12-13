@@ -1,6 +1,7 @@
 # Effort PoC: analysis (living document)
 
-Last updated: 2026-12-13, after round 2 (both rounds complete and valid; `default` level not yet run).
+Last updated: 2026-12-13, after round 2 (both rounds complete and valid; PoC closed, `default` level dropped).
+Summary for the maintainer: [`effort-poc-summary-2026-12-13.md`](effort-poc-summary-2026-12-13.md).
 
 Everything this PoC has shown so far, with the numbers and log details, so it need not be worked out again. Update
 it after every run: add the run to section 3, adjust sections 4–6, and note the change in section 8. The operational
@@ -245,8 +246,10 @@ Reading:
   fastest, no worse than `medium`), with `high` as an option for re-running inconclusive access-control findings.
   Not a decision: needs the `default` comparison, VER wording and the maintainer.
 
-Still open: the `default` level (no `--effort`, today's behaviour; runner handover, next steps), and the follow-up
-with a cookie session for access control (5.5).
+**`default` level dropped** (operator, 2026-12-13): it would only show whether today's behaviour confirms T-058,
+on four findings with the same thin base; its cost and time are known from the model probe and the A/B run
+(`effort-poc-handover-2026-12-12.md` section 1); the recommendation does not depend on it. Still open: the
+follow-up with a cookie session for access control (5.5).
 
 ## 7. Verifier issues found on the way (for the maintainer; each needs VER wording before code)
 
@@ -280,4 +283,4 @@ with a cookie session for access control (5.5).
 - 2026-12-13: r1-high valid (4/8), round 2 lost to the usage limit and restarted; r2-high valid (3/8); this
   document created from the runner handover and the console logs.
 - 2026-12-13: r2-medium and r2-low valid (3/8 each); round 2 tables from `effort-poc/compare.md`; section 6
-  rewritten as the reading of both rounds.
+  rewritten as the reading of both rounds. `default` level dropped; summary for the maintainer written.
