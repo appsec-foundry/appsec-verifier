@@ -42,7 +42,11 @@ from .hosts import (
 )
 from .steps import STEP_SCHEMA
 
-DEFAULT_MODEL = "claude-sonnet-5-5"
+# claude-sonnet-5 at effort low: claude-sonnet-5-5 refuses many security calls (`cyber`) and the CLI falls back with
+# a cold cache; at low effort claude-sonnet-5 was the cheapest and fastest setting the effort PoC of 2026-12-13
+# measured, with no confirmation lost against medium (VER-023).
+DEFAULT_MODEL = "claude-sonnet-5"
+DEFAULT_EFFORT = "low"
 _SUBTYPE = re.compile(r"error_[a-z_]{1,40}")
 _ALLOWED_SESSION_TOOLS = {"StructuredOutput"}   # the tool --json-schema adds; nothing else
 # ANTHROPIC_API_KEY and CLAUDE_CODE_OAUTH_TOKEN pass through: like Analyzer, the
@@ -54,10 +58,9 @@ _ENV = ("PATH", "HOME", "USER", "LOGNAME", "LANG", "TMPDIR", "CLAUDE_CONFIG_DIR"
 class ClaudeHost:
     label = "Claude CLI"
     profile = "claude"
-    # The Claude CLI's --effort levels; the operator may choose one per run (VER-023). Without one, no --effort is
-    # sent and the CLI's own default applies.
+    # The Claude CLI's --effort levels; the operator may choose one per run, else the documented one is sent (VER-023).
     EFFORTS = ("low", "medium", "high", "xhigh", "max")
-    effort: str | None = None
+    effort: str | None = DEFAULT_EFFORT
 
     def __init__(self, binary: str, version: str, *, model: str, auth: str, environ, run=run_process,
                  api_billing: bool = False):

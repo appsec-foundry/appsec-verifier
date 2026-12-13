@@ -674,7 +674,7 @@ def test_a_refusal_a_later_turn_overcame_does_not_name_a_later_failure():
 def test_claude_resolve_uses_login_or_key():
     run = FakeRun([(0, "2.1.319 (Claude Code)\n", ""), (0, json.dumps({"loggedIn": True}), "")])
     host = ClaudeHost.resolve(model=None, environ={"PATH": "/usr/bin"}, which=lambda _: "/usr/bin/claude", run=run)
-    assert host.auth == "login" and host.version == "2.1.319 (Claude Code)" and host.model == "claude-sonnet-5-5"
+    assert host.auth == "login" and host.version == "2.1.319 (Claude Code)" and host.model == "claude-sonnet-5"
     run = FakeRun([(0, "2.1.319\n", "")])
     assert ClaudeHost.resolve(model=None, environ=ENV, which=lambda _: "/c", run=run).auth == "API key"
     with pytest.raises(HostUnavailable):
@@ -1293,14 +1293,15 @@ def test_secret_values_absent_from_host_requests_and_debug_prompts():
 
 # ── --effort: the reasoning effort of an agent CLI profile for one run (VER-023) ─────────────────────────────
 
-def test_claude_sends_no_effort_by_default_and_the_chosen_one_when_set():
+def test_claude_sends_effort_low_by_default_and_the_chosen_one_when_set():
     host, run = _claude([_lines(CLAUDE_INIT, _claude_result(_wire("http_request", path="/x")))] * 2)
     HostPlanner(host).next_step(_ctx(), [])
-    assert "--effort" not in run.calls[0]["argv"]                     # the CLI's own default applies
-    host.effort = "low"
+    argv = run.calls[0]["argv"]
+    assert argv[argv.index("--effort") + 1] == "low"                 # the documented effort of the profile
+    host.effort = "high"
     HostPlanner(host).next_step(_ctx(), [])
     argv = run.calls[1]["argv"]
-    assert argv[argv.index("--effort") + 1] == "low"
+    assert argv[argv.index("--effort") + 1] == "high"
 
 
 def test_codex_and_copilot_send_their_documented_effort_unless_another_is_chosen():
@@ -1339,4 +1340,4 @@ def test_the_chosen_effort_reaches_the_host_and_the_run_record(monkeypatch):
     assert host.effort == "xhigh" and info["effort"] == "xhigh"
     host2, _ = _claude([])
     monkeypatch.setattr(ClaudeHost, "resolve", classmethod(lambda cls, **kw: host2))
-    assert profiles.resolve("claude", environ={})[1]["effort"] is None
+    assert profiles.resolve("claude", environ={})[1]["effort"] == "low"

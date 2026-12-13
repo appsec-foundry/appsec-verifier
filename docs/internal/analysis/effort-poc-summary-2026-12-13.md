@@ -1,7 +1,7 @@
 # Effort PoC: summary and recommendation for the maintainer (2026-12-13)
 
-Status: recommendation only. No default changed, no Verifier code changed. Each proposal below needs VER wording and
-the maintainer's approval before code. Numbers and log details: [`effort-poc-analysis.md`](effort-poc-analysis.md);
+Status: proposals 1–3 implemented on `claude/dazzling-cerf-11yt1f` (2026-12-13, VER-023 amended) for the
+maintainer's review in a pull request; nothing merged. Numbers and log details: [`effort-poc-analysis.md`](effort-poc-analysis.md);
 background: [`effort-poc-handover-2026-12-12.md`](effort-poc-handover-2026-12-12.md).
 
 ## Bottom line
