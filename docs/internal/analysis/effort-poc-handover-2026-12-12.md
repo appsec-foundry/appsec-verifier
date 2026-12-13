@@ -1,5 +1,7 @@
 # Handover: reasoning effort per weakness class — PoC plan (2026-12-12)
 
+> Continued: the PoC ran on the operator's machine. State and next steps: [`effort-poc-runner-handover-2026-12-12.md`](effort-poc-runner-handover-2026-12-12.md); results and observations: [`effort-poc-analysis.md`](effort-poc-analysis.md).
+
 For a fresh session. Self-contained. It records what the model probes of 2026-12-12 showed about model refusals, cost and the Claude CLI's reasoning effort, what was built (`--effort`, probe extensions), and the PoC the maintainer wants next: measure, per weakness class, what each effort level does to verdicts, cost and time. Branch: `claude/exciting-carson-ryhmve`.
 
 Guardrails (AGENTS.md, unchanged): no real `verify` run or model probe from a cloud session (no credential; the no-real-runs rule applies); the operator runs Juice Shop and the Verifier locally and is authorised to test it; every live run has a cost limit; never loosen a code-checked proof, scope, budget or write lock; a new default (model or effort) is a change to model use and needs VER wording and the maintainer's approval first; never commit run directories or credentials.

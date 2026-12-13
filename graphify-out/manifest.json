@@ -1848,9 +1848,9 @@
     "semantic_hash": ""
   },
   "docs/internal/analysis/effort-poc-handover-2026-12-12.md": {
-    "mtime": 1797085737.579405,
-    "seen": 1797086054.764412,
-    "ast_hash": "f6ed902b63e8b239cce0cf392a3394c8",
+    "mtime": 1797141637.4914544,
+    "seen": 1797141648.0086985,
+    "ast_hash": "353afb16c54dc83f1f39feb1d6468703",
     "semantic_hash": ""
   },
   "docs/internal/analysis/genericity-and-model-cost-handover-2026-12-12.md": {
@@ -1920,9 +1920,15 @@
     "semantic_hash": ""
   },
   "docs/internal/analysis/effort-poc-runner-handover-2026-12-12.md": {
-    "mtime": 1797122551.5045035,
-    "seen": 1797122561.3185387,
-    "ast_hash": "d1d4f247f20babc8707ce3401a41527b",
+    "mtime": 1797141630.0605729,
+    "seen": 1797141648.0087006,
+    "ast_hash": "f0ca046098382976ff78156f157d2e5d",
+    "semantic_hash": ""
+  },
+  "docs/internal/analysis/effort-poc-analysis.md": {
+    "mtime": 1797141595.5536735,
+    "seen": 1797141648.0086956,
+    "ast_hash": "3a42ac917dd74ca331389a852de7bdab",
     "semantic_hash": ""
   }
 }
