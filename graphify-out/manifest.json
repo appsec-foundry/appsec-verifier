@@ -1920,15 +1920,15 @@
     "semantic_hash": ""
   },
   "docs/internal/analysis/effort-poc-runner-handover-2026-12-12.md": {
-    "mtime": 1797143353.7483423,
-    "seen": 1797143715.9726768,
-    "ast_hash": "ae6ae4c5ea9ae36146c248e93c2d2a31",
+    "mtime": 1797143947.620905,
+    "seen": 1797143957.637742,
+    "ast_hash": "ee9b717151e44b1c45e5c5111eaffd89",
     "semantic_hash": ""
   },
   "docs/internal/analysis/effort-poc-analysis.md": {
-    "mtime": 1797143353.747498,
-    "seen": 1797143715.972674,
-    "ast_hash": "d757d3c649ddd59701da45da887fe994",
+    "mtime": 1797143947.6212587,
+    "seen": 1797143957.637721,
+    "ast_hash": "c66042dbb28ac2ae05fd5f97d56b967f",
     "semantic_hash": ""
   },
   "appsec_verifier/verify/narrative.py": {
@@ -1944,9 +1944,15 @@
     "semantic_hash": ""
   },
   "docs/internal/analysis/effort-poc-summary-2026-12-13.md": {
-    "mtime": 1797143503.840461,
-    "seen": 1797143715.9726782,
-    "ast_hash": "a3d5c95de965723c85e0c56aff45fefe",
+    "mtime": 1797143723.2446275,
+    "seen": 1797143957.6377437,
+    "ast_hash": "b35c70b79ca96345c9e7ed2b8cebefd9",
+    "semantic_hash": ""
+  },
+  "docs/internal/analysis/session-cookie-handover-2026-12-13.md": {
+    "mtime": 1797143947.6204445,
+    "seen": 1797143957.6380115,
+    "ast_hash": "49c3dd5f743854814f81c2b40975067b",
     "semantic_hash": ""
   }
 }
