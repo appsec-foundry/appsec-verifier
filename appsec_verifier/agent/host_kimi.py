@@ -8,7 +8,8 @@ structured output for the step schema. Redirects are not followed, so the key
 only ever goes to that endpoint. The cost is computed from the reported token
 usage at the installed catalog prices (data/kimi-model-catalog.yaml) and
 charged against the USD ceiling (VER-015); KIMI_MODEL_CATALOG can name a YAML
-file that adds models or replaces prices. A model without a price is refused. `check_access` reads the model's metadata once, without generating,
+file that adds models or replaces prices. A model without a price is refused. `check_access` reads the model's
+metadata once, without generating,
 for the pre-flight check (VER-032).
 """
 
@@ -43,7 +44,8 @@ def _load_catalog(path, origin: str) -> tuple[dict, dict]:
             catalog = yaml.safe_load(fh) or {}
     except (OSError, yaml.YAMLError):
         raise HostUnavailable(f"{origin} cannot be read as YAML") from None
-    aliases, models = (catalog.get("aliases") or {}, catalog.get("models") or {}) if isinstance(catalog, dict) else (0, 0)
+    aliases, models = ((catalog.get("aliases") or {}, catalog.get("models") or {})
+                       if isinstance(catalog, dict) else (0, 0))
     if not isinstance(aliases, dict) or not isinstance(models, dict):
         raise HostUnavailable(f"{origin} needs mappings `aliases` and `models`")
     for name, entry in models.items():
