@@ -1,5 +1,5 @@
 """Orchestrate a verification run over already-selected findings (VER-008,
-VER-020, VER-037, VER-046, VER-051, VER-065, VER-068). Pure, injectable logic: the probe registry, HTTP client,
+VER-020, VER-037, VER-046, VER-051, VER-065, VER-068, VER-075). Pure, injectable logic: the probe registry, HTTP client,
 budget, and clock are all passed in, so the whole flow is tested offline. An optional
 `progress` (progress.RunProgress) shows each finding with a probe, its
 steps, its proof and, once its last variant is done, a changed rating
@@ -179,6 +179,7 @@ def run_verification(
     evidence_dir: Path | None = None,
     progress=None,
     skipped: dict[str, str] | None = None,
+    readiness: dict[str, str] | None = None,
     ask_writes=None,
     failures=None,
     parallel: int = 1,
@@ -398,6 +399,7 @@ def run_verification(
             repeated = shown and _variant_signature(plan) in tested_signatures.get(plan.id, set())
             confirmed_via = confirmed_by.get(plan.id) if shown else None
             interrupted, stopped = state["interrupted"], state["stopped"]
+        attempted = False
         if key in skipped:
             res = ProbeResult(verdict="not-attempted", rationale=f"not tested: {skipped[key]}")
         elif repeated:
@@ -429,6 +431,7 @@ def run_verification(
             if progress is not None:
                 progress.finding(plan, agent=False)
         else:
+            attempted = shown
             if shown and progress is not None:
                 progress.finding(plan)
             cut = False
@@ -466,7 +469,7 @@ def run_verification(
             entry_results[n] = _result_entry(0, plan, res)      # numbered once the run is over
             if ask_writes is not None and key in ask_writes.records:   # each answer, for its finding
                 entry_results[n]["write_permission"] = dict(ask_writes.records[key])
-            if res.verdict != "not-attempted":
+            if attempted or res.verdict != "not-attempted":
                 entry_results[n]["timing"] = {"started": started, "finished": _iso(datetime.now(timezone.utc))}
             ctx = contexts.get(key)
             if ctx is not None and res.verdict != "not-attempted" and ctx.earlier_confirmation:
@@ -578,6 +581,12 @@ def run_verification(
             raise state["failed"]
     else:
         work()
+    # Attach the original plan by entry, before redaction and resume can change result identifiers.
+    if readiness is not None:
+        for index, row in entry_results.items():
+            plan, scheduled = entries[index]
+            row["readiness"] = readiness[plan.id]
+            row["scheduled"] = scheduled
     results = tested()
     for number, entry in enumerate(results, 1):
         entry["result_id"] = f"VF-{number:03d}"

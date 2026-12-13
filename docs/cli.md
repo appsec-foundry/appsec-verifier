@@ -335,6 +335,16 @@ appsec-verifier export --verification ./verification/verification.yaml --output 
 
 Converts the verdicts of a finished run into a file meant for AppSec Analyzer, keyed by finding. The Analyzer does not read this file. `export` changes nothing in the assessment and contacts nothing.
 
+### `analyze-run`
+
+```sh
+appsec-verifier analyze-run ./verification
+```
+
+Pass a directory containing `verification.yaml`. The command reads the report and, when available, `agent-log.jsonl`. It contacts nothing and leaves the directory unchanged. After a resume it analyzes the latest invocation and counts retained results separately.
+
+The summary compares readiness with verdicts. The percentage is the share of started findings with a definite verdict in each group. Unstarted findings appear separately. Attempt times can overlap. The variant identifiers refer to result IDs in the report. Older runs can lack scheduling, readiness or phase measurements. Use `--show-costs` to include available costs when the run hid them. See the [counting rules](specification.md#analyze-run).
+
 ### `runs`
 
 ```sh
