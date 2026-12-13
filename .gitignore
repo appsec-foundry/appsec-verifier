@@ -30,3 +30,6 @@ __pycache__/
 /.vscode
 /.claude/
 e2e/out/
+
+# Effort PoC runs (e2e/effort_poc.py, e2e/juice_effort_poc.sh): local only, never committed
+/effort-poc*/

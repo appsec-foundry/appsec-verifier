@@ -65,3 +65,23 @@ quick check; `make model-probe-full` takes one per finding. `SAMPLE` (a number, 
 options of `e2e/model_probe.py`. A model is `PROFILE:MODEL` or a bare id (`claude-*` uses `claude`, others
 `codex-cli`). `make model-probe-copilot` adds the Copilot models in `COPILOT_MODELS`. `make model-probe-add RUN=…/failed-findings.json` adds a run's calls to the corpus, each once.
 The corpus holds what the model received; check a new run for data that must not be committed before adding it.
+
+## Effort PoC
+
+`e2e/effort_poc.py` runs the Verifier on the same findings once per reasoning effort (`--levels low,medium,high`,
+`default` for none) against a target the operator runs, and `e2e/effort_compare.py DIR` compares the runs'
+verdicts, cost, time and output tokens per class and finding. Only the findings in `--ids` are tested; the
+verify options after `--` must include `--cost-limit`. See the module docstrings and
+`docs/internal/analysis/effort-poc-handover-2026-12-12.md` for the full command.
+
+Against a local Juice Shop in Docker, `e2e/juice_effort_poc.sh` does all of it in one command: `test [ID]` (one
+finding, effort low, at most $3), `full IDS` (low, medium and high, two rounds, $15 per run), `compare [DIR]`. It
+checks that the installed Verifier knows `--effort`, takes the assessment of the newest earlier run against the
+same URL that holds all the finding ids (`e2e/find_assessment.py`; or `ASSESSMENT`), takes the test accounts'
+passwords from `JIM_PW`, `BENDER_PW`, `ADMIN_PW` or `VERIFIER_JIM_PASS`, `VERIFIER_BENDER_PASS`,
+`VERIFIER_ADMIN_PASS` and asks for missing ones, and
+before every run restarts the Juice Shop container and gives jim and bender an order and a complaint of their own
+(`e2e/juice_seed.py`). The runs stay in `effort-poc*/` of the checkout, which git ignores.
+
+`LEVELS=low,medium,high,default e2e/juice_effort_poc.sh full IDS` adds runs without `--effort` (the Claude CLI's
+own default, today's behaviour of the `claude` profile) to an existing PoC; finished runs are kept.

@@ -1,5 +1,7 @@
 # Handover: reasoning effort per weakness class — PoC plan (2026-12-12)
 
+> Continued: the PoC ran on the operator's machine. State and next steps: [`effort-poc-runner-handover-2026-12-12.md`](effort-poc-runner-handover-2026-12-12.md); results and observations: [`effort-poc-analysis.md`](effort-poc-analysis.md).
+
 For a fresh session. Self-contained. It records what the model probes of 2026-12-12 showed about model refusals, cost and the Claude CLI's reasoning effort, what was built (`--effort`, probe extensions), and the PoC the maintainer wants next: measure, per weakness class, what each effort level does to verdicts, cost and time. Branch: `claude/exciting-carson-ryhmve`.
 
 Guardrails (AGENTS.md, unchanged): no real `verify` run or model probe from a cloud session (no credential; the no-real-runs rule applies); the operator runs Juice Shop and the Verifier locally and is authorised to test it; every live run has a cost limit; never loosen a code-checked proof, scope, budget or write lock; a new default (model or effort) is a change to model use and needs VER wording and the maintainer's approval first; never commit run directories or credentials.
@@ -50,19 +52,22 @@ XSS (6) and open redirect (5) are too few in the corpus for a per-class statemen
 
 **Step 2 — live A/B per effort (decisive, operator's machine).** 8–10 findings of the operator's assessment, mixed across classes, that came close to a confirmation before and are not gated by a Juice Shop challenge flag or missing test data. Candidates from the 2026-12-09 assessment: T-072, T-130, T-137 (access control), plus injection, XSS and open-redirect findings chosen from `inconclusive-causes-juice-2026-12-09.md`. Before the runs: seed one order and one complaint for each test account (T-131, T-135 need an owned record, VER-067), and check the challenge flags (`GET /api/Challenges/`).
 
-One run per effort, everything else identical:
+One run per effort, everything else identical. `e2e/effort_poc.py` runs them one after another, only for the findings in `--ids`, alternates the order from round to round, runs `--prepare` (reset and seed the target) before every run, and continues where it stopped when started again; `default` as a level sends no `--effort`:
 
 ```bash
-appsec-verifier verify --assessment <assessment.yaml> --scope <scope.yaml> --url http://localhost:3000 \
+python3 e2e/effort_poc.py --ids <ids> --out effort-poc --levels low,medium,high --rounds 2 \
+  --prepare './reset-juice-shop.sh' -- \
+  --assessment <assessment.yaml> --scope <scope.yaml> --url http://localhost:3000 \
   --account jim@juice-sh.op=JIM_PW --account bender@juice-sh.op=BENDER_PW \
   --admin-account admin@juice-sh.op=ADMIN_PW --login-url http://localhost:3000/rest/user/login \
-  --allow-intrusive --profile claude --model claude-sonnet-5 --effort low \
-  --only <ids> --no-earlier-hints --cost-limit 15 --max-duration 3600 --non-interactive --yes --output <dir>/low
+  --allow-intrusive --profile claude --model claude-sonnet-5 --cost-limit 15 --max-duration 3600
 ```
 
-Then `--effort medium` and `--effort high` with their own `--output`. Confounds seen in the first A/B, to avoid: earlier hints (use `--no-earlier-hints`), state left by the previous run (reset Juice Shop between runs), order (alternate it; ideally two rounds).
+With Juice Shop in Docker, `e2e/juice_effort_poc.sh test` (one finding, `low`, $3) and then `e2e/juice_effort_poc.sh full <ids>` do the same with the reset, the seeding (`e2e/juice_seed.py`), the passwords and the comparison included.
 
-**What to compare, per class and per finding:** verdict (`summary`, `results[].verdict`), cost (Σ `model[].usd` in `agent-log.jsonl`, script in `model-pinning-poc-handover-2026-12-12.md`), wall clock, steps used and `limits_hit`, output tokens per call, and whether the QA review objected. Keep run directories local.
+`effort_poc.py` adds `--only`, `--effort`, `--output effort-poc/rN-LEVEL` and `--no-earlier-hints --non-interactive --yes`, refuses verify options without `--cost-limit`, and asks once after showing the plan and the most it can cost (runs × `--cost-limit`, here 6 × $15). `--prepare` is the operator's own command (restart Juice Shop, seed an order and a complaint per test account); without it the script waits for Enter before each run. Confounds seen in the first A/B that this avoids: earlier hints, state left by the previous run, order.
+
+**What to compare, per class and per finding:** `python3 e2e/effort_compare.py effort-poc` prints Markdown tables per run, per effort (rounds added up), per class, per call kind (test steps vs reviews) and per finding: verdict (a finding's best variant), cost (Σ `model[].usd` in `agent-log.jsonl`), minutes, steps used, `limits_hit`, output tokens per call, fallbacks and technical-review objections; `--json` prints the numbers. Keep run directories local.
 
 **Decision it feeds (maintainer):** a default effort for the `claude` profile; whether `claude-sonnet-5` becomes the default model (the 2.3× slowdown that argued against it came from the CLI default effort); and whether reviews or classes get a different effort than test steps. Each needs VER wording first.
 

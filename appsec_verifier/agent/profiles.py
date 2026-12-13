@@ -33,8 +33,8 @@ def resolve(profile: str, *, model: str | None = None, effort: str | None = None
     console shows its costs without --show-costs, as in AppSec Analyzer.
     `info["runtime_name"]` is the runtime without its version, for the agent row
     of each finding on the console. `effort` sets an agent CLI's reasoning effort
-    for the run (VER-023); `info["effort"]` is the one sent, None where the CLI's
-    own default applies."""
+    for the run (VER-023); `info["effort"]` is the one sent, None where the profile
+    has none."""
     environ = os.environ if environ is None else environ
     if profile == "anthropic-api":
         from .host_anthropic import AnthropicHost as host_cls
