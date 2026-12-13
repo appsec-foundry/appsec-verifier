@@ -149,7 +149,7 @@ def test_a_page_without_a_password_form_falls_back_to_the_json_login():
         return httpx.Response(200, json={"authentication": {"token": "T0K3N"}})
 
     sessions = manager(target)
-    assert sessions.headers_for("admin") == {"Authorization": "Bearer T0K3N"}
+    assert sessions.headers_for("admin") == {"Authorization": "Bearer T0K3N", "Cookie": "token=T0K3N"}
 
 
 def test_submission_is_what_a_browser_sends_on_enter():

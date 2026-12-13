@@ -1,7 +1,8 @@
 # Draft: the token of a JSON login also as a cookie (VER wording, 2026-12-13)
 
 Step 2 of `session-cookie-handover-2026-12-13.md`, for the maintainer's decision **before code**. Background and
-numbers: `session-cookie-measurement-2026-12-13.md`. Status: **draft, not approved**.
+numbers: `session-cookie-measurement-2026-12-13.md`. Status: **approved by the maintainer on 2026-12-13, Q1 to Q4 as
+recommended; implemented** (`auth/sessions.py` `token_session`, `tests/test_token_cookie.py`).
 
 ## Problem in one paragraph
 

@@ -419,6 +419,8 @@ def _check_identities(path: str | None, guard: ScopeGuard, env, *, interactive: 
         for header in auth.get("headers_env") or {}:
             if problem := header_problem(header):
                 errors.append(f"{role}: {problem}")
+        if "token_cookie" in auth and method != "form":
+            errors.append(f"{role}: token_cookie applies only to method form")
         if method == "command":
             errors += [f"{role}: {problem}" for name in auth.get("headers") or [] if (problem := header_problem(name))]
             program = auth["command"][0]
@@ -506,11 +508,22 @@ def _accounts_note(identities: list[dict], login: dict | None, target: str | Non
         return None
     roles = ", ".join(i["role"] + (" (privileged, read-only)" if i.get("privileged") else "") for i in identities)
     if login["source"] == FROM_TARGET:
-        return f"{roles} · sign in at the login form the target URL leads to"
+        return f"{roles} · sign in at the login form the target URL leads to · {TOKEN_COOKIE_NOTE}"
     url, base = login["url"], (target or "").rstrip("/")
     if base and url.startswith(base + "/"):
         url = url[len(base):]
-    return f"{roles} · sign in at POST {url} ({login['source']})"
+    return f"{roles} · sign in at POST {url} ({login['source']}) · {TOKEN_COOKIE_NOTE}"
+
+
+TOKEN_COOKIE_NOTE = "a token the login returns is sent as Authorization header and as cookie"
+
+
+def _token_cookie_note(identities: list[dict]) -> str | None:
+    """The `form` identities of an identities file whose token also goes as a cookie, for the settings shown before
+    the confirmation (VER-002, VER-028)."""
+    roles = [i["role"] for i in identities
+             if i.get("method") == "form" and (i.get("auth") or {}).get("token_cookie") is not False]
+    return f"{', '.join(roles)}: {TOKEN_COOKIE_NOTE} (token_cookie: false sends the header only)" if roles else None
 
 
 def _sign_in_accounts(sessions, identities: list[dict], login: dict, host, budget, doc: dict,
@@ -984,6 +997,7 @@ def _verify(args: argparse.Namespace, invocation: str | None, default_yes: bool,
         ("Accounts", _accounts_note(identities, login, target)),
         ("Identities", None if login else _identities_note(identities, sel)),  # Accounts names the roles
         ("Login programs", _login_programs(identities)),
+        ("Login token", None if login else _token_cookie_note(identities)),   # Accounts says it for --account
         ("Browser sign-in", _browser_note(identities)),
         # What the run loses stays here; what the browser lacks and how to add it, once: in the test plan if it
         # names the proof browser for a finding, else here.
@@ -1313,6 +1327,8 @@ def cmd_preflight(args: argparse.Namespace) -> int:
             Check("Identities", "ok", f"{', '.join(i['role'] for i in identities)} · credentials available"))
         if not errors and (programs := _login_programs(identities)):
             add(Check("Programs", "info", programs))
+        if not errors and (token := _token_cookie_note(identities)):
+            add(Check("Login token", "info", token))
     if args.source:
         add(check_source(args.source, list(repository_labels(doc or {}).values())))
     plan: list[str] = []

@@ -110,6 +110,14 @@ properties:
               description: "method=command: header names the program may set; default [Authorization]."
               minItems: 1
               items: { type: string, pattern: "^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,64}$" }
+            token_cookie:
+              description: |
+                method=form: the cookie that carries a token the login returns, besides the
+                Authorization header (VER-028); default the name of the JSON member that held
+                it, e.g. token; false sends the header only.
+              oneOf:
+                - { type: string, pattern: "^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,128}$" }
+                - { const: false }
             timeout:
               type: number
               exclusiveMinimum: 0
