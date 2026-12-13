@@ -144,7 +144,7 @@ The report shows a rating after verification next to the Analyzer's. A confirmed
 
 Before testing, check `Readiness` and `Time share`. A conditional finding needs preparation. An uncertain finding lacks a clear request or has an input the tools cannot send. For blocked findings, the plan says what is missing. The time share is the average available per scheduled finding. The limit applies to the whole run.
 
-By default, `verify` shows compact progress and the outcome of each attempt. Use `--quiet` to omit routine progress and the results list. You still see the settings, test plan, confirmations, warnings and summary. Use `--verbose` for the event grid below. The two options are mutually exclusive.
+By default, `verify` shows compact progress and the outcome of each attempt. ELAPSED includes pre-flight checks. ETA estimates how long the remaining work will take after the first attempt finishes. BUDGET counts down to the time limit. If ETA exceeds BUDGET, you see one warning that some findings may go untested. Use `--quiet` to omit routine progress and the results list. You still see the settings, test plan, confirmations, warnings and summary. Use `--verbose` for the event grid below. The two options are mutually exclusive.
 
 | Event | Shows |
 | --- | --- |

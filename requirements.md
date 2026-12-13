@@ -182,7 +182,7 @@ It reads a finished `appsec-assessment.yaml`, verifies each finding on its own a
 
 - **VER-072. Explain verification effort.** The console and report distinguish findings from variants, explain why tests stopped and show measured time and model cost by phase when available. Coverage counts findings started, and the summary identifies incomplete runs.
 
-- **VER-073. Choose console detail.** Verification shows compact progress by default. `--verbose` shows detailed steps and `--quiet` keeps the summary and important messages. All modes preserve required confirmations and safety information.
+- **VER-073. Choose console detail.** Verification shows compact progress by default. `--verbose` shows detailed steps and `--quiet` keeps the summary and important messages. All modes preserve required confirmations and safety information. Progress shows the estimated time to finish separately from the remaining time budget and warns once if the estimate exceeds it. Elapsed time in progress and the summary starts with the time budget. The summary shows how many scheduled findings were attempted.
 
 - **VER-025: Verify its own safety controls.** The Verifier ships with tests that prove the scope gate refuses out-of-scope hosts, ports, and paths; that destructive actions and credential leakage into logs, reports, and prompts are rejected; that execution limits and cancellation stop runaway or duplicate side effects; and that missing or invalid authorisation or credentials block a run rather than weakening it.
 

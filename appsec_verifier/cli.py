@@ -1113,7 +1113,6 @@ def _verify(args: argparse.Namespace, invocation: str | None, default_yes: bool,
         out_dir.mkdir(parents=True, exist_ok=True)
         console.start(out_dir / "console.log", append=existing is not None)
     action_log = progress = write_prompt = debug_file = None
-    started = time.monotonic()
     if contact:
         from .verify.actionlog import ActionLog
         from .verify.failure_debug import FailureDebug, run_identity
@@ -1136,7 +1135,7 @@ def _verify(args: argparse.Namespace, invocation: str | None, default_yes: bool,
             roles=[i["role"] for i in identities],
             source=source is not None,
             redact=sessions.redact,
-            remaining_time=budget.remaining_time,
+            timing=lambda: (time.monotonic() - budget.start, budget.remaining_time()),
             spent=(lambda: budget.cost) if priced else None,
             cost_limit=limits.cost_limit_usd,
             api_prices=not agent_info.get("api_billing", False),
@@ -1223,7 +1222,7 @@ def _verify(args: argparse.Namespace, invocation: str | None, default_yes: bool,
     paths = write_reports(doc, out_dir, source, effort=effort)
     extra = []
     if contact:
-        extra.append(("Run", _run_usage(budget, time.monotonic() - started, agent_info, show_costs)))
+        extra.append(("Run", _run_usage(budget, time.monotonic() - budget.start, agent_info, show_costs)))
     extra.extend(effort)
     if action_log is not None:
         extra.append(("Action log", str(action_log.path)))
