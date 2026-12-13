@@ -1966,5 +1966,11 @@
     "seen": 1797144237.6814167,
     "ast_hash": "193b303dfacdc80fab2bbe1a470f5850",
     "semantic_hash": ""
+  },
+  "e2e/run_trace.py": {
+    "mtime": 1797145080.5259082,
+    "seen": 1797145092.6490428,
+    "ast_hash": "70ef87c05d7103dfca055d4c1453f310",
+    "semantic_hash": ""
   }
 }
