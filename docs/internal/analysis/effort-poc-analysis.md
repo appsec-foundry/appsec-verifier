@@ -284,3 +284,5 @@ follow-up with a cookie session for access control (5.5).
   document created from the runner handover and the console logs.
 - 2026-12-13: r2-medium and r2-low valid (3/8 each); round 2 tables from `effort-poc/compare.md`; section 6
   rewritten as the reading of both rounds. `default` level dropped; summary for the maintainer written.
+- 2026-12-13: proposals 1–3 merged (#16): `claude` profile defaults to `claude-sonnet-5` at `low`. Follow-up:
+  `session-cookie-handover-2026-12-13.md`.

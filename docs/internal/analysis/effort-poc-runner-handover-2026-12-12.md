@@ -52,6 +52,10 @@ verify --assessment … --url http://127.0.0.1:3000 --account jim@juice-sh.op=JI
   --output effort-poc-test/r1-low --effort low --no-earlier-hints --non-interactive --yes
 ```
 
+**Closed 2026-12-13:** the proposals were implemented and merged (appsec-foundry/appsec-verifier#16). The next
+task is in [`session-cookie-handover-2026-12-13.md`](session-cookie-handover-2026-12-13.md); this handover stays as
+the reference for the PoC tooling and the operator's machine.
+
 ## 3. State (2026-12-13, midday)
 
 - **Both rounds done and valid** (`MAX_DURATION=7200 e2e/juice_effort_poc.sh full
