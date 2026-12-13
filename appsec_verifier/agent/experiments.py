@@ -1865,6 +1865,53 @@ def proof_steps(plan) -> int:
     return cited + 3
 
 
+def existing_citation(ctx, history, cited, verdict: str | None) -> dict | None:
+    """VER-043, VER-067: for a refused existing-record verdict, every cited step the proof cannot count (not an
+    answered GET of the planned path or of its collection) at once, since the check names only the first, and
+    whether the check passes on the other cited steps alone; then the feedback names exactly those. A step that told
+    the agent whose record is whose, such as an account's own profile, often lands among the cited steps. Pure: the
+    rule is unchanged, and the verdict's citations are checked in full when it comes again. None where no cited step
+    is such a step or the governing plan is no existing-record plan."""
+    if not isinstance(cited, list) or not all(type(n) is int and 1 <= n <= len(history) for n in cited):
+        return None
+    _, plan = latest_plan(plan_view(history, cited))
+    if plan.get("kind") != "access-control" or not plan.get("existing") or plan.get("signed_in") \
+            or plan.get("exposure"):
+        return None
+    collection = existing_collection(plan["path"])
+
+    def counts(n):
+        h = history[n - 1]
+        args, path = h.get("args") or {}, (h.get("args") or {}).get("path", "")
+        return (h.get("tool") == "http_request" and (args.get("method") or "GET").upper() == "GET"
+                and (route_matches(plan["path"], path)
+                     or bool(collection) and urlsplit(path).path.rstrip("/") == collection))
+
+    stray = [n for n in cited if not counts(n)]
+    if not stray:
+        return None
+    rest = [n for n in cited if n not in stray]
+    where = f"the planned path {plan['path']}" + (f" or of its collection {collection}" if collection else "")
+    hint = {"drop": stray, "next": f"steps {stray} are not GETs of {where}, so the proof cannot cite them; leave them "
+                                   "out of proof_steps: they may tell you whose record is whose, but the proof shows "
+                                   f"that only through reads of {where}"}
+    if rest:
+        saved = getattr(ctx, "existing_form", None)
+        try:
+            problem = access_check(ctx, plan_view(history, rest), rest,
+                                   negative=verdict in ("not-reproducible", "blocked-by-control"),
+                                   blocked=verdict == "blocked-by-control")
+        except (KeyError, TypeError, ValueError):
+            problem = "not checkable"
+        finally:
+            ctx.existing_form = saved
+        if problem is None:
+            hint.update(proof_steps=rest, next=f"steps {stray} are not GETs of {where}, so the proof cannot cite "
+                                                f"them; without them the record check passes: submit the same "
+                                                f"verdict with proof_steps exactly {rest}")
+    return hint
+
+
 def access_check(ctx, history, cited, *, negative=False, blocked=False):
     _, plan = latest_plan(history)
     if plan.get("exposure"):

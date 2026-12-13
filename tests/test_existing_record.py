@@ -495,3 +495,73 @@ def test_a_run_that_may_write_does_not_claim_to_test_findings_at_the_same_time()
         stream = io.StringIO()
         ParallelProgress(RunProgress(stream, live=False, env={}), 4, writes=writes).begin(plans)
         assert ("findings are tested at the same time" in stream.getvalue()) is shown
+
+
+# ── a helper read among the citations (VER-043): named at once, and the citation that holds ────────────────────
+
+def helper_target():
+    """The user API plus /api/me, which tells an account its own id, as an identity read of a target does."""
+    users = target("vulnerable")
+
+    def transport(method, url, headers, **kw):
+        if urlsplit(url).path == "/api/me":
+            me = requester(headers)
+            return Resp(200, json.dumps({"id": int(me), "email": USERS[me]})) if me else Resp(401, "{}")
+        return users(method, url, headers, **kw)
+    return transport
+
+
+HELPER = {"tool": "http_request", "args": {"path": "/api/me", "role": "account-1"}}
+
+
+def run_citing(ctx, cited, *, follow=True):
+    """The agent cites `cited` (helper read included); after proof feedback it cites what the feedback names, if
+    `follow`, else gives up."""
+    steps = [{"tool": "plan_test", "args": PLAN}, HELPER, *READS]
+    seen = []
+
+    class Planner:
+        def next_step(self, ctx, history):
+            if len(history) < len(steps):
+                return copy.deepcopy(steps[len(history)])
+            last = history[-1]
+            if last.get("tool") == "proof_feedback":
+                seen.append(last["result"])
+                again = (last["result"].get("citation") or {}).get("proof_steps")
+                if follow and again:
+                    return {"verdict": {"verdict": "confirmed", "rationale": "Same proof, citation repaired",
+                                        "proof_steps": again}}
+                return {"verdict": {"verdict": "inconclusive", "rationale": "the proof check did not accept it"}}
+            return {"verdict": {"verdict": "confirmed", "rationale": "Compare the owner's existing record",
+                                "proof_steps": cited}}
+
+    return AgentProbe("access-control", Planner, max_steps=10).run(ctx), seen
+
+
+def test_a_cited_helper_read_is_named_with_the_citation_that_holds_and_the_repaired_verdict_confirms(tmp_path):
+    ctx = context(tmp_path, helper_target())
+    result, seen = run_citing(ctx, [2, 3, 4, 5, 6])
+    assert "step 2 is not" in seen[0]["missing"][0]
+    assert seen[0]["citation"]["drop"] == [2] and seen[0]["citation"]["proof_steps"] == [3, 4, 5, 6]
+    assert "submit the same verdict with proof_steps exactly [3, 4, 5, 6]" in seen[0]["citation"]["next"]
+    assert result.verdict == "confirmed" and result.proof["form"] == "named-record", result.rationale
+
+
+def test_the_rule_is_unchanged_a_verdict_that_keeps_the_helper_read_is_not_confirmed(tmp_path):
+    result, seen = run_citing(context(tmp_path, helper_target()), [2, 3, 4, 5, 6], follow=False)
+    assert result.verdict == "inconclusive" and seen[0]["citation"]["drop"] == [2]
+
+
+def test_without_a_citation_that_holds_only_the_steps_to_leave_out_are_named(tmp_path):
+    """Without the other account's read of its own record the rest does not hold: the feedback says what to leave
+    out, names no proof_steps, and the verdict stays unconfirmed."""
+    result, seen = run_citing(context(tmp_path, helper_target()), [2, 3, 4, 5])
+    assert seen[0]["citation"]["drop"] == [2] and "proof_steps" not in seen[0]["citation"]
+    assert "leave them out of proof_steps" in seen[0]["citation"]["next"]
+    assert result.verdict == "inconclusive"
+
+
+def test_a_citation_of_planned_reads_only_gets_no_citation_hint(tmp_path):
+    ctx = context(tmp_path, helper_target())
+    result, seen = run_citing(ctx, [3, 4, 5])                       # the other account's own read missing
+    assert seen and "citation" not in seen[0] and result.verdict == "inconclusive"

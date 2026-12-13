@@ -72,9 +72,9 @@
     "semantic_hash": "a7ddc37ca69da1bdaa39a06bccd083d9"
   },
   "appsec_verifier/agent/experiments.py": {
-    "mtime": 1797062277.1717265,
-    "seen": 1797081263.2133305,
-    "ast_hash": "fe0a69fd7d7f0b3c3fea1ea3fa406a9c",
+    "mtime": 1797145983.9848704,
+    "seen": 1797146167.943892,
+    "ast_hash": "2ef001de768d727b335aa4d975e4ddb2",
     "semantic_hash": ""
   },
   "appsec_verifier/agent/host_anthropic.py": {
@@ -114,9 +114,9 @@
     "semantic_hash": ""
   },
   "appsec_verifier/agent/loop.py": {
-    "mtime": 1797062277.1717265,
-    "seen": 1797081263.2133398,
-    "ast_hash": "bb918305ccdd8224da673d32221d66e1",
+    "mtime": 1797145983.9856205,
+    "seen": 1797146167.9440076,
+    "ast_hash": "1f259ef1d4e67d005314f04e8e86b101",
     "semantic_hash": ""
   },
   "appsec_verifier/agent/path_inputs.py": {
@@ -138,8 +138,8 @@
     "semantic_hash": ""
   },
   "appsec_verifier/agent/prompts.py": {
-    "mtime": 1797062277.1717265,
-    "seen": 1797081263.2133443,
+    "mtime": 1797146096.088997,
+    "seen": 1797146167.94406,
     "ast_hash": "4bae349398bcd79bd9d2e31d4eb298ae",
     "semantic_hash": ""
   },
@@ -822,10 +822,10 @@
     "semantic_hash": ""
   },
   "tests/test_existing_record.py": {
-    "mtime": 1797062277.4112728,
-    "seen": 1797081263.2134862,
-    "ast_hash": "ce31997928bc1b0eec2252b4fe61b2c3",
-    "semantic_hash": "ce31997928bc1b0eec2252b4fe61b2c3"
+    "mtime": 1797146020.6329942,
+    "seen": 1797146167.9465454,
+    "ast_hash": "ff3539ffb444fbfad5029a204c47ec00",
+    "semantic_hash": ""
   },
   "tests/test_experiments.py": {
     "mtime": 1797062277.4112728,
@@ -1158,9 +1158,9 @@
     "semantic_hash": ""
   },
   "docs/how-verification-works.md": {
-    "mtime": 1797142136.0010269,
-    "seen": 1797143715.9726093,
-    "ast_hash": "cad4ba93cd3c2551c642a4bdcbbc5949",
+    "mtime": 1797146096.1145196,
+    "seen": 1797146167.9474678,
+    "ast_hash": "dce77b9c212d7b853698732308bd8e77",
     "semantic_hash": ""
   },
   "docs/internal/analysis/access-control-proofs-handover-2026-11-22.md": {
