@@ -49,10 +49,11 @@ def main() -> int:
     best: dict[str, dict] = {}
     for r in results:
         fid = (r.get("finding_ref") or {}).get("id", "?")
-        if fid not in best or ORDER.index(r.get("verdict", "not-attempted")) < ORDER.index(best[fid].get("verdict", "not-attempted")):
+        rank = ORDER.index(r.get("verdict", "not-attempted"))
+        if fid not in best or rank < ORDER.index(best[fid].get("verdict", "not-attempted")):
             best[fid] = r
     groups: dict[str, list[dict]] = defaultdict(list)
-    for fid, r in sorted(best.items()):
+    for _fid, r in sorted(best.items()):
         if r.get("verdict") != "confirmed":
             groups[group_of(r)].append(r)
     confirmed = sum(r.get("verdict") == "confirmed" for r in best.values())
@@ -68,7 +69,8 @@ def main() -> int:
             limits = r.get("limits_hit")
             extra = f" (limit: {limits})" if limits else ""
             title = (ref.get("title") or "").split(" — ")[0]
-            print(f"- **{ref.get('id')}** {r.get('class') or ref.get('cwe', '')}, {title}{extra}: {why[:300]}{'…' if len(why) > 300 else ''}")
+            short = why[:300] + ("…" if len(why) > 300 else "")
+            print(f"- **{ref.get('id')}** {r.get('class') or ref.get('cwe', '')}, {title}{extra}: {short}")
     return 0
 
 

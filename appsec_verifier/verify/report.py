@@ -701,7 +701,7 @@ def to_markdown(doc: dict, assessment: dict | None = None, *, analyzer_report: s
     for fid, rows in groups.items():
         fpasses = narratives.get(fid) or []
         tested_rows = [r for r in rows if r.get("verdict") != "not-attempted"]
-        for r, records in zip(tested_rows, fpasses):
+        for r, records in zip(tested_rows, fpasses, strict=False):
             pass_for[id(r)] = records
     catalog = load_verifiable_cwes()
     kinds = {fid: _category(rows[0], catalog) for fid, rows in groups.items()}

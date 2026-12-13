@@ -1,7 +1,10 @@
-"""Replay recorded model calls against other models: how often each refuses (e.g. `cyber`) and whether its answers fit.
+"""Replay recorded model calls against other models: how often each refuses (e.g. `cyber`) and whether its
+answers fit.
 
-    python3 e2e/model_probe.py FAILED_FINDINGS_JSON [...] --models claude-sonnet-5-5,claude-sonnet-5,gpt-sol --max-usd 3
-        [--sample 10|class|finding] [--all-calls] [--class injection] [--repeat 1] [--seed 0] [--out results.jsonl] [--yes]
+    python3 e2e/model_probe.py FAILED_FINDINGS_JSON [...]
+        --models claude-sonnet-5-5,claude-sonnet-5,gpt-sol --max-usd 3
+        [--sample 10|class|finding] [--all-calls] [--class injection] [--repeat 1] [--seed 0]
+        [--out results.jsonl] [--yes]
 
 A model is `PROFILE:MODEL` with one of the Verifier's profiles (claude, anthropic-api, codex-cli, copilot-cli,
 codex), or a bare model: `claude-*` goes to the `claude` profile, any other (e.g. `gpt-sol`) to `codex-cli`. The
@@ -14,8 +17,8 @@ fallback model answering instead, refused without an answer (also a provider's c
 content safety policy), other errors, answers that break the call's schema or the Verifier's step rules, and answers
 whose action matches the recorded one, and the output tokens of each call. It ends with one verdict per model:
 suitable (answers at least 90 % itself, at most 10 % unusable or failed), limited (at least 60 %) or unsuitable.
-`claude-sonnet-5@medium` sends the Claude CLI's --effort with that model's calls (claude profile only). --out writes one JSON line per call with
-ids and counts, no prompt or answer text.
+`claude-sonnet-5@medium` sends the Claude CLI's --effort with that model's calls (claude profile only). --out
+writes one JSON line per call with ids and counts, no prompt or answer text.
 """
 
 import argparse
@@ -206,7 +209,8 @@ def main() -> int:
     ap.add_argument("--models", help="comma-separated model ids or PROFILE:MODEL")
     ap.add_argument("--max-usd", type=float, help="cost ceiling of the whole probe")
     ap.add_argument("--sample", default="10",
-                    help="calls per model: a number (0: all selected), class or finding (one call per class or finding)")
+                    help="calls per model: a number (0: all selected), class or finding "
+                         "(one call per class or finding)")
     ap.add_argument("--all-calls", action="store_true", help="also calls the recorded run did not see refused")
     ap.add_argument("--class", dest="classes", action="append", help="finding class, e.g. injection (repeatable)")
     ap.add_argument("--repeat", type=int, default=1, help="send each call this many times per model")
@@ -350,7 +354,7 @@ def main() -> int:
         widths = [max(len(r[i]) for r in rows + [header]) for i in range(len(header))]
         numeric = {2, 3, 4, 5, 6, 7, 8, 9, 10}
         cells = lambda r: [c.rjust(w) if i in numeric else c.ljust(w)   # noqa: E731
-                           for i, (c, w) in enumerate(zip(r, widths))]
+                           for i, (c, w) in enumerate(zip(r, widths, strict=False))]
         print("  " + bold("  ".join(cells(header)).rstrip()))
         for row in rows:
             line = cells(row)
