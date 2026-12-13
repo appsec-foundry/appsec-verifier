@@ -16,6 +16,7 @@ import argparse
 import contextlib
 import difflib
 import os
+import re
 import shutil
 import sys
 import textwrap
@@ -1243,7 +1244,8 @@ def _verify(args: argparse.Namespace, invocation: str | None, default_yes: bool,
         extra.append(("Annotated report", write_annotated_report(assessment, annotated, doc, out_dir)))
 
     if not args.quiet or args.print_results:
-        print("\n".join(_results(st, doc, plans, blocked, full=args.print_results, browser_missing=browser_missing)))
+        print("\n".join(_results(st, doc, plans, blocked, verbose=args.verbose, full=args.print_results,
+                                 browser_missing=browser_missing)))
     print("\n".join(_verify_summary(st, doc, paths, extra)))
     if doc["meta"].get("interrupted"):
         print(
@@ -2211,9 +2213,119 @@ _VERDICT_ORDER = ("confirmed", "shown-without-exploit", "not-reproducible", "blo
                   "not-attempted")
 
 
+def _short_reason(row: dict) -> str:
+    """Fixed labels for VER-073. Never put free-form rationale in the compact list."""
+    from .verify.effort import _reason
+    from .verify.report import _EXPERIMENT_NO_PROOF
+
+    limits = {"attempts": "Step limit", "time": "Time limit", "cost": "Cost limit",
+              "finding-cost": "Finding cost limit", "calls": "Model call limit", "requests": "Request limit",
+              "window": "Test window ended", "stagnation": "Agent stuck"}
+    if limit := row.get("limits_hit"):
+        return limits.get(limit, "Limit reached")
+    rationale = row.get("rationale") or ""
+    if rationale.startswith("probe failed:"):
+        return "Verifier error"
+    if rationale in ("not tested: the run was interrupted", "the run was interrupted while this finding was tested"):
+        return "Interrupted"
+    if rationale.startswith("no answered target request"):
+        return "No answered target request"
+    if rationale.startswith(("not tested: another variant", "not tested: the finding was already confirmed")):
+        return "Covered by another variant"
+    reason = _reason(row)
+    if reason == "insufficient evidence":
+        experiments = [o for o in row.get("observations") or [] if o.startswith(_EXPERIMENT_NO_PROOF)]
+        missing = (row.get("proof") or {}).get("missing") or []
+        if any("access restriction" in m for m in [*missing, *experiments]):
+            return "Missing access rule"
+        if experiments and not missing:
+            if any("was redirected" in o for o in experiments):
+                return "Redirected"
+            if any("got no answer" in o for o in experiments):
+                return "No response"
+            return "Inconclusive controls"
+    if reason == "other":
+        return "No conclusive proof" if row["verdict"] == "inconclusive" else "Other reason (see report)"
+    return reason.capitalize()
+
+
+def _compact_results(st: Style, results, severity, need) -> list[str]:
+    """VER-013, VER-073. Use the report's finding verdict even when its variants disagree."""
+    from .loader import _SEVERITY_RANK
+    from .verify.report import _VERDICT_LABEL, _overall
+
+    groups: dict[str, list] = {}
+    for row in results:
+        groups.setdefault(row["finding_ref"]["id"], []).append(row)
+    sections = {v: [] for v in _VERDICT_ORDER if v != "not-attempted"}
+    skipped, missing = Counter(), Counter()
+    unsupported = 0
+    for fid, group in groups.items():
+        verdict = _overall(group)
+        if verdict == "not-attempted":
+            dynamic = [r for r in group if (r.get("eligibility") or {}).get("status") == "dynamic"]
+            if not dynamic:
+                unsupported += 1
+                continue
+            reasons = set()
+            needs = set()
+            for row in dynamic:
+                if key := need(row):
+                    needs.add(_NEEDS[key][0])
+                else:
+                    reasons.add(_short_reason(row))
+            # A limit can stop one variant while another lacks a prerequisite.
+            bucket = skipped if reasons else missing
+            if reasons and needs:
+                reasons.add("Missing " + ", ".join(sorted(needs)))
+            bucket[", ".join(sorted(reasons or needs))] += 1
+        else:
+            sections[verdict].append((fid, group))
+
+    lines = ["", st("Results", "bold")]
+    width = columns() - 1
+    for verdict, entries in sections.items():
+        if not entries:
+            continue
+        mark, *roles = _VERDICT_MARK[verdict]
+        label = _VERDICT_LABEL[verdict].capitalize()
+        lines.extend(["", st(f"{label} ({len(entries)})", *roles)])
+        id_width = max(len(printable(fid)) for fid, _ in entries)
+        for fid, group in sorted(entries, key=lambda item: -_SEVERITY_RANK.get(severity.get(item[0]), 0)):
+            ref = group[0]["finding_ref"]
+            title = printable(ref.get("title") or ref.get("cwe") or "")
+            title = re.sub(r" — \S+:\d+(?::\d+)?$", "", title)
+            counts = Counter(r["verdict"] for r in group)
+            details = []
+            if len(counts) > 1:
+                details.append(", ".join(f"{counts[v]} {_VERDICT_LABEL[v]}" for v in _VERDICT_ORDER if counts[v]))
+            elif len(group) > 1:
+                details.append(_count(len(group), "variant"))
+            reasons = dict.fromkeys(_short_reason(r) for r in group if r["verdict"] == "inconclusive")
+            if reasons:
+                details.append(", ".join(reasons))
+            suffix = "  " + " · ".join(details) if details else ""
+            cells = f"{printable(fid):<{id_width}}  {severity.get(fid, ''):<8}  "
+            room = max(12, width - 4 - len(cells) - len(suffix))
+            if len(title) > room:
+                title = title[:room - 1].rstrip() + "…"
+            lines.append(f"  {st(mark, *roles)} {cells}{title}{st(suffix, 'muted')}".rstrip())
+
+    for label, counts in (("Not attempted", skipped), ("Missing prerequisites", missing)):
+        if counts:
+            lines.extend(["", st(f"{label} ({counts.total()})", "muted")])
+            for reason, count in counts.most_common():
+                hint = ". Continue with --resume and a higher --max-duration." if reason == "Time limit" else ""
+                lines.append(f"  {count}  {reason[0].upper() + reason[1:]}{hint}")
+    if unsupported:
+        lines.extend(["", st(f"  {_count(unsupported, 'unsupported or incomplete finding')} not listed "
+                             "(--print lists them)", "muted")])
+    return lines if groups else []
+
+
 def _results(st: Style, doc, plans, blocked: dict[str, tuple[str, str]], *, full: bool = False,
-             browser_missing: str | None = None) -> list[str]:
-    """The overview at the end (VER-013): per finding its id, severity, class, result and title, and
+             verbose: bool = False, browser_missing: str | None = None) -> list[str]:
+    """Compact by default (VER-073). In detail (VER-013): per finding its id, severity, class, result and title, and
     under it the reason, confirmed first. A finding or variant this run could not test shows what it
     needs as its result and how to provide it as its reason. Only findings testable against the app, unless
     `full` (--print) lists every finding with its whole reason; otherwise of the agent's rationale its first
@@ -2224,15 +2336,6 @@ def _results(st: Style, doc, plans, blocked: dict[str, tuple[str, str]], *, full
     from .verify.report import _VERDICT_LABEL, _first_sentence, not_verified_text, variant_of, why_not_confirmed
 
     severity = {p.id: printable(p.severity).lower() for p in plans}
-    declared: dict[str, list] = {}       # each finding's variants, for a reason that depends on the variant
-    for p in plans:
-        declared.setdefault(p.id, []).extend((getattr(p, "verification_context", None) or {}).get("variants") or [])
-    rows = [r for r in doc["results"] if full or (r.get("eligibility") or {}).get("status") == "dynamic"]
-    if not rows:
-        return []
-    unlisted = len({r["finding_ref"].get("id") for r in doc["results"]} - {r["finding_ref"].get("id") for r in rows})
-    rows.sort(key=lambda r: (_VERDICT_ORDER.index(r["verdict"]),
-                             -_SEVERITY_RANK.get(severity.get(r["finding_ref"].get("id"), ""), 0)))
 
     def need(r) -> str | None:
         """What the run lacked for a finding or variant it did not test, keyed as the test plan keys it
@@ -2245,6 +2348,19 @@ def _results(st: Style, doc, plans, blocked: dict[str, tuple[str, str]], *, full
             return blocked[key][0]
         # VER-052: a write the run refused during the test, which --allow-intrusive would send (agent/loop.py).
         return "intrusive" if r.get("limits_hit") == "safe-mode" else None
+
+    if not verbose and not full:
+        return _compact_results(st, doc["results"], severity, need)
+
+    declared: dict[str, list] = {}       # each finding's variants, for a reason that depends on the variant
+    for p in plans:
+        declared.setdefault(p.id, []).extend((getattr(p, "verification_context", None) or {}).get("variants") or [])
+    rows = [r for r in doc["results"] if full or (r.get("eligibility") or {}).get("status") == "dynamic"]
+    if not rows:
+        return []
+    unlisted = len({r["finding_ref"].get("id") for r in doc["results"]} - {r["finding_ref"].get("id") for r in rows})
+    rows.sort(key=lambda r: (_VERDICT_ORDER.index(r["verdict"]),
+                             -_SEVERITY_RANK.get(severity.get(r["finding_ref"].get("id"), ""), 0)))
 
     def result(r) -> str:
         if need(r):
@@ -2764,7 +2880,7 @@ def _add_run_options(vf: argparse.ArgumentParser, *, guided: bool) -> None:
 
     out = vf.add_argument_group("output")
     detail = out.add_mutually_exclusive_group()
-    detail.add_argument("--verbose", action="store_true", help="show individual steps instead of compact progress")
+    detail.add_argument("--verbose", action="store_true", help="show individual steps and detailed results")
     detail.add_argument("--quiet", action="store_true", help="keep setup, warnings and summary, hide routine progress")
     out.add_argument(
         "--output",
@@ -2774,7 +2890,8 @@ def _add_run_options(vf: argparse.ArgumentParser, *, guided: bool) -> None:
     )
     out.add_argument("--report", action="store_true", help="standalone report (default)")
     out.add_argument(
-        "--print", dest="print_results", action="store_true", help="also print the verdict of each finding"
+        "--print", dest="print_results", action="store_true",
+        help="print all findings with full reasons, including unsupported findings"
     )
     out.add_argument(
         "--show-costs",

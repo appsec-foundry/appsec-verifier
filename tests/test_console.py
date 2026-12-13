@@ -153,7 +153,8 @@ def test_results_name_what_an_untested_variant_needs_and_how_to_provide_it():
              "rationale": "not tested: safe mode"}]
     rows = [{**row, "eligibility": {"status": "dynamic"}} for row in rows]
     blocked = {"T-2-" + digest[:16]: ("intrusive", "safe mode"), "T-3": ("marker", "no marker_file")}
-    lines = [" ".join(line.split()) for line in cli._results(Style(False), {"results": rows}, [], blocked)]
+    output = cli._results(Style(False), {"results": rows}, [], blocked, verbose=True)
+    lines = [" ".join(line.split()) for line in output]
     at = lines.index("· T-2 access-control needs intrusive mode idor")
     assert lines[at + 1] == "run with --allow-intrusive"
     at = lines.index("· T-3 injection needs marker file sqli")
@@ -172,7 +173,7 @@ def test_on_a_terminal_results_wrap_title_and_reason_instead_of_cutting_them(mon
     rows = [{"finding_ref": {"id": "T-41", "title": title}, "class": "access-control", "verdict": "confirmed",
              "confidence": "medium", "rationale": first + " Anyone can read the memory list.",
              "eligibility": {"status": "dynamic"}}]
-    lines = [SGR.sub("", line) for line in cli._results(Style(True), {"results": rows}, [], {})]
+    lines = [SGR.sub("", line) for line in cli._results(Style(True), {"results": rows}, [], {}, verbose=True)]
     assert lines[2:] == [
         "  ! T-41            access-control  verified (medium)  Unauthenticated memories listing joins full",
         "                                                       user records of every account —",
@@ -195,7 +196,8 @@ def test_results_list_no_needs_of_a_confirmed_finding_and_count_alike_variants()
             *(row("T-2", d * 64, "not-attempted") for d in "def")]
     blocked = {f"T-{n}-{d * 16}": ("intrusive", "safe mode") for n, d in (("1", "b"), ("2", "d"), ("2", "e"),
                                                                            ("2", "f"))}
-    lines = [" ".join(line.split()) for line in cli._results(Style(False), {"results": rows}, [], blocked)]
+    output = cli._results(Style(False), {"results": rows}, [], blocked, verbose=True)
+    lines = [" ".join(line.split()) for line in output]
     assert [line for line in lines if line.startswith(("!", "·"))] == [
         "! T-1 xss verified t-1", "· T-2 xss needs intrusive mode t-2"]
     assert lines[lines.index("· T-2 xss needs intrusive mode t-2") + 1] == "run with --allow-intrusive · 3 variants"
@@ -219,7 +221,8 @@ def test_a_confirmed_finding_s_unconfirmed_variant_stands_under_it_and_only_unsu
                               "HTTP 500: the template does not form a valid statement there"]),
             row("T-9", None, "inconclusive", "nothing held", confidence="low"),
             row("T-50", None, "not-attempted", "no supported proof method for CWE-915", status="unsupported")]
-    lines = [" ".join(line.split()) for line in cli._results(Style(False), {"results": rows}, [], {})]
+    output = cli._results(Style(False), {"results": rows}, [], {}, verbose=True)
+    lines = [" ".join(line.split()) for line in output]
     marked = [line for line in lines if line.startswith(("!", "?", "·"))]
     assert marked == ["! T-4 injection verified (medium) t-4", "? T-9 injection undecided (low) t-9"]
     at = lines.index("! T-4 injection verified (medium) t-4")
@@ -494,3 +497,51 @@ def test_effort_hides_costs_and_unknown_phases_and_ignores_old_limits():
         ("Test agent", "2 model calls · 1.75s · cost unavailable"),
         ("Evidence QA", "1 model call · 0.01s · $0.2500 at API prices")]
     assert "$" not in str(stats.lines(doc, show_costs=False))
+
+
+def test_compact_results_count_findings_keep_mixed_verdicts_and_group_reasons(monkeypatch):
+    monkeypatch.setenv("COLUMNS", "100")
+
+    def row(fid, verdict="not-attempted", **extra):
+        return {"finding_ref": {"id": fid, "title": f"Title {fid} — src/file.ts:34"},
+                "eligibility": {"status": "dynamic"}, "verdict": verdict, "confidence": "medium",
+                "rationale": "long explanation", **extra}
+
+    rows = [row("T-1", "confirmed"), row("T-2", "confirmed"), row("T-2", "not-reproducible"),
+            row("T-3", "inconclusive", limits_hit="stagnation"),
+            row("T-3", "inconclusive", proof={"missing": ["access restriction"]}),
+            row("T-4", limits_hit="time"), row("T-4", limits_hit="time"), row("T-5", limits_hit="time"),
+            row("T-6"), row("T-7"), row("T-8", eligibility={"status": "unsupported"}),
+            row("T-9", "blocked-by-control"), row("T-10", "shown-without-exploit")]
+    plans = [SimpleNamespace(id=r["finding_ref"]["id"], severity="high") for r in rows]
+    plans[1].severity = plans[2].severity = "critical"
+    blocked = {fid: ("browser", "unavailable") for fid in ("T-6", "T-7")}
+    lines = cli._results(Style(False), {"results": rows}, plans, blocked)
+    plain = [" ".join(line.split()) for line in lines if line]
+    assert plain == [
+        "Results", "Verified (2)", "! T-2 critical Title T-2 1 verified, 1 not verified: not reproduced",
+        "! T-1 high Title T-1", "Verified without exploit (1)", "◐ T-10 high Title T-10",
+        "Not verified: blocked by a control (1)", "⊘ T-9 high Title T-9", "Undecided (1)",
+        "? T-3 high Title T-3 2 variants · Agent stuck, Missing access rule",
+        "Not attempted (2)", "2 Time limit. Continue with --resume and a higher --max-duration.",
+        "Missing prerequisites (2)", "2 Proof browser",
+        "1 unsupported or incomplete finding not listed (--print lists them)"]
+
+
+def test_compact_results_keep_reason_and_strip_controls_at_narrow_width(monkeypatch):
+    monkeypatch.setenv("COLUMNS", "60")
+    row = {"finding_ref": {"id": "T-1", "title": HOSTILE + "Long title " * 20}, "verdict": "inconclusive",
+           "observations": ["Experiment without proof: control got no answer"], "rationale": HOSTILE}
+    plan = SimpleNamespace(id="T-1", severity="critical")
+    marked = cli._results(Style(True), {"results": [row]}, [plan], {})[-1]
+    plain = SGR.sub("", marked)
+    assert plain.startswith("  ? T-1  critical  ]0;pwned[2J") and plain.endswith("…  No response")
+    assert len(plain) < 60 and "\x1b" not in plain and "\x07" not in plain
+
+
+def test_default_results_show_undecided_findings_and_point_to_report(tmp_path, monkeypatch, capsys):
+    rc, out = _verify(tmp_path, monkeypatch, "--url", URL)
+    assert rc == cli.EXIT_OK
+    results, done = capsys.readouterr().out.split("\nResults\n")[1].split("\nDone\n")
+    assert "Undecided (1)" in results and "? T-1 high idor No conclusive proof" in " ".join(results.split())
+    assert str(out / "verification.html") in done

@@ -369,7 +369,7 @@ def _verify(tmp_path, monkeypatch, *extra):
 
 
 def test_verify_shows_the_test_plan_and_does_not_test_what_this_run_cannot_confirm(tmp_path, monkeypatch, capsys):
-    rc, asked, _, results = _verify(tmp_path, monkeypatch)
+    rc, asked, _, results = _verify(tmp_path, monkeypatch, "--verbose")
     out = capsys.readouterr().out
     assert rc == cli.EXIT_OK and asked == ["T-1"]
     assert out.index("Test plan     1 of 3 findings will be tested") < out.index("Preflight")   # before contact
@@ -411,7 +411,7 @@ def test_without_the_proof_browser_the_settings_say_what_the_run_loses(tmp_path,
         "id": "T-4", "cwe": "CWE-79", "severity": "high", "title": "xss in search",
         "scenario": "GET /rest/products/search?q=<img> shows the input unescaped.",
         "evidence": {"file": "routes/search.ts", "line": 30}}])
-    _verify(tmp_path, monkeypatch, "--screenshots", "xss,injection")
+    _verify(tmp_path, monkeypatch, "--verbose", "--screenshots", "xss,injection")
     before, results = (" ".join(part.split()) for part in capsys.readouterr().out.split("\nResults\n", 1))
     assert ("Browser : unavailable; XSS findings cannot be confirmed and no finding gets screenshots or HTTP images"
             in before)
@@ -716,3 +716,11 @@ def test_readiness_counts_once_and_explains_session_setup():
     assert "session_checks" in "\n".join(cli._test_cases(cli.Style(False), plans, missing))
     forced = "\n".join(cli._readiness(cli.Style(False), selected, plans, missing, 90, test_all=True))
     assert "22.5s per scheduled finding" in forced and "session_checks" in forced
+
+
+def test_compact_results_separate_missing_prerequisites_from_unanswered_requests(tmp_path, monkeypatch, capsys):
+    _verify(tmp_path, monkeypatch)
+    results = capsys.readouterr().out.split("\nResults\n")[1].split("\nDone\n")[0]
+    assert "Not attempted (1)" in results and "No answered target request" in results
+    assert "Missing prerequisites (2)" in results
+    assert "1  Intrusive mode" in results and "1  Test identity" in results

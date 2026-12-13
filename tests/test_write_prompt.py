@@ -465,7 +465,7 @@ def test_the_console_and_the_report_list_it_under_intrusive_mode():
     doc = {"results": [{"finding_ref": {"id": "T-1", "title": "stored xss"}, "verdict": "not-attempted",
                         "class": "xss", "rationale": rationale, "limits_hit": "safe-mode",
                         "eligibility": {"status": "dynamic"}}]}
-    lines = "\n".join(cli._results(cli.Style(False), doc, [plan], {}))
+    lines = "\n".join(cli._results(cli.Style(False), doc, [plan], {}, verbose=True))
     assert "needs intrusive mode" in lines and "run with --allow-intrusive" in lines
 
 
