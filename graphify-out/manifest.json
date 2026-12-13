@@ -1902,9 +1902,9 @@
     "semantic_hash": ""
   },
   "e2e/juice_effort_poc.sh": {
-    "mtime": 1797142167.030231,
-    "seen": 1797143715.9707778,
-    "ast_hash": "49be38c9733204781c602725979a4ab8",
+    "mtime": 1797144173.099175,
+    "seen": 1797144237.6814158,
+    "ast_hash": "560f74f8f3bd504972b6fd8cbcc5719e",
     "semantic_hash": ""
   },
   "e2e/juice_seed.py": {
@@ -1953,6 +1953,18 @@
     "mtime": 1797143947.6204445,
     "seen": 1797143957.6380115,
     "ast_hash": "49c3dd5f743854814f81c2b40975067b",
+    "semantic_hash": ""
+  },
+  "e2e/juice-cookie-identities.yaml": {
+    "mtime": 1797144158.1966763,
+    "seen": 1797144237.6814127,
+    "ast_hash": "58c7fce687c3c7747f1cdee37053d155",
+    "semantic_hash": ""
+  },
+  "e2e/juice_login.py": {
+    "mtime": 1797144158.196344,
+    "seen": 1797144237.6814167,
+    "ast_hash": "193b303dfacdc80fab2bbe1a470f5850",
     "semantic_hash": ""
   }
 }

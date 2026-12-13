@@ -4,6 +4,9 @@
 #
 #   e2e/juice_effort_poc.sh test [ID]        trial: one finding (default T-072), effort low, at most $3
 #   e2e/juice_effort_poc.sh full IDS         PoC: IDS comma-separated, low, medium and high, two rounds, $15 per run
+#   e2e/juice_effort_poc.sh cookie IDS       session-cookie measurement: IDS once at low, at most $5, with the
+#                                            accounts' token as header and cookie (e2e/juice-cookie-identities.yaml,
+#                                            no admin-1), compared with the PoC's low runs in effort-poc/
 #   e2e/juice_effort_poc.sh compare [DIR [IDS]]  tables of the runs in DIR again (default effort-poc), IDS only
 #   e2e/juice_effort_poc.sh reset            restart Juice Shop and seed it (what runs before every run)
 #
@@ -22,7 +25,7 @@
 #                    runs already done are kept, so LEVELS=low,medium,high,default adds only the default runs
 #   MAX_DURATION     seconds per run (default 3600; test 900)
 #
-# The runs land in effort-poc-test/ or effort-poc/ in this checkout (ignored by git) and stay on this machine.
+# The runs land in effort-poc-test/, effort-poc/ or effort-poc-cookie/ in this checkout (ignored by git) and stay on this machine.
 set -euo pipefail
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"
@@ -117,6 +120,8 @@ run_poc() {
   local mode="$1" ids="$2" out levels rounds cost duration py assessment
   if [ "$mode" = test ]; then
     out=effort-poc-test; levels=low; rounds=1; cost=3; duration="${MAX_DURATION:-900}"
+  elif [ "$mode" = cookie ]; then
+    out=effort-poc-cookie; levels=low; rounds=1; cost=5; duration="${MAX_DURATION:-3600}"
   else
     out=effort-poc; levels="${LEVELS:-low,medium,high}"; rounds=2; cost=15; duration="${MAX_DURATION:-3600}"
   fi
@@ -140,16 +145,25 @@ run_poc() {
 
   say "Test accounts"
   ask_passwords
+  if [ "$mode" = cookie ]; then
+    # The login program e2e/juice_login.py reads the user names and passwords from these (the identities file).
+    export JIM_USER=jim@juice-sh.op BENDER_USER=bender@juice-sh.op JUICE_URL="$url"
+    signin=(--identities "$repo/e2e/juice-cookie-identities.yaml")
+  else
+    signin=(--account jim@juice-sh.op=JIM_PW --account bender@juice-sh.op=BENDER_PW
+            --admin-account admin@juice-sh.op=ADMIN_PW --login-url "$url/rest/user/login")
+  fi
 
   say "Runs ($mode)"
   "$py" "$repo/e2e/effort_poc.py" --ids "$ids" --out "$out" --levels "$levels" --rounds "$rounds" \
     --prepare "$(printf '%q reset' "$self")" -- \
-    --assessment "$assessment" --url "$url" \
-    --account jim@juice-sh.op=JIM_PW --account bender@juice-sh.op=BENDER_PW \
-    --admin-account admin@juice-sh.op=ADMIN_PW --login-url "$url/rest/user/login" \
+    --assessment "$assessment" --url "$url" "${signin[@]}" \
     --allow-intrusive --profile claude --model "${MODEL:-claude-sonnet-5}" \
     --cost-limit "$cost" --max-duration "$duration" || status=$?
   compare "$out" "$ids"
+  if [ "$mode" = cookie ]; then
+    compare_low "$ids"
+  fi
   return "${status:-0}"
 }
 
@@ -162,10 +176,21 @@ compare() {
   "$py" "$repo/e2e/effort_compare.py" ${ids:+--ids "$ids"} "$dir" | tee "$dir/compare.md"
 }
 
+# The effort PoC's low runs, for the cookie measurement (effort_compare adds up runs of one level, so separately).
+compare_low() {
+  local ids="$1" py dirs
+  py="$(verifier_python)"
+  dirs=(effort-poc/r*-low)
+  [ -f "${dirs[0]}/verification.yaml" ] || { echo "no low run of the effort PoC in effort-poc/ to compare with"; return 0; }
+  say "For comparison: the effort PoC's low runs without the cookie (also in effort-poc-cookie/compare-poc-low.md)"
+  "$py" "$repo/e2e/effort_compare.py" --ids "$ids" "${dirs[@]}" | tee effort-poc-cookie/compare-poc-low.md
+}
+
 case "${1:-}" in
   test)    run_poc test "${2:-T-072}" ;;
   full)    [ -n "${2:-}" ] || die "usage: $0 full T-072,T-130,T-137,..."; run_poc full "$2" ;;
+  cookie)  [ -n "${2:-}" ] || die "usage: $0 cookie T-058,T-130,T-131,T-135"; run_poc cookie "$2" ;;
   compare) compare "${2:-effort-poc}" "${3:-}" ;;
   reset)   ask_passwords; reset ;;
-  *)       sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *)       sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
