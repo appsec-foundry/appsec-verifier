@@ -5,7 +5,7 @@ after verification (VER-039, verify/rating.py). A finding shown without exploit 
 confirmed one and is counted apart, only a confirmed one in bold. The Analyzer's Markdown and HTML
 reports with the results are verify/annotated_report.py (VER-038).
 
-verification.md opens with a summary (VER-020, VER-039): the tested findings by
+verification.md opens with a summary (VER-020, VER-039, VER-072): the tested findings by
 category (VER-026), each category headed with how many of its findings it
 confirmed, linked to their entries, with result, rating and what the test
 showed, and the findings not tested with what the run lacked (VER-024). The
@@ -185,7 +185,7 @@ def write_text_atomically(path: Path, text: str) -> None:
     write_output(path, text.encode("utf-8"), preserve_mode=True)
 
 
-def write_reports(doc: dict, out_dir: Path, assessment: dict | None = None) -> dict:
+def write_reports(doc: dict, out_dir: Path, assessment: dict | None = None, *, effort=None) -> dict:
     """Write verification.yaml, verification.html + verification.md (+ an empty evidence/ dir) into
     out_dir. With `assessment`, the report shows each finding's rating before and
     after verification (VER-039). Returns the written paths."""
@@ -199,7 +199,8 @@ def write_reports(doc: dict, out_dir: Path, assessment: dict | None = None) -> d
     from .narrative import load_passes
 
     narratives = load_passes(out_dir / "agent-log.jsonl")
-    markdown = to_markdown(doc, assessment, analyzer_report=analyzer_report, narratives=narratives)
+    markdown = to_markdown(doc, assessment, analyzer_report=analyzer_report, narratives=narratives,
+                           effort=effort)
     write_text_atomically(yaml_path, yaml.safe_dump(doc, sort_keys=False, allow_unicode=True))
     write_text_atomically(md_path, markdown)
     write_text_atomically(html_path, to_html(markdown, out_dir, analyzer_report))
@@ -682,7 +683,7 @@ def why_not_confirmed(r: dict, variant: dict | None = None) -> str | None:
 
 
 def to_markdown(doc: dict, assessment: dict | None = None, *, analyzer_report: str | None = None,
-                narratives: dict | None = None) -> str:
+                narratives: dict | None = None, effort=None) -> str:
     """verification.md (VER-020): the run; a summary of the selected findings, the tested ones by category
     (VER-026), linked to their entries with result, rating before and after verification (VER-039) and what the
     test showed, the ones not tested with what the run lacked (VER-024); each tested finding, under its category,
@@ -694,15 +695,19 @@ def to_markdown(doc: dict, assessment: dict | None = None, *, analyzer_report: s
     groups: dict[str, list[dict]] = {}
     for r in doc["results"]:
         groups.setdefault((r.get("finding_ref") or {}).get("id") or r["result_id"], []).append(r)
-    # The per-pass narrative of each finding, matched to its tested results in run order
-    # (verify/narrative.py). A finding retried after a QA follow-up has one pass per variant.
+    # A resumed report may replace a variant while the action log still contains the original attempt.
+    from .narrative import records_between
+
     narratives = narratives or {}
     pass_for: dict[int, list] = {}
     for fid, rows in groups.items():
         fpasses = narratives.get(fid) or []
         tested_rows = [r for r in rows if r.get("verdict") != "not-attempted"]
-        for r, records in zip(tested_rows, fpasses, strict=False):
-            pass_for[id(r)] = records
+        for i, r in enumerate(tested_rows):
+            if timing := r.get("timing"):
+                pass_for[id(r)] = records_between(fpasses, timing.get("started"), timing.get("finished"))
+            elif i < len(fpasses):  # legacy reports without timestamps
+                pass_for[id(r)] = fpasses[i]
     catalog = load_verifiable_cwes()
     kinds = {fid: _category(rows[0], catalog) for fid, rows in groups.items()}
     first: dict[str, int] = {}          # the categories in the order the run tested them
@@ -724,7 +729,10 @@ def to_markdown(doc: dict, assessment: dict | None = None, *, analyzer_report: s
         for r in rows:
             if (r.get("technical_review") or {}).get("observations"):
                 details[id(r)] = _technical_review_markdown(r, 4)
-    lines = _run_lines(doc, analyzer_report) + _summary(tested, untested, threats, ratings, kinds)
+    lines = _run_lines(doc, analyzer_report)
+    if effort:
+        lines += ["", "## This run", "", *[f"- **{_inline(label)}** {_inline(text)}" for label, text in effort]]
+    lines += _summary(tested, untested, threats, ratings, kinds)
     if tested:
         lines += ["", "## Tested findings"]
         for n, (fid, rows) in enumerate(tested):

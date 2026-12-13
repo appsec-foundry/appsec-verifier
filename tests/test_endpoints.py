@@ -695,3 +695,24 @@ def test_preflight_refuses_an_intrusive_plan_the_scope_forbids(tmp_path, monkeyp
     rc = cli.main(["preflight", "--assessment", str(tmp_path / "a.yaml"), "--scope", str(tmp_path / "s.yaml"),
                    "--profile", "anthropic-api", "--offline", "--allow-intrusive"])
     assert rc == cli.EXIT_BLOCKED and "the scope file forbids write requests" in capsys.readouterr().out
+
+
+def test_readiness_counts_once_and_explains_session_setup():
+    from dataclasses import replace
+
+    from appsec_verifier.planning import evidence_id
+
+    ready = _plan("injection", GET_LOGIN)
+    blocked = replace(_plan("session"), id="T-2")
+    uncertain = replace(_plan("ssrf"), id="T-3")
+    conditional = replace(ready, id="T-4", preparation=(POST,))
+    other = replace(ready, variant_digest="a" * 64)
+    plans = [ready, blocked, uncertain, conditional, other]
+    selected = [*plans, replace(ready, id="T-5", status="unsupported")]
+    missing = {evidence_id(blocked): _blocker(blocked), evidence_id(other): ("identity", "missing")}
+    out = "\n".join(cli._readiness(cli.Style(False), selected, plans, missing, 90))
+    assert "1 ready · 1 conditional · 1 uncertain · 1 blocked · 1 unsupported" in out
+    assert "30.0s per scheduled finding" in out
+    assert "session_checks" in "\n".join(cli._test_cases(cli.Style(False), plans, missing))
+    forced = "\n".join(cli._readiness(cli.Style(False), selected, plans, missing, 90, test_all=True))
+    assert "22.5s per scheduled finding" in forced and "session_checks" in forced

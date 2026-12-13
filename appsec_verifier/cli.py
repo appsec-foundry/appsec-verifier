@@ -1,4 +1,4 @@
-"""appsec-verifier — command-line entry point.
+"""appsec-verifier — command-line entry point (VER-071, VER-072, VER-073).
 
 `scope`, `export` and `runs` (VER-064) run offline (no network, no model calls). `verify`
 contacts the target through an agent only when model access is configured;
@@ -20,7 +20,7 @@ import shutil
 import sys
 import textwrap
 import time
-from collections import ChainMap
+from collections import ChainMap, Counter
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -957,16 +957,13 @@ def _verify(args: argparse.Namespace, invocation: str | None, default_yes: bool,
     browser, browser_note, browser_missing = _proof_browser(args, http, sel)
     listener, listener_note = _callback_listener(scope, sel, auto=auto_callback)
     probed = [p for p in sel if p.status == "dynamic" and registry.get(p.cls)]
-    blocked = (
-        {}
-        if args.test_all
-        else {
-            evidence_id(p): need
-            for p in probed
-            if (need := _blocker(p, identities=identities, browser=browser, listener=listener, scope=scope, safe=safe,
-                                 source=source))
-        }
-    )
+    needs = {
+        evidence_id(p): need
+        for p in probed
+        if (need := _blocker(p, identities=identities, browser=browser, listener=listener, scope=scope, safe=safe,
+                             source=source))
+    }
+    blocked = {} if args.test_all else needs
     from .budget_prompt import can_prompt
 
     # VER-052: in a terminal, the test agent may ask for a write safe mode does not send; an explicit no
@@ -1036,6 +1033,7 @@ def _verify(args: argparse.Namespace, invocation: str | None, default_yes: bool,
             )
         )
     )
+    print("\n".join(_readiness(st, sel, probed, needs, limits.max_duration_s, test_all=args.test_all)))
     print("\n".join(_test_cases(st, probed, blocked, _run_hints(doc, target, browser_missing), full=False)))
     for hint in _access_setup_hints(probed, scope, not getattr(args, "declared_access_only", False)):
         print(hint)
@@ -1131,6 +1129,7 @@ def _verify(args: argparse.Namespace, invocation: str | None, default_yes: bool,
         )
         priced = show_costs and agent_info["profile"] not in SUBSCRIPTION_PROFILES  # these report no amount
         progress = RunProgress(
+            detail="quiet" if args.quiet else "verbose" if args.verbose else "compact",
             model=agent_info.get("model"),
             runtime=agent_info.get("runtime_name"),
             max_steps=limits.max_attempts,
@@ -1213,10 +1212,13 @@ def _verify(args: argparse.Namespace, invocation: str | None, default_yes: bool,
     except (OSError, yaml.YAMLError):
         source = None
     source = source if isinstance(source, dict) else None
-    paths = write_reports(doc, out_dir, source)
+    effort = progress.effort.lines(doc, show_costs=show_costs,
+                                   api_prices=not agent_info.get("api_billing", False)) if progress else []
+    paths = write_reports(doc, out_dir, source, effort=effort)
     extra = []
     if contact:
         extra.append(("Run", _run_usage(budget, time.monotonic() - started, agent_info, show_costs)))
+    extra.extend(effort)
     if action_log is not None:
         extra.append(("Action log", str(action_log.path)))
     if debug_file is not None and debug_file.written:
@@ -1235,7 +1237,8 @@ def _verify(args: argparse.Namespace, invocation: str | None, default_yes: bool,
         extra.append(("Annotated", str(dest)))
         extra.append(("Annotated report", write_annotated_report(assessment, annotated, doc, out_dir)))
 
-    print("\n".join(_results(st, doc, plans, blocked, full=args.print_results, browser_missing=browser_missing)))
+    if not args.quiet or args.print_results:
+        print("\n".join(_results(st, doc, plans, blocked, full=args.print_results, browser_missing=browser_missing)))
     print("\n".join(_verify_summary(st, doc, paths, extra)))
     if doc["meta"].get("interrupted"):
         print(
@@ -1408,8 +1411,10 @@ def _preflight_plan(st, doc, plans, scope, identities, target, *, safe=True,
     finding cannot be tested, and the plan itself, which findings it tests and what the others need. Contacts
     nothing."""
     from .agent import AGENT_CLASSES
+    from .planning import evidence_id, expand_variants
     from .tools.browser import BrowserUnavailable, ProofBrowser
 
+    plans = expand_variants(plans)
     probed = [p for p in plans if p.status == "dynamic" and p.cls in AGENT_CLASSES]
     browser_missing = None
     if any(p.cls == "xss" for p in probed):
@@ -1419,8 +1424,6 @@ def _preflight_plan(st, doc, plans, scope, identities, target, *, safe=True,
             browser_missing = str(exc)
     _auto_callback(scope, target, probed)
     listener, _ = _callback_listener(scope, probed)  # validated only; it binds on start()
-    from .planning import evidence_id
-
     blocked = {
         evidence_id(p): need
         for p in probed
@@ -1436,7 +1439,8 @@ def _preflight_plan(st, doc, plans, scope, identities, target, *, safe=True,
             )
         )
     }
-    lines = _test_cases(st, probed, blocked, _run_hints(doc, target, browser_missing))
+    lines = _readiness(st, plans, probed, blocked, Limits.load().max_duration_s)
+    lines += _test_cases(st, probed, blocked, _run_hints(doc, target, browser_missing))
     if not probed:
         return None, lines
     # `probed` holds one entry per variant; the check counts findings, one tested when any variant can be.
@@ -1658,6 +1662,10 @@ def _identities_note(identities, sel):
 # and how to provide it (`preflight`). The browser's and the identity's how-tos are replaced by ones that fit this
 # run (_run_hints); the browser's also replaces its few words, since it names the actual cause.
 _NEEDS = {
+    "session": ("session check", "identify the session cookie in session_checks in the scope file",
+                ["identify the session cookie in session_checks in the scope file"]),
+    "session-login": ("session login", "configure a form login for the role named in session_checks",
+                      ["configure a form login for the role named in session_checks"]),
     "resource": ("test resource",
                  "a test_resources entry in a scope file, two --account with --allow-intrusive, or an --admin-account "
                  "for a privileged function",
@@ -1747,14 +1755,14 @@ def _blocker(plan, *, identities, browser, listener, scope, safe, source=None) -
     from .verification_context import missing_capabilities, record_segment
 
     if plan.cls == "session" and not any(r["finding_id"] == plan.id for r in scope.get("session_checks", [])):
-        return "resource", "no operator-identified session cookie in session_checks"
+        return "session", "no operator-identified session cookie in session_checks"
     if plan.cls == "session":
         login_checks = [r for r in scope.get("session_checks", [])
                         if r["finding_id"] == plan.id and r.get("source") == "login"]
         if login_checks:
             if not any(i.get("role") == r["role"] and i.get("method") == "form"
                        for r in login_checks for i in identities):
-                return "resource", "login cookie observation needs the declared role with a configured form login"
+                return "session-login", "login cookie observation needs the declared role with a configured form login"
             return None  # Configured authentication, not a model-selected write probe (VER-062).
     if plan.cls == "access-control" and not identities and not any(
             r["finding_id"] == plan.id and r.get("anonymous_only") and plan.cwe in EXPOSURE_CWES
@@ -1914,6 +1922,41 @@ def _access_setup_hints(plans, scope, assumed: bool):
             "denied_roles: [anonymous], restriction: 'Sign-in is required', source: 'Operator access policy'}] "
             "to the scope; use test_resources with pointer and value for a harmless field or text marker. "
             "These declarations describe expected access, not additional request permissions."]
+
+
+def _readiness(st, selected, probed, needs, seconds, *, test_all=False) -> list[str]:
+    """VER-071. Display the best available variant per finding without reordering or selecting anything."""
+    from .planning import evidence_id
+    from .verification_context import unsendable_input
+
+    labels = ("ready", "conditional", "uncertain", "blocked", "unsupported")
+    ranks = dict.fromkeys((p.id for p in selected), 4)
+    for p in probed:
+        variants = (getattr(p, "verification_context", None) or {}).get("variants") or []
+        if evidence_id(p) in needs:
+            rank = 3
+        elif any(unsendable_input(v) for v in variants) or not (p.endpoints or any(v.get("request") for v in variants)):
+            rank = 2
+        elif getattr(p, "preparation", ()) or any(v.get("prerequisites") for v in variants):
+            rank = 1
+        else:
+            rank = 0
+        ranks[p.id] = min(ranks[p.id], rank)
+    counts = Counter(ranks.values())
+    rows = [("Readiness", [(f"{counts[i]} {label}", "warn" if i in (2, 3) and counts[i] else "muted")
+                           for i, label in enumerate(labels)])]
+    for i in (1, 2):
+        if counts[i]:
+            rows.append((labels[i].capitalize(), ", ".join(fid for fid, rank in ranks.items() if rank == i)))
+    scheduled = len(ranks) - counts[4] - (0 if test_all else counts[3])
+    if scheduled:
+        rows.append(("Time share", f"{seconds / scheduled:.1f}s per scheduled finding on average"))
+    if test_all and needs:
+        rows.append(("Test all", "includes blocked variants despite missing prerequisites", "warn"))
+        for key in dict.fromkeys(key for key, _ in needs.values()):
+            ids = dict.fromkeys(p.id for p in probed if needs.get(evidence_id(p), (None,))[0] == key)
+            rows.append((_NEEDS[key][0], f"{', '.join(ids)} · {_NEEDS[key][1]}"))
+    return ["", *_facts(st, rows)]
 
 
 def _test_cases(st, plans, blocked: dict[str, tuple[str, str]], hints: dict[str, list[str]] | None = None,
@@ -2172,7 +2215,7 @@ def _results(st: Style, doc, plans, blocked: dict[str, tuple[str, str]], *, full
     rows = [r for r in doc["results"] if full or (r.get("eligibility") or {}).get("status") == "dynamic"]
     if not rows:
         return []
-    unlisted = len(doc["results"]) - len(rows)      # unsupported or incomplete, not variants shown in another line
+    unlisted = len({r["finding_ref"].get("id") for r in doc["results"]} - {r["finding_ref"].get("id") for r in rows})
     rows.sort(key=lambda r: (_VERDICT_ORDER.index(r["verdict"]),
                              -_SEVERITY_RANK.get(severity.get(r["finding_ref"].get("id"), ""), 0)))
 
@@ -2272,16 +2315,19 @@ def _run_usage(budget: RunBudget, seconds: float, agent_info: dict, show_costs: 
 
 
 def _verify_summary(st: Style, doc, paths, extra: list[tuple[str, str]]) -> list[str]:
-    from .verify.report import _VERDICT_LABEL
+    from .verify.report import _VERDICT_LABEL, _overall
 
-    s = doc["meta"]["summary"]
-    code_only = sum(1 for r in doc["results"] if (r.get("eligibility") or {}).get("status") != "dynamic")
-    # In the colours and names of the results above (VER-013).
-    counts = (("confirmed", s["confirmed"]), ("shown-without-exploit", s.get("shown_without_exploit", 0)),
-              ("not-reproducible", s["not_reproducible"]), ("blocked-by-control", s["blocked"]),
-              ("inconclusive", s["inconclusive"]))
+    # VER-072: the stored summary counts variant rows. Use the same verdict per finding as Markdown.
+    groups: dict[str, list] = {}
+    for r in doc["results"]:
+        groups.setdefault(r["finding_ref"]["id"], []).append(r)
+    tally = Counter(_overall(rows) for rows in groups.values())
+    code_only = sum(all((r.get("eligibility") or {}).get("status") != "dynamic"
+                        and r["verdict"] == "not-attempted" for r in rows) for rows in groups.values())
+    counts = [(v, tally[v]) for v in _VERDICT_ORDER if v != "not-attempted"]
+    not_tested = tally["not-attempted"] - code_only
     verdicts = (*((n, _VERDICT_LABEL[v], _VERDICT_MARK[v][1]) for v, n in counts),
-                (s["not_attempted"] - code_only, "not tested", "muted"),
+                (not_tested, "not tested", "muted"),
                 (code_only, "unsupported or incomplete", "muted"))
     evidence = Path(paths["evidence"])
     rows = [
@@ -2381,8 +2427,10 @@ class _Parser(argparse.ArgumentParser):
             # An option of another command is no typo: say which command takes it, not "did you mean" itself.
             elsewhere = [f"{arg} is an option of {' and '.join(owners)}" for arg in unknown
                          if (owners := self._commands_with(arg))]
-            meant = [match[0] for arg in unknown
-                     if not self._commands_with(arg) and (match := difflib.get_close_matches(arg, known, 1))]
+            # Compare names without the shared "--" prefix, which makes short unrelated flags look similar.
+            names = [name[2:] for name in known if name.startswith("--")]
+            meant = ["--" + match[0] for arg in unknown
+                     if not self._commands_with(arg) and (match := difflib.get_close_matches(arg[2:], names, 1))]
             if meant:
                 message += f"; did you mean {', '.join(meant)}?"
             if elsewhere:
@@ -2693,6 +2741,9 @@ def _add_run_options(vf: argparse.ArgumentParser, *, guided: bool) -> None:
     mode.add_argument("--headful", action="store_true", help="show the proof browser (local debugging)")
 
     out = vf.add_argument_group("output")
+    detail = out.add_mutually_exclusive_group()
+    detail.add_argument("--verbose", action="store_true", help="show individual steps instead of compact progress")
+    detail.add_argument("--quiet", action="store_true", help="keep setup, warnings and summary, hide routine progress")
     out.add_argument(
         "--output",
         metavar="DIR",

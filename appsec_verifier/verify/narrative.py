@@ -1,5 +1,5 @@
 """A short, plain account of how each finding was verified, for verification.md / .html
-and the console (VER-020).
+and the console (VER-020, VER-072).
 
 The account is built from the per-finding action log (`agent-log.jsonl`,
 verify/actionlog.py): the accepted test plan, the controls the Verifier sent with their
@@ -22,6 +22,7 @@ console uses its own colour roles (verify/progress.py).
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from pathlib import Path
 
 # A verdict's colour marker for the HTML/Markdown report (the console colours its own line).
@@ -80,13 +81,31 @@ def load_passes(log_path: Path) -> dict[str, list[list[dict]]]:
     return by_finding
 
 
+def _timestamp(value) -> float | None:
+    try:
+        stamp = datetime.fromisoformat(value)
+        return stamp.timestamp() if stamp.tzinfo else None
+    except (ValueError, TypeError, OverflowError, OSError):
+        return None
+
+
+def records_between(passes: list[list[dict]], start, end) -> list[dict]:
+    """One finding may have several variants or an appended log after resume (VER-037).
+    Never let a skipped attempt or an older run supply this attempt's requests."""
+    start = _timestamp(start) if isinstance(start, str) else start
+    end = _timestamp(end) if isinstance(end, str) else end
+    if not isinstance(start, int | float) or not isinstance(end, int | float):
+        return []
+    return [record for batch in passes for record in batch
+            if (stamp := _timestamp(record.get("time"))) is not None and start <= stamp <= end]
+
+
 def _accepted_plan(records: list[dict]) -> dict:
-    """The arguments of the pass's test plan, preferring the last one the Verifier did not
+    """The arguments of the pass's test plan, using only the last one the Verifier did not
     refuse (an error result means it was rejected and replaced)."""
     plans = [r for r in records if r.get("tool") == "plan_test" and isinstance(r.get("args"), dict)]
-    accepted = [r for r in plans if not (isinstance(r.get("result"), dict) and r["result"].get("error"))]
-    chosen = (accepted or plans)
-    return chosen[-1]["args"] if chosen else {}
+    accepted = [r for r in plans if isinstance(r.get("result"), dict) and r["result"].get("accepted") is True]
+    return accepted[-1]["args"] if accepted else {}
 
 
 def _controls(records: list[dict]) -> list[dict]:
@@ -120,8 +139,7 @@ def _plain_feedback(reason: str) -> str:
 
 
 def _idea(plan: dict, r: dict) -> str:
-    """One plain sentence for what the test suspected, keyed on the finding's class and the
-    plan's kind. The agent's own hypothesis stays verbatim in the fold, not here."""
+    """The finding's question. Only the technical fold quotes the agent's hypothesis."""
     from . import report
 
     path = plan.get("path") or ((r.get("finding_ref") or {}).get("path"))
@@ -129,44 +147,35 @@ def _idea(plan: dict, r: dict) -> str:
     if r.get("class") == "access-control":
         return (f"The request{where} may return another account's data, or answer an anonymous caller, "
                 "without checking who is asking.")
-    kind = str(plan.get("kind") or "").lower()
-    if kind == "boolean":
-        return (f"Input{where} may reach a database query as code. A crafted value could force an "
-                "always-true condition and return records it should not.")
-    if kind in ("error", "error-based"):
-        return (f"A malformed value{where} may reach a database query and surface as a backend error — "
-                "a sign that the input is handled as code.")
-    if kind == "timing":
-        return (f"A crafted value{where} may make the database pause, showing the input reaches a query.")
-    if kind == "union":
-        return (f"A crafted value{where} may extend a database query and return extra columns or rows.")
-    if path:
-        return f"A crafted value{where} may change what the request returns — the test probes whether it does."
-    return "The test probes whether a crafted input changes what the request returns."
+    if r.get("class") == "injection":
+        return f"The application may interpret input{where} as code."
+    return f"Does the application exhibit the reported behaviour{where}?"
 
 
-def _test(plan: dict, controls: list[dict], r: dict) -> str:
-    """One plain sentence for what was sent, from the controls the Verifier logged."""
-    if not controls:
-        return "Sent the finding's own requests and compared the answers."
-    steps = [c["step"] for c in controls if isinstance(c.get("step"), int)]
-    span = ""
-    if steps:
-        lo, hi = min(steps), max(steps)
-        span = f" (steps {lo}–{hi})" if hi > lo else f" (step {lo})"
-    rounds = {c["control"].rsplit("#", 1)[1].strip() for c in controls if "#" in c["control"]}
-    twice = ", twice over" if len(rounds) > 1 else ""
-    if r.get("class") == "access-control":
-        return f"Compared the answer for a signed-in account with the answer for a request without credentials{span}."
-    if str(plan.get("kind") or "").lower() == "boolean":
-        return f"Sent the input with an always-true, then an always-false condition{twice}{span}."
-    names = []
-    for c in controls:
-        name = c["control"].rsplit("#", 1)[0].strip()
-        if name and name not in names:
-            names.append(name)
-    listed = ", ".join(names[:4]) if names else "a set of controls"
-    return f"Sent {listed}{twice}{span}."
+def _test(records: list[dict]) -> str:
+    """Describe answered requests across all plans, never infer execution from a proposed plan."""
+    requests = [r for r in records if r.get("tool") == "http_request"]
+    answered = [r for r in requests if isinstance(r.get("result"), dict)
+                and type(r["result"].get("status")) is int and 100 <= r["result"]["status"] <= 599]
+    if not requests:
+        return "No HTTP request was recorded for this test."
+    if not answered:
+        return "No HTTP response was recorded for this test."
+    labels = set()
+    for r in _controls(answered):
+        name = r["control"].rsplit("#", 1)[0].strip().lower()
+        labels.add(name.split(" ", 1)[0].rstrip(","))
+    forms = [text for pair, text in (
+        ({"break", "balance"}, "syntax-breaking and balanced inputs"),
+        ({"true", "false"}, "true and false conditions"),
+        ({"unknown", "known"}, "unknown and known names"),
+    ) if pair <= labels]
+    text = f"Recorded {len(answered)} HTTP response{'s' if len(answered) != 1 else ''}"
+    if forms:
+        text += ", including responses to " + ", ".join(forms)
+    if len(answered) < len(requests):
+        text += f". Request entries without a recorded response: {len(requests) - len(answered)}"
+    return text + "."
 
 
 def _result(r: dict, records: list[dict]) -> str:
@@ -180,8 +189,8 @@ def _result(r: dict, records: list[dict]) -> str:
     if reason:
         return report._plain(reason).rstrip(".") + "."
     if _feedback_reasons(records):
-        return "The test did not produce controls the Verifier could accept as proof (detail below)."
-    return "The controls did not separate into a result the Verifier could accept."
+        return "The recorded evidence did not pass the proof check."
+    return "No conclusive result was recorded."
 
 
 def _verdict_reason(r: dict, variant: dict | None) -> str:
@@ -268,9 +277,9 @@ def narrative_markdown(r: dict, records: list[dict] | None, variant: dict | None
     verdict_line = f"- **Verdict** — {dot} **{_label(verdict)}.**" + tail
     out = [
         "", "**How the verification went**",
-        "", "The verdict rests only on the requests the Verifier sent, not on the agent's words.",
+        "", "The test description uses the recorded actions. The agent’s notes appear separately.",
         "", f"- **Idea** — {_idea(plan, r)}",
-        f"- **Test** — {_test(plan, controls, r)}",
+        f"- **Test** — {_test(records)}",
         f"- **Result** — {result_text}",
         verdict_line,
     ]
@@ -287,9 +296,8 @@ def narrative_console(r: dict, records: list[dict] | None) -> list[tuple[str, st
     if not records:
         return []
     plan = _accepted_plan(records)
-    controls = _controls(records)
     return [
         ("Idea", _idea(plan, r)),
-        ("Test", _test(plan, controls, r)),
+        ("Test", _test(records)),
         ("Result", _result(r, records)),
     ]
