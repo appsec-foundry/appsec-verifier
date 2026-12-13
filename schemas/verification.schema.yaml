@@ -92,6 +92,20 @@ properties:
             type: string
             enum: [interactive, ci-flag]
           at: { type: [string, "null"], description: ISO-8601 UTC time of confirmation. }
+      api_prices: { type: boolean }
+      show_costs: { type: boolean }
+      model_phases:
+        type: object
+        description: Model measurements for this invocation only (VER-075).
+        propertyNames: { enum: [Test agent, Technical QA, Presentation, Evidence QA] }
+        additionalProperties:
+          type: object
+          required: [calls, seconds, usd]
+          additionalProperties: false
+          properties:
+            calls: { type: integer, minimum: 1 }
+            seconds: { type: number, minimum: 0 }
+            usd: { type: [number, "null"], minimum: 0 }
       model_calls:
         type: integer
         minimum: 0
@@ -475,6 +489,8 @@ properties:
             identity:  { type: string, description: The identity shown with them. }
             given_for: { type: string, description: The finding whose question was answered for the rest of the run. }
 
+        readiness: { enum: [ready, conditional, uncertain, blocked, unsupported] }
+        scheduled: { type: boolean }
         timing:
           type: object
           additionalProperties: true

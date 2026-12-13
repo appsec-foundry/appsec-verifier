@@ -1,6 +1,6 @@
-"""appsec-verifier — command-line entry point (VER-071, VER-072, VER-073).
+"""appsec-verifier — command-line entry point (VER-071, VER-072, VER-073, VER-074, VER-075).
 
-`scope`, `export` and `runs` (VER-064) run offline (no network, no model calls). `verify`
+`scope`, `export`, `analyze-run` and `runs` (VER-064) run offline (no network, no model calls). `verify`
 contacts the target through an agent only when model access is configured;
 otherwise it reports every selected finding not-attempted. Before the first
 finding it runs the pre-flight checks of VER-032, one fixed model test included;
@@ -1186,6 +1186,7 @@ def _verify(args: argparse.Namespace, invocation: str | None, default_yes: bool,
             evidence_dir=out_dir / "evidence",
             progress=progress,
             skipped=skipped,
+            readiness={fid: _READINESS[rank] for fid, rank in _readiness_ranks(sel, probed, needs).items()},
             ask_writes=write_prompt,
             failures=debug_file,
             parallel=parallel,
@@ -1200,6 +1201,11 @@ def _verify(args: argparse.Namespace, invocation: str | None, default_yes: bool,
             browser.close()
         if listener is not None:
             listener.close()
+
+    if progress:
+        doc["meta"]["model_phases"] = progress.effort.snapshot()
+        doc["meta"]["api_prices"] = not agent_info.get("api_billing", False)
+        doc["meta"]["show_costs"] = show_costs
 
     if existing is not None:
         from .verify import merge_reports
@@ -1924,12 +1930,13 @@ def _access_setup_hints(plans, scope, assumed: bool):
             "These declarations describe expected access, not additional request permissions."]
 
 
-def _readiness(st, selected, probed, needs, seconds, *, test_all=False) -> list[str]:
-    """VER-071. Display the best available variant per finding without reordering or selecting anything."""
+_READINESS = ("ready", "conditional", "uncertain", "blocked", "unsupported")
+
+
+def _readiness_ranks(selected, probed, needs):
     from .planning import evidence_id
     from .verification_context import unsendable_input
 
-    labels = ("ready", "conditional", "uncertain", "blocked", "unsupported")
     ranks = dict.fromkeys((p.id for p in selected), 4)
     for p in probed:
         variants = (getattr(p, "verification_context", None) or {}).get("variants") or []
@@ -1942,6 +1949,15 @@ def _readiness(st, selected, probed, needs, seconds, *, test_all=False) -> list[
         else:
             rank = 0
         ranks[p.id] = min(ranks[p.id], rank)
+    return ranks
+
+
+def _readiness(st, selected, probed, needs, seconds, *, test_all=False) -> list[str]:
+    """VER-071. Display the best available variant per finding without reordering or selecting anything."""
+    from .planning import evidence_id
+
+    labels = _READINESS
+    ranks = _readiness_ranks(selected, probed, needs)
     counts = Counter(ranks.values())
     rows = [("Readiness", [(f"{counts[i]} {label}", "warn" if i in (2, 3) and counts[i] else "muted")
                            for i, label in enumerate(labels)])]
@@ -2391,6 +2407,7 @@ def _banner(st: Style) -> str:
         "  preflight  check assessment, scope, target, logins and model; verifies nothing\n"
         "  scope      resolve and validate an authorisation scope file\n"
         "  export     re-emit verdicts for AppSec Analyzer\n"
+        "  analyze-run  summarize one saved verification directory offline\n"
         "  runs       list earlier runs, or remove them after your yes\n"
         "  update     update a pipx installation of the Verifier, after your yes\n\n"
         "Examples:\n"
@@ -2539,6 +2556,12 @@ def build_parser() -> argparse.ArgumentParser:
     ex.add_argument("--verification", metavar="FILE", required=True, help="verification.yaml of a finished run")
     ex.add_argument("--output", metavar="FILE", help="file to write (default: analyzer-verification.json)")
     ex.add_argument("--format", dest="fmt", choices=["json", "yaml"], default="json", help="default: json")
+
+    analysis = sub.add_parser(
+        "analyze-run", help="summarize one saved verification directory offline",
+        epilog="Example:\n  appsec-verifier analyze-run verification")
+    analysis.add_argument("directory", type=Path, help="directory containing verification.yaml")
+    analysis.add_argument("--show-costs", action="store_true", help="show available model costs at API prices")
 
     rn = sub.add_parser(
         "runs", help="list earlier runs, or remove them after your yes",
@@ -2796,7 +2819,7 @@ def _add_run_options(vf: argparse.ArgumentParser, *, guided: bool) -> None:
     )
 
 
-COMMANDS = ("scope", "verify", "preflight", "export", "runs", "update")
+COMMANDS = ("scope", "verify", "preflight", "export", "runs", "analyze-run", "update")
 
 
 def _stdin_is_terminal() -> bool:
@@ -2829,6 +2852,15 @@ def _main(argv: list[str] | None) -> int:
         return cmd_preflight(args)
     if args.command == "export":
         return cmd_export(args)
+    if args.command == "analyze-run":
+        from .verify.analysis import analyze
+
+        try:
+            print(analyze(args.directory, show_costs=args.show_costs))
+        except (OSError, ValueError):
+            print("Cannot analyze this directory. Check verification.yaml and its size.", file=sys.stderr)
+            return EXIT_BLOCKED
+        return EXIT_OK
     if args.command == "runs":
         from .runs import runs_command
         return runs_command(args.remove, args.remove_older_than)

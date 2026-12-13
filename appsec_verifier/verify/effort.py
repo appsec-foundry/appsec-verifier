@@ -1,4 +1,4 @@
-"""Display-only run accounting (VER-072). Never changes budgets or saved verdicts."""
+"""Display-only run accounting (VER-072, VER-075). Never changes budgets or saved verdicts."""
 
 from __future__ import annotations
 
@@ -6,6 +6,8 @@ import math
 from collections import Counter
 from dataclasses import dataclass, field
 from threading import Lock
+
+PHASES = ("Test agent", "Technical QA", "Presentation", "Evidence QA")
 
 
 @dataclass
@@ -41,6 +43,12 @@ class RunEffort:
             elif row.usd is not None:
                 row.usd += usd
 
+    def snapshot(self) -> dict:
+        """Numeric totals only, for the current invocation."""
+        with self._lock:
+            return {name: {"calls": row.calls, "seconds": row.seconds, "usd": row.usd}
+                    for name in PHASES if (row := self._phases.get(name))}
+
     def lines(self, doc: dict, *, show_costs: bool, api_prices: bool = False) -> list[tuple[str, str]]:
         """Only fixed labels, counts and measured amounts enter the console and Markdown."""
         from .report import RUN_LIMITS
@@ -71,7 +79,7 @@ class RunEffort:
         if reasons:
             lines.append(("Undecided", " · ".join(f"{n} {reason}" for reason, n in reasons.most_common())
                           + " (by attempt)"))
-        for phase in ("Test agent", "Technical QA", "Presentation", "Evidence QA"):
+        for phase in PHASES:
             if row := self._phases.get(phase):
                 text = f"{row.calls} model call{'s' if row.calls != 1 else ''} · {row.seconds:.2f}s"
                 if show_costs:

@@ -185,3 +185,7 @@ It reads a finished `appsec-assessment.yaml`, verifies each finding on its own a
 - **VER-073. Choose console detail.** Verification shows compact progress by default. `--verbose` shows detailed steps and `--quiet` keeps the summary and important messages. All modes preserve required confirmations and safety information.
 
 - **VER-025: Verify its own safety controls.** The Verifier ships with tests that prove the scope gate refuses out-of-scope hosts, ports, and paths; that destructive actions and credential leakage into logs, reports, and prompts are rejected; that execution limits and cancellation stop runaway or duplicate side effects; and that missing or invalid authorisation or credentials block a run rather than weakening it.
+
+- **VER-074. Analyze a saved run offline.** `analyze-run` shows coverage, verdicts by finding, stop reasons by attempt, repeated failed actions, rejected proposals and verdicts, time by finding, variant, verdict and weakness class, and model time and cost by phase. It compares readiness with verdicts, reports the share of started findings with a definite verdict per readiness group, counts unstarted findings separately and marks reconstructed or unavailable data. It leaves saved results unchanged.
+
+- **VER-075. Preserve run measurements.** Each run saves its original readiness and scheduling decisions, attempt timings, measured model time, call counts and available costs by phase for offline analysis. Resuming a run keeps earlier results distinct from new attempts.

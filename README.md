@@ -149,6 +149,7 @@ The CLIs run without tools, MCP servers, settings or session history; using a su
 | `preflight` | Checks assessment, scope, target, logins and model, and shows which findings a run can test; tests no finding. `--offline` contacts nothing. |
 | `scope` | Validates a scope file and shows whether a URL is inside it. Offline. |
 | `export` | Converts a `verification.yaml` into a file for AppSec Analyzer. The Analyzer does not read this file. |
+| `analyze-run DIRECTORY` | Summarizes one saved run offline, including coverage, readiness, verdicts and time spent. |
 | `runs` | Lists earlier runs written without `--output` and removes the ones you name or older ones after you confirm. |
 | `update` | Updates a pipx installation after you confirm. |
 

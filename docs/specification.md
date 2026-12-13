@@ -429,6 +429,16 @@ appsec-verifier export --verification ./verification/verification.yaml \
 
 Converts a finished `verification.yaml` into verdicts keyed by finding id and the cross-run `match_key` (VER-007), meant for AppSec Analyzer to mark findings with their verification status. The Analyzer does not read this file yet. It never changes or re-scores the assessment (VER-021), contacts nothing and makes no model calls. Default output: `analyzer-verification.json` in the working directory, as JSON. A file that cannot be read or does not match `schemas/verification.schema.yaml` stops it with exit 2.
 
+## `analyze-run`
+
+`appsec-verifier analyze-run DIRECTORY [--show-costs]` reads a single saved run offline (VER-074). It requires a schema-valid `verification.yaml` and uses `agent-log.jsonl` when available. It accepts regular files up to 64 MiB each and refuses links. A missing or invalid report gives exit code 2. A missing log leaves event counts unavailable. Malformed lines make the counts partial. Reading stops after 200,000 lines or at a line longer than 1 MiB.
+
+For VER-075 each result records the finding’s original `readiness` (VER-071) and whether that variant was `scheduled`, including blocked variants selected with `--test-all`. The `timing` interval covers a started attempt even if it ended without a test. The latest invocation’s `meta.model_phases` records calls, summed seconds and available USD per measured phase (VER-072). An unpriced call leaves the phase cost unknown. Costs appear when the original run showed them or the reader passes `--show-costs`. Estimates at API prices are labelled. Phase totals can exclude calls without measurements. Log timestamps never substitute for model time.
+
+The analysis excludes retained rows after `--resume`. It groups variants by finding ID and uses the report’s combined verdict. Readiness groups count confirmed, shown without exploit, not reproducible and blocked by control as definite. Their denominator includes only started findings. A timing interval or a verdict other than `not-attempted` indicates a start. Without the saved schedule these counts are reconstructed and the denominator for scheduled coverage is unavailable. Missing readiness stays unknown. Attempt durations sum by finding, variant result ID, attempt verdict and weakness class. Overlapping intervals count separately, so the sum can exceed elapsed time.
+
+Agent events count only within a matching finding’s attempt interval. Overlapping intervals for the same finding make attribution ambiguous. Each further error for the same tool and identical recorded arguments in one attempt counts as a repeated failure. Explicit proposal refusals and schema errors count as rejected proposals. Tool refusals count separately. Insufficient proof feedback counts as a rejected verdict. Counts describe recorded events only. The command displays no arguments, log text or target details.
+
 ## `runs` — list and remove earlier runs (VER-064)
 
 ```
