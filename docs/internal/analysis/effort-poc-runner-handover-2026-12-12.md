@@ -201,7 +201,8 @@ verify --assessment … --url http://127.0.0.1:3000 --account jim@juice-sh.op=JI
 
 5. **The console's progress reads like an estimate but is not one.** `67%` is the share of finished tests
    (`6 of 9 done`, variants counted) and stands still while a finding runs (5 minutes on T-135 in r1-high);
-   `≤1m` under LEFT is the time to the run's `--max-duration`, not the expected remaining time. The operator read
+   `≤1m` under LEFT is the time to the run's `--max-duration`, not the expected remaining time (with more
+   history the column switches to an estimate, `~20m`; the two look alike at a glance). The operator read
    both as broken. Proposal: label them ("tests done", "time limit in"), and show the running finding's step
    (already in the spinner line) next to the percentage.
 
