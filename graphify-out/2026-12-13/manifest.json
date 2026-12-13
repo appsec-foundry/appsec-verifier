@@ -1968,9 +1968,15 @@
     "semantic_hash": ""
   },
   "e2e/run_trace.py": {
-    "mtime": 1797145080.5259082,
-    "seen": 1797145092.6490428,
-    "ast_hash": "70ef87c05d7103dfca055d4c1453f310",
+    "mtime": 1797145173.0309396,
+    "seen": 1797145246.9870794,
+    "ast_hash": "13d017bfdca9ca1df441440ad2be0cca",
+    "semantic_hash": ""
+  },
+  "docs/internal/analysis/session-cookie-measurement-2026-12-13.md": {
+    "mtime": 1797145236.8809662,
+    "seen": 1797145246.9893842,
+    "ast_hash": "9b62152156bd0a454ac56866532bd1be",
     "semantic_hash": ""
   }
 }
