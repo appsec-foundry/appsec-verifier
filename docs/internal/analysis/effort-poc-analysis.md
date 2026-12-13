@@ -1,6 +1,6 @@
 # Effort PoC: analysis (living document)
 
-Last updated: 2026-12-13, during round 2 (r2-high done, r2-medium running, r2-low pending).
+Last updated: 2026-12-13, after round 2 (both rounds complete and valid; `default` level not yet run).
 
 Everything this PoC has shown so far, with the numbers and log details, so it need not be worked out again. Update
 it after every run: add the run to section 3, adjust sections 4–6, and note the change in section 8. The operational
@@ -63,9 +63,9 @@ prices; the subscription pays no USD, but the numbers compare effort), min = wal
 | r2-high, 1st | **no** | 0 | – | 0.55 | – | 5.4 | 13 | – | subscription usage limit (4.5) |
 | r2-medium, 1st | **no** | – | – | – | – | – | – | – | no report: usage limit |
 | r2-low, 1st | **no** | – | – | – | – | – | – | – | preflight failed: usage limit |
-| r2-high, 2nd | yes | 3 | T-038, T-054, T-058 | [from compare.md] | | 39.8 | 93 | | T-072 lost to a wrong allowlist guess (5.4) |
-| r2-medium, 2nd | running | | | | | | | | T-038 v1 undecided after 21 steps (5.1) |
-| r2-low, 2nd | pending | | | | | | | | |
+| r2-high, 2nd | yes | 3 | T-038, T-054, T-058 | 4.98 | 0.62 | 36.1 | 91 | 2497 (14,972) | T-072 hit its step limit after a wrong allowlist guess (5.4); the one `limits hit` is that finding's, not the run's |
+| r2-medium, 2nd | yes | 3 | T-054, T-058, T-072 | 3.76 | 0.47 | 21.7 | 104 | 1109 (6085) | T-038 undecided again, 34 steps on two variants (5.1) |
+| r2-low, 2nd | yes | 3 | T-054, T-038, T-072 | 3.12 | 0.39 | 12.9 | 92 | 760 (3551) | |
 
 Invalid runs are kept on the operator's machine outside `effort-poc/`: `~/effort-poc-r1-high-juice-down`,
 `~/effort-poc-r2-high-usage-limit`.
@@ -74,14 +74,18 @@ Invalid runs are kept on the operator's machine outside `effort-poc/`: `~/effort
 
 | Finding | low | medium | high |
 | --- | --- | --- | --- |
-| T-038 | conf $0.35 17st / – | inc $1.05 25st 8m / inc (running) | conf $1.35 22st / conf 2m45s |
-| T-054 | conf $0.29 7st / – | conf $0.37 6st / – | conf $0.33 7st / conf 1m17s |
-| T-058 | inc $0.46 12st / – | inc $0.62 12st / – | conf $0.94 11st / conf 2m36s |
-| T-130 | inc $0.36 / – | inc $0.74 / – | inc $0.71 / inc 9m58s |
-| T-131 | inc $0.37 / – | inc $0.41 / – | inc $0.75 / inc 5m23s |
-| T-135 | inc $0.40 / – | inc $0.65 / – | inc $0.68 / inc 8m14s |
-| T-137 | inc $0.21 / – | inc $0.32 / – | inc $0.40 / inc 2m35s |
-| T-072 | inc $0.39 / – | conf $0.14 7st / – | conf $0.42 7st / inc 2m10s (step limit) |
+(From `effort-poc/compare.md`; verdict, USD, steps, minutes.)
+
+| Finding | low | medium | high |
+| --- | --- | --- | --- |
+| T-038 | conf $0.35 17st 1m / conf $0.41 22st 1m | inc $1.05 25st 8m / inc $1.09 34st 8m | conf $1.35 22st 4m / conf $0.97 22st 3m |
+| T-054 | conf $0.29 7st 1m / conf $0.29 7st 1m | conf $0.37 6st 1m / conf $0.32 7st 1m | conf $0.33 7st 2m / conf $0.34 7st 1m |
+| T-058 | inc $0.46 12st 2m / inc $0.45 12st 2m | inc $0.62 12st 4m / conf $0.45 8st 1m | conf $0.94 11st 4m / conf $0.44 8st 3m |
+| T-130 | inc $0.36 12st 3m / inc $0.54 12st 2m | inc $0.74 12st 6m / inc $0.41 12st 3m | inc $0.71 12st 8m / inc $0.89 12st 10m |
+| T-131 | inc $0.37 12st 2m / inc $0.39 12st 2m | inc $0.41 12st 3m / inc $0.39 12st 2m | inc $0.75 15st 7m / inc $0.98 12st 5m |
+| T-135 | inc $0.40 12st 2m / inc $0.40 12st 2m | inc $0.65 12st 4m / inc $0.45 12st 3m | inc $0.68 12st 5m / inc $0.72 12st 8m |
+| T-137 | inc $0.21 9st 1m / inc $0.24 9st 1m | inc $0.32 14st 2m / inc $0.28 9st 2m | inc $0.40 10st 4m / inc $0.34 9st 3m |
+| T-072 | inc $0.39 12st 2m / conf $0.38 9st 1m | conf $0.14 7st 1m / conf $0.35 12st 2m | conf $0.42 7st 1m / inc $0.29 12st 2m (step limit) |
 
 ## 4. What happened to the invalid runs
 
@@ -141,8 +145,11 @@ report, r2-low stopped in preflight: "✗ Login fields the model call for the lo
   only the experiments' requests", "the true and false controls answer differently, so this is no negative result",
   "the selected JSON field is absent or null in every recorded answer". 30+ steps on variant 2.
 - **r1-medium (undecided, $1.05, 25 steps, 8 min)** and **r1-low (confirmed, 17 steps)**: details not read.
-- Reading: a real, existing record as baseline is what makes this finding provable; `high` chose one, `medium`
-  did not (in r2). Not yet a pattern: `low` confirmed it in r1.
+- **r2-low (confirmed, 22 steps, 1 min)** and **r2-high (confirmed)**; **r2-medium undecided again** (34 steps, 8 min,
+  $1.09), so `medium` failed T-038 in both rounds while `low` and `high` confirmed it in both.
+- Reading: a real, existing record as baseline is what makes this finding provable. Why `medium` misses it twice
+  and `low` does not is not explained by effort alone (non-monotone); the r1/r2 medium console logs would show which
+  baseline it chose. Not worth chasing for the decision: `low` gets it cheapest ($0.38, 1 min).
 
 ### 5.2 T-054 (user list without role check): confirmed at every level
 
@@ -151,6 +158,7 @@ admin-1 and account-1 both get `GET /rest/user/authentication-details` → 200, 
 
 ### 5.3 T-058 (any user record): confirmed only at `high`
 
+r1-high, r2-high and r2-medium confirmed it (8–11 steps); low stayed inconclusive in both rounds (12 steps each).
 r2-high: account-1 creates a marked user (`POST /api/Users`, marker e-mail `vrf…@example.com` → 201, id 26), reads it
 back (200, 322 B), anonymous read 401, account-2 reads it (200, 322 B): "another account read the owner's marked
 record". This route (create your own marked record) avoids the empty `whoami` (5.5). low and medium (r1) stayed
@@ -163,7 +171,8 @@ not get the allowlist. r2-high tried `https://github.com/bkimminich/juice-shop` 
 so the guessed entry is not on the list), then spent 6 of 12 steps on context fields that do not exist ("that
 context field is unavailable; available: evidence, expected_observations, hypothesis, id, negative_controls,
 prerequisites, processing, request, required_…") and stopped at the step limit. r1-medium and r1-high guessed a
-working entry (7 steps each, $0.14 and $0.42). Confirmations here say little about effort.
+working entry (7 steps each, $0.14 and $0.42), r2-low and r2-medium too (9 and 12 steps). Tally: low 1/2, medium 2/2,
+high 1/2. Confirmations here say little about effort.
 
 ### 5.5 T-130, T-131, T-135: blocked by the empty `whoami` and the own-record anchor
 
@@ -191,29 +200,53 @@ controls confirm the weakness", but technical QA objected (the body is client bo
 `llmApiUrl`), and the result is "Needs a rule: access was observed, but no rule says it should be refused;
 access_rules or access_policies in the scope declare it". Without a scope file it cannot confirm at any effort.
 
-## 6. Interim reading (update after round 2)
+## 6. Reading after both rounds
 
-Only round 1 is complete; round 2 has r2-high. Treat a single differing verdict as noise unless both rounds agree.
+Both rounds valid for every level (0 target errors, 0 failed model calls; the only `limits hit` is T-072's step
+limit in r2-high). A single differing verdict is treated as noise; a difference counts when both rounds agree.
 
-| | low (r1) | medium (r1) | high (r1 / r2) |
+| | low | medium | high |
 | --- | --- | --- | --- |
-| Confirmed of 8 | 2 | 2 | 4 / 3 |
-| USD per finding | 0.35 | 0.54 | 0.70 / [r2] |
-| Minutes per finding | 1.7 | 3.5 | 4.8 / 5.0 |
-| Output tokens per call | 766 | 1326 | 2544 / [r2] |
+| Confirmed of 8 (r1 / r2) | 2 / 3 | 2 / 3 | 4 / 3 |
+| Confirmed of 16 | 5 | 5 | 7 |
+| USD per finding | 0.37 | 0.50 | 0.66 |
+| Minutes per finding | 1.7 | 3.0 | 4.3 |
+| Steps per finding | 11.8 | 12.9 | 11.9 |
+| Output tokens per call (max) | 763 (3551) | 1218 (6085) | 2522 (14,972) |
+| USD per step call | 0.031 | 0.038 | 0.047 |
+| Review calls, USD, out tok/call | 9, 0.52, 1137 | 9, 0.44, 1452 | 21, 2.42, 5849 |
 
-- `high` confirms the most, in both rounds: T-054, T-058, T-038 each time. T-058 only at `high`; its route
-  (create an own marked record) sidesteps the session gap.
-- `medium` does not beat `low` in round 1 and costs 55 % more at twice the time.
-- Access control other than T-054/T-058 is blocked by causes effort does not touch (5.5, 5.6).
-- T-072 depends on guessing the allowlist (5.4).
-- Costs: per step call low $0.030, medium $0.041 (r1). Reviews at `high` are long (5779 output tokens per review
-  call over 16 calls in r1-high and the broken r2-high together).
-- The operator's model probe (`effort.jsonl`): `@low` looked dearer per call than `@medium` only because it ran
-  first and paid the cache writes; compare tokens and time there, not cost.
+Per finding, what holds in both rounds:
 
-Open for the reading: whether `default` (no `--effort`, today's behaviour) is needed as a fourth level (runner
-handover, next steps), and the follow-up with a cookie session for access control (5.5).
+| Finding | Effect of effort |
+| --- | --- |
+| T-054 | none: confirmed at every level, ~$0.32, 1 min |
+| T-130, T-131, T-135, T-137 | none: inconclusive at every level; blocked by the session cookie gap (5.5) and the missing scope rule (5.6). Higher effort only costs more here (high $0.34–0.98 vs low $0.21–0.54) |
+| T-058 | `high` confirms in both rounds, `low` in neither, `medium` once. The one effort effect in both rounds |
+| T-038 | `low` and `high` confirm in both rounds, `medium` in neither (non-monotone, 5.1). `high` costs 3× `low` |
+| T-072 | luck of the allowlist guess (5.4): low 1/2, medium 2/2, high 1/2 |
+
+Reading:
+
+- **Of the 8 findings only T-058 shows an effect of effort that both rounds agree on.** Everything else is either
+  the same at every level (5 findings) or noise/non-monotone (T-038, T-072). Four of the eight cannot be confirmed
+  at any effort for reasons in the Verifier and the run setup, so the PoC says little about access control beyond
+  T-054 and T-058.
+- **`medium` is not a middle ground:** same confirmations as `low` (5/16), 35 % dearer, almost twice the time, and
+  it missed T-038 twice.
+- **`high` vs `low`:** +2 confirmations of 16 (both T-058), +78 % USD per finding ($0.66 vs $0.37), 2.5× the time.
+  Both stay well under the maintainer's target of about $1 per finding; time is the bigger cost (36–39 min vs 13–14
+  min for 8 findings).
+- **Reviews:** `high` made 21 review calls vs 9 at `low` and `medium`, at 5× the output tokens: $2.42 of high's
+  $10.56. Why twice as many was not read from the logs. A split "steps `low`, reviews `high`" is not supported
+  by this data: the confirmations `high` adds (T-058) come from the route the steps took (create an own marked
+  record, 5.3), and QA objections are 7 at every level.
+- Candidate recommendation, pending the `default` runs: `low` as default for the `claude` profile (cheapest,
+  fastest, no worse than `medium`), with `high` as an option for re-running inconclusive access-control findings.
+  Not a decision: needs the `default` comparison, VER wording and the maintainer.
+
+Still open: the `default` level (no `--effort`, today's behaviour; runner handover, next steps), and the follow-up
+with a cookie session for access control (5.5).
 
 ## 7. Verifier issues found on the way (for the maintainer; each needs VER wording before code)
 
@@ -246,3 +279,5 @@ handover, next steps), and the follow-up with a cookie session for access contro
 - 2026-12-12: trial, round 1 (r1-low, r1-medium), two invalid r1-high, T-037 dropped.
 - 2026-12-13: r1-high valid (4/8), round 2 lost to the usage limit and restarted; r2-high valid (3/8); this
   document created from the runner handover and the console logs.
+- 2026-12-13: r2-medium and r2-low valid (3/8 each); round 2 tables from `effort-poc/compare.md`; section 6
+  rewritten as the reading of both rounds.

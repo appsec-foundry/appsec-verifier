@@ -52,12 +52,14 @@ verify --assessment … --url http://127.0.0.1:3000 --account jim@juice-sh.op=JI
   --output effort-poc-test/r1-low --effort low --no-earlier-hints --non-interactive --yes
 ```
 
-## 3. State (2026-12-13, morning)
+## 3. State (2026-12-13, midday)
 
-- **Running on the operator's laptop:** round 2 of the full run,
-  `MAX_DURATION=7200 e2e/juice_effort_poc.sh full T-038,T-054,T-058,T-072,T-130,T-131,T-135,T-137`.
-  r2-high is done and valid (3 of 8 confirmed), r2-medium was running at T-038, r2-low follows. Done: r1-low,
-  r1-medium, r1-high (all valid). Expect the operator's `effort-poc/compare.md` next.
+- **Both rounds done and valid** (`MAX_DURATION=7200 e2e/juice_effort_poc.sh full
+  T-038,T-054,T-058,T-072,T-130,T-131,T-135,T-137`): low 5/16, medium 5/16, high 7/16 confirmed; tables and reading
+  in analysis sections 3 and 6. Next: the `default` runs (section 4, step 3).
+- From this session on, the docs are updated on `claude/dazzling-cerf-11yt1f` (based on
+  `claude/peaceful-mccarthy-u5fmxg`); the scripts are unchanged, so the operator's checkout of
+  `claude/peaceful-mccarthy-u5fmxg` runs the next step as it is.
 - Invalid runs moved out of `effort-poc/`: `~/effort-poc-r1-high-juice-down`, `~/effort-poc-r2-high-usage-limit`
   (why: analysis section 4).
 - Operator's machine: checkout `~/appsec-verifier` on this branch (they `git pull` before each start); Juice Shop
@@ -78,13 +80,15 @@ verify --assessment … --url http://127.0.0.1:3000 --account jim@juice-sh.op=JI
 
 ## 4. Next steps
 
-1. **Round 2 tables.** When the operator sends `cat effort-poc/compare.md`: check "target errors", "model
+1. ~~**Round 2 tables.**~~ Done 2026-12-13 (a `limits hit` of one finding's step limit, as T-072 in r2-high, does
+   not void the run; a run limit would). Original note: when the operator sends `cat effort-poc/compare.md`: check "target errors", "model
    failed", "limits hit" are 0 for every run (else the run is invalid: move it out of `effort-poc/` and rerun
    with the same command); fill in analysis sections 3, 5 and 6 (USD, tokens, per-finding verdicts of r2), and
    the change log.
-2. **Read both rounds** (analysis section 6): per class, does `medium`/`high` confirm what `low` does not in both
+2. ~~**Read both rounds**~~ Done (analysis section 6): only T-058 shows an effort effect in both rounds; `low`
+   holds up. Original note: **Read both rounds** (analysis section 6): per class, does `medium`/`high` confirm what `low` does not in both
    rounds; cost and minutes per finding; reviews vs steps. A single differing verdict is noise.
-3. **`default` level** (agreed with the operator, only if `low` still holds up after round 2; if `high` clearly
+3. **Next: `default` level** (indicated: `low` held up and `high` did not clearly win in round 2) (agreed with the operator, only if `low` still holds up after round 2; if `high` clearly
    wins in both rounds it is not needed): two runs without `--effort`, today's behaviour of the `claude` profile.
    Only the four findings where levels differ, to halve time and cost (at most 2 × $15):
    `LEVELS=low,medium,high,default MAX_DURATION=7200 e2e/juice_effort_poc.sh full T-038,T-054,T-058,T-072`
