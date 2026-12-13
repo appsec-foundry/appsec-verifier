@@ -640,9 +640,10 @@ class SessionManager:
     def _form_login(self, auth: dict) -> Session:
         """Where `login_url` serves an HTML login form, submit it as a browser does and take the cookies the login
         sets and the token it returns; otherwise POST the user name and password as JSON and take the token. A
-        token goes as header and as cookie, with the login's cookies (`token_session`, VER-028, VER-041). With `login_from_target` (VER-041), `login_url` is the target URL, the login form is
-        the one it shows or redirects to, and the form may send the password to any address on that origin;
-        `login_url` becomes the page found. `auth` keeps the field names the HTML form used."""
+        token goes as header and as cookie, with the login's cookies (`token_session`, VER-028, VER-041). With
+        `login_from_target` (VER-041), `login_url` is the target URL, the login form is the one it shows or
+        redirects to, and the form may send the password to any address on that origin; `login_url` becomes the
+        page found. `auth` keeps the field names the HTML form used."""
         from . import html_login
 
         login_url, found = auth.get("login_url"), bool(auth.get("login_from_target"))

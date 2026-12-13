@@ -1978,5 +1978,11 @@
     "seen": 1797145246.9893842,
     "ast_hash": "9b62152156bd0a454ac56866532bd1be",
     "semantic_hash": ""
+  },
+  "docs/internal/analysis/session-cookie-ver-draft-2026-12-13.md": {
+    "mtime": 1797145341.7489698,
+    "seen": 1797145354.109397,
+    "ast_hash": "0b6cf2bff69ed9f55a7fbd2df120032c",
+    "semantic_hash": ""
   }
 }
