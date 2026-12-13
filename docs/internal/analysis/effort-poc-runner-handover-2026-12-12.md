@@ -138,6 +138,22 @@ verify --assessment … --url http://127.0.0.1:3000 --account jim@juice-sh.op=JI
    the CLI's message apparently did not reach the classifier; worth a look. `effort_compare.py` now has a
    "model failed" column (findings a failed model call ended). r2-high must be moved out of `effort-poc/` and
    all of round 2 run again after the limit reset.
+3f. **Round 2, second try (running).** r2-high: 3 confirmed (T-038, T-054, T-058), 39.8 min, 93 calls; r1-high
+   had 4. The difference is T-072: the agent has to guess an allowlist entry it is not given; in r2-high it guessed
+   `https://github.com/bkimminich/juice-shop` (406, even as its own baseline) and spent 6 of 12 steps asking for
+   context fields that do not exist ("that context field is unavailable"), then hit the step limit. In r1-high it
+   guessed right: luck, not effort. r2-medium, T-038: medium took the order id `1` (no such order) as baseline, so
+   every control answered 78 B echoing the input and the check refused it again and again (30+ steps); r2-high
+   first read account-1's own order id (`/rest/order-history`) and got true 354 B / false 98 B, confirmed. A
+   qualitative effort effect worth checking in the final tables (r1-low also confirmed T-038).
+   Observations for the maintainer (not part of the PoC):
+   - T-072: the redirect allowlist is not in the agent's context; if the assessment holds it, pass it on.
+   - T-038 (r2-high): `submit_verdict` refused twice, "invalid submit_verdict arguments: None is not of type
+     'string'" (a null field from the model); the verdict still passed, the steps were lost.
+   - T-137: "Needs a rule: access was observed, but no rule says it should be refused" in every run without a
+     scope file; it cannot confirm without `access_rules`/`access_policies`, at any effort.
+   - Evidence reviews flag the Verifier's own rendering: truncated step lines in the HTTP panel (T-058), a
+     mixed-unit "All steps" line and the cryptic "Left out by the Verifier: mark 1 …" note (T-038).
 3a. **`default` level (agreed with the operator, after round 2)**: the decision is `low` against today's behaviour
    (`claude` profile sends no `--effort`), and `medium` is only a proxy for it. If round 2 still shows `low` holding
    up, the operator adds two runs without `--effort` (at most $30):
