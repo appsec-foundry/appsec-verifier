@@ -144,7 +144,7 @@ The report shows a rating after verification next to the Analyzer's. A confirmed
 
 Before testing, check `Readiness` and `Time share`. A conditional finding needs preparation. An uncertain finding lacks a clear request or has an input the tools cannot send. For blocked findings, the plan says what is missing. The time share is the average available per scheduled finding. The limit applies to the whole run.
 
-By default, `verify` shows compact progress and the outcome of each attempt. Use `--quiet` to omit routine progress and the results list. You still see the settings, test plan, confirmations, warnings and summary. Use `--verbose` for the event grid below. The two options are mutually exclusive.
+By default, `verify` shows compact progress and the outcome of each attempt. ELAPSED includes pre-flight checks. ETA estimates how long the remaining work will take after the first attempt finishes. BUDGET counts down to the time limit. If ETA exceeds BUDGET, you see one warning that some findings may go untested. Use `--quiet` to omit routine progress and the results list. You still see the settings, test plan, confirmations, warnings and summary. Use `--verbose` for the event grid below. The two options are mutually exclusive.
 
 | Event | Shows |
 | --- | --- |
@@ -159,7 +159,7 @@ By default, `verify` shows compact progress and the outcome of each attempt. Use
 | `rating` | the rating after verification differs from the Analyzer's |
 | `done` | the verdict, the time the finding took and, for a confirmed finding, a short explanation |
 
-Unless you use `--quiet`, `Results` lists findings with their verdicts and reasons. Use `--print` to include the full list even with `--quiet`. For a finding the run could not test, it says what is missing and how to add it. `Done` names the files and counts verdicts once per finding. `Coverage` shows how many scheduled findings started in this run. A partial run gives the reason. The [console and report](specification.md#console-output) show model time and available costs by phase. Parallel calls can overlap. When the model refused to answer, the `Model` line under it says how many calls a fallback model answered instead and which tests stopped because no model answered. The console also announces the first fallback during the run.
+`Results` groups tested findings by verdict, most severe first. Each undecided finding has a short reason. Untested findings are counted by reason, with missing prerequisites listed separately. Use `--verbose` for detailed results or `--print` for every variant with its full reason, even with `--quiet`. `Done` names the files and counts verdicts once per finding. `Coverage` shows how many scheduled findings started in this run. A partial run gives the reason. The [console and report](specification.md#console-output) show model time and available costs by phase. Parallel calls can overlap. When the model refused to answer, the `Model` line under it says how many calls a fallback model answered instead and which tests stopped because no model answered. The console also announces the first fallback during the run.
 
 The output is in colour on a terminal. `NO_COLOR` turns colour off, and `FORCE_COLOR=1` turns it on without a terminal. `--console-log` also saves the output as `console.log`.
 

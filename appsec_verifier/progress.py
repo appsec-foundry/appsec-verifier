@@ -1,7 +1,7 @@
 """The progress of a `verify` run on the console, in the look of AppSec Analyzer (VER-005, VER-013, VER-015,
 VER-016, VER-017, VER-024, VER-026, VER-039, VER-042, VER-065, VER-066, VER-072, VER-073).
 
-With --verbose each event is one entry in a fixed grid, ``TIME  FINDING  EVENT  PROGRESS  ELAPSED  LEFT  DETAIL``.
+With --verbose each event is one grid entry, ``TIME  FINDING  EVENT  PROGRESS  ELAPSED  ETA  BUDGET  DETAIL``.
 FINDING is the finding under test with its position among the findings that get a probe. EVENT is
 ``start`` and ``done`` for a finding's bounds, ``agent`` when an agent starts or finishes, ``·`` for an
 agent step, ``proof`` for the proof check, ``↻`` for a step the step contract refused and ``⚠`` for a
@@ -41,8 +41,8 @@ spend as it grows; on a terminal the amounts are highlighted. Unlike AppSec Anal
 own cost as well, the grid shows only the running total. Under the ``done`` entry a line names each
 screenshot the finding produced, with its path in the output directory: ``proof`` when the Verifier checked
 the verdict's proof, otherwise ``img``. PROGRESS counts findings with at least one finished attempt.
-ELAPSED is the run's time. LEFT extrapolates the time the finished runs took, never beyond
-the run's time limit; until the first run has finished it shows that limit (``≤29m``).
+ELAPSED and BUDGET use the run budget's clock. ETA extrapolates from finished runs,
+excluding pre-flight time. Unlike the Analyzer, the grid also shows the time budget left.
 
 On a terminal, and with colour forced off one, an entry's parts stand on rows of their own, a step's technical
 detail grey, and a long row wraps at spaces under its column, at most ``MAX_COLUMNS`` wide as in AppSec Analyzer;
@@ -442,7 +442,7 @@ class RunProgress:
     MAX_COLUMNS = _WIDEST       # AppSec Analyzer's DEFAULT_COLUMNS: longer lines are hard to read on a wide window
 
     def __init__(self, stream=None, *, model: str | None = None, runtime: str | None = None,
-                 max_steps: int | None = None, roles=(), source: bool = False, redact=None, remaining_time=None,
+                 max_steps: int | None = None, roles=(), source: bool = False, redact=None, timing=None,
                  spent=None, cost_limit: float = 0.0, api_prices: bool = False,
                  live: bool | None = None, clock=time.time, env=None, out_dir=None, detail="verbose"):
         self.detail = detail
@@ -467,7 +467,8 @@ class RunProgress:
         self._agent = _line(who, f"≤{max_steps} steps" if max_steps else "",
                             f"identities {names}" if names else "no identities",
                             "source code" if source else "")
-        self._remaining_time = remaining_time
+        self._timing = timing
+        self._warned_time = False
         self._spent, self._cost_limit, self._api_prices = spent, cost_limit, api_prices   # spent: None hides costs
         self._step_spent_at = 0.0       # the spend when the finding began or an entry last showed it
         self._clock = clock
@@ -507,7 +508,7 @@ class RunProgress:
         self._took: tuple[int, float] | None = None      # (step, how long the model took to propose it)
         self._fallback_told = False     # VER-070: the run said once that a fallback model answers after refusals
         self.started = self.last = self._finding_at = clock()
-        self._seen_done, self._seen_done_at = 0, self.started  # LEFT: the runs finished, and when the last finished
+        self._completion = (0, self.started)  # ETA: the runs finished, and when the last finished
 
     # ── events ────────────────────────────────────────────────────────────────
 
@@ -524,17 +525,19 @@ class RunProgress:
         self.total = total = len(self._order)
         self.effort = RunEffort(total, self.runs)
         self._completed.clear()
+        self._warned_time = False
         if not total:
             return
         self.started = self.last = self._clock()
-        self._seen_done, self._seen_done_at = 0, self.started
+        self._completion = (0, self.started)
         self._id_width = len(f"{total}/{total} ") + max(len(_clip(plan.id, 16)) for plan in plans)
         if self.detail == "quiet":
             return
         sys.stdout.flush()      # the run settings above, when both streams go to one log
         self._write("")
-        self._write(self.st(f"{'TIME':<8}  {'FINDING':<{self._id_width}}  {'EVENT':<7}  {'PROGRESS':>8}  "
-                            f"{'ELAPSED':>7}  {'LEFT':>6}  DETAIL", "muted", "bold"))
+        fields = self._fields("PROGRESS", "ELAPSED", "ETA", "BUDGET" if self._timing else "")
+        self._write(self.st(f"{'TIME':<8}  {'FINDING':<{self._id_width}}  {'EVENT':<7}  "
+                            f"{fields}  DETAIL", "muted", "bold"))
         self._thread = threading.Thread(target=self._ticker, name="appsec-verifier-progress", daemon=True)
         if self.live:
             if not isinstance(sys.stderr, _StatusGuard):
@@ -872,6 +875,10 @@ class RunProgress:
             self.runs_done += 1
             self._group_verdicts.setdefault(plan.id, []).append(verdict)
             self._group_end = self._clock()
+            if self._units is None:
+                self._completion = (self.runs_done, self._group_end)
+            if self.detail == "quiet":
+                self._run(self._group_end)  # Keep the budget warning even without grid rows.
             self._activity = ""
             if self.detail == "verbose" or self._testing:
                 if self.detail == "compact":
@@ -927,18 +934,22 @@ class RunProgress:
                     self._on_resume()
 
     @contextmanager
-    def at(self, now: float, spent: float | None):
-        """Show the entries written inside as of an earlier moment, with the run's spend of that moment: the
+    def at(self, now: float, spent: float | None, timing, completion):
+        """Show the entries written inside as of an earlier moment, with its spend and budget: the
         entries of a finding that was tested while another one's were shown (VER-065)."""
         with self._lock:
-            clock, cost = self._clock, self._spent
+            clock, cost, timer = self._clock, self._spent, self._timing
+            latest, self._completion = self._completion, completion
             self._clock = lambda: now
+            if timer is not None:
+                self._timing = lambda: timing
             if cost is not None:
                 self._spent = lambda: spent
             try:
                 yield
             finally:
-                self._clock, self._spent = clock, cost
+                self._completion = latest
+                self._clock, self._spent, self._timing = clock, cost, timer
 
     def raise_cost_limit(self, limit: float) -> None:
         """The higher cost ceiling the operator typed, for the run's spend shown from now on (VER-015)."""
@@ -1059,8 +1070,8 @@ class RunProgress:
         # As in AppSec Analyzer the row starts in the DETAIL column, where the status line's bar starts; where the
         # window leaves that column narrower than 40, after the time stamp.
         cols = min(columns(), self.MAX_COLUMNS) - 1
-        share, elapsed, left = self._run(now)
-        start = 10 + self._id_width + 2 + 7 + 2 + len(f"{share:>8}  {elapsed:>7}  {left:>6}") + 2
+        fields = self._fields("PROGRESS", "ELAPSED", "ETA", "BUDGET" if self._timing else "")
+        start = 10 + self._id_width + 2 + 7 + 2 + len(fields) + 2
         if cols - start < 40:
             start = 10
         # The name takes at most a third of the row beside the bar, so a narrow window still shows what runs.
@@ -1090,34 +1101,28 @@ class RunProgress:
         grew, self._step_spent_at = total > self._step_spent_at, total
         return [("run" + _NBSP,), (f"${total:.2f}", "accent")] if grew else []
 
-    def _finished(self) -> int:
-        """The runs finished: among findings tested at the same time also those whose entries are yet to show."""
-        return self._units()[1] if self._units is not None else self.runs_done
+    @staticmethod
+    def _fields(share: str, elapsed: str, eta: str, budget: str) -> str:
+        return f"{share:>8}  {elapsed:>7}  {eta:>6}" + (f"  {budget:>7}" if budget else "")
 
-    def _run(self, now: float) -> tuple[str, str, str]:
-        """PROGRESS, ELAPSED and LEFT for the whole run."""
-        elapsed = now - self.started
-        done = min(self._finished(), self.runs)     # a run begin() did not see counts toward no total
-        # Unlike the Analyzer's phase estimate, skipped variants never advance coverage.
+    def _run(self, now: float) -> tuple[str, str, str, str]:
+        """Keep pre-flight time in ELAPSED but out of the measured verification rate."""
+        elapsed, remaining = self._timing() if self._timing else (now - self.started, None)
+        budget = duration(remaining) if remaining is not None else ("-" if self._timing else "")
         share = f"{100 * len(self._completed) // self.total}%" if self.total else ""
-        if done >= self.runs:
-            return share, duration(elapsed), ""
-        if done != self._seen_done:
-            self._seen_done, self._seen_done_at = done, now
-        remaining = self._remaining_time() if self._remaining_time is not None else None
-        # The mean time of the finished runs, not elapsed / done: that counts the run under test as time the
-        # finished ones took, so LEFT grew while a run went on and fell back each time one finished. The run
-        # under test has already used the time since the last one finished; once it outlasts the mean, LEFT
-        # holds at what the runs after it are expected to take.
-        estimate = None
-        if done:
-            mean, left_runs = (self._seen_done_at - self.started) / done, self.runs - done
-            estimate = max(mean * left_runs - (now - self._seen_done_at), mean * (left_runs - 1))
-        if estimate is not None and (remaining is None or estimate <= remaining):
-            left = _minutes(estimate) if estimate < 60 else "~" + _minutes(estimate)
-        else:
-            left = "≤" + _minutes(remaining) if remaining is not None else ""
-        return share, duration(elapsed), left
+        done, finished_at = self._completion
+        eta = ""
+        if 0 < done < self.runs and self._testing:
+            mean = max(0.0, finished_at - self.started) / done
+            since = max(0.0, now - finished_at)
+            estimate = mean * (self.runs - done - 1) + max(0.0, mean - since)
+            eta = _minutes(estimate) if estimate < 60 else "~" + _minutes(estimate)
+            if remaining is not None and 0 < remaining < estimate and not self._warned_time:
+                self._warned_time = True
+                self._write(self._fit([(
+                    f"Estimated time to finish ({duration(estimate)}) exceeds the remaining time budget ({budget}). "
+                    "Some findings may go untested.", "warn")]))
+        return share, duration(elapsed), eta, budget
 
     def _row(self, event: str, lines: list[list[tuple]], now: float, *, live: bool = False,
              role: str | None = None, hang: int = 0, named: bool = True) -> str:
@@ -1128,13 +1133,13 @@ class RunProgress:
         terminal, and on the status line, the lines are joined into one."""
         st = self.st
         finding = f"{self.number}/{self.total} {self._id}" if self._id and named else ""
-        share, elapsed, left = self._run(now)
+        fields = self._fields(*self._run(now))
         stamp = time.strftime("%H:%M:%S", time.localtime(now))
         bar = f"{self._bar()}  " if live else ""
         head = (f"{st(stamp, 'muted')}  "
                 + st(f"{finding:<{self._id_width}}", *(("bold",) if event in ("start", "done") else ()))
                 + f"  {st(f'{event:<7}', 'accent' if live else role or _EVENT_ROLES.get(event, 'muted'))}  "
-                + st(f"{share:>8}  {elapsed:>7}  {left:>6}", "muted") + f"  {bar}")
+                + st(fields, "muted") + f"  {bar}")
         indent = len(_ANSI.sub("", head))
         if event in ("↻", "⚠"):        # needs attention: all but the highlighted amounts in the warning colour
             lines = [[segment if len(segment) > 1 else (segment[0], "warn") for segment in line] for line in lines]
@@ -1270,8 +1275,8 @@ class ParallelProgress:
         while self._open and not inner._paused:
             unit = self._open[0]
             calls, unit["calls"] = unit["calls"], []
-            for name, args, kwargs, now, spent in calls:
-                with inner.at(now, spent):
+            for name, args, kwargs, now, spent, timing, completion in calls:
+                with inner.at(now, spent, timing, completion):
                     getattr(inner, name)(*args, **kwargs)
             if calls:
                 inner.last = inner._clock()
@@ -1290,7 +1295,8 @@ class ParallelProgress:
                 getattr(inner, name)(*args, **kwargs)
             else:
                 unit["calls"].append((name, args, kwargs, inner._clock(),
-                                      inner._spent() if inner._spent is not None else None))
+                                      inner._spent() if inner._spent is not None else None,
+                                      inner._timing() if inner._timing is not None else None, inner._completion))
 
     def _note(self, **fields) -> None:
         unit = getattr(self._local, "unit", None)
@@ -1324,4 +1330,6 @@ class ParallelProgress:
         self._note(name="")
         with self._lock:
             self._done += 1
+            # A later finding may wait in the output queue. Measure throughput when it finishes.
+            self._inner._completion = (self._done, self._inner._clock())
         self._event("finished", plan, result, rating=rating)

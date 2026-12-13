@@ -66,25 +66,80 @@ def test_durations_read_like_the_analyzer():
 
 
 def test_time_left_counts_down_while_a_run_goes_on_rather_than_up():
-    """LEFT is the mean time of the finished runs for each run still to come, less what the run under test has
+    """ETA is the mean time of the finished runs for each run still to come, less what the run under test has
     already used; it held elapsed / done, which grew with every second of the run under test."""
     clock = Clock()
-    progress = RunProgress(io.StringIO(), model="m", remaining_time=lambda: 7200, clock=clock, env={})
+    start = clock.now
+    progress = RunProgress(io.StringIO(), model="m", timing=lambda: (clock.now - start, 7200), clock=clock, env={})
     progress.begin([_plan("T-1"), _plan("T-2"), _plan("T-3"), _plan("T-4"), _plan("T-5")])
+    progress.finding(_plan("T-1"))
     clock.now += 600
-    progress.runs_done = 1                                  # one run took 10 minutes; four to come
+    progress.finished(_plan("T-1"), ProbeResult(verdict="inconclusive"))
+    progress.finding(_plan("T-2"))
     assert progress._run(clock.now)[2] == "~40m"
     clock.now += 240
     assert progress._run(clock.now)[2] == "~36m"            # the run under test has used 4 of its 10 minutes
     clock.now += 600
     assert progress._run(clock.now)[2] == "~30m"            # it outlasts the mean: the three after it remain
-    progress.runs_done = 2                                  # it finished after 14 minutes: a mean of 12
+    progress.finished(_plan("T-2"), ProbeResult(verdict="inconclusive"))  # 14 minutes, a mean of 12
     assert progress._run(clock.now)[2] == "~36m"
+    progress.close()
+
+
+@pytest.mark.parametrize("detail", ["compact", "verbose", "quiet"])
+def test_estimate_excludes_preflight_and_warns_once_without_capping_at_the_budget(detail):
+    clock, out = Clock(), io.StringIO()
+    budget = RunBudget(Limits(max_duration_s=1800), clock=clock)
+    clock.now += 7
+    progress = RunProgress(out, clock=clock, env={}, detail=detail,
+                           timing=lambda: (clock() - budget.start, budget.remaining_time()))
+    plans = [_plan(f"T-{i}") for i in range(5)]
+    progress.begin(plans)
+    assert progress._run(clock()) == ("0%", "7s", "", "29m53s")
+    for plan in plans[:2]:
+        progress.finding(plan)
+        clock.now += 600
+        progress.finished(plan, ProbeResult(verdict="inconclusive", rationale="no proof"))
+    assert out.getvalue().count("exceeds the remaining time budget") == 1
+    assert "40m00s" in out.getvalue() and "19m53s" in out.getvalue()
+    assert progress._run(clock()) == ("40%", "20m07s", "~30m", "9m53s")
+    clock.now += 548
+    assert progress._run(clock()) == ("40%", "29m15s", "~20m", "45s")
+    clock.now += 45
+    assert progress._run(clock()) == ("40%", "30m00s", "~20m", "0s")
+    progress.finding(plans[2], agent=False)
+    assert progress._run(clock()) == ("40%", "30m00s", "", "0s")
+    progress.close()
+
+
+def test_buffered_parallel_entries_keep_their_budget_at_event_time():
+    from appsec_verifier.progress import ParallelProgress
+
+    clock, out = Clock(), io.StringIO()
+    start = clock()
+    inner = RunProgress(out, clock=clock, env={}, timing=lambda: (clock() - start, 120 - (clock() - start)))
+    progress = ParallelProgress(inner)
+    plan = _plan()
+    progress.begin([plan, _plan("T-2")])
+    progress.start_unit()
+    with inner.paused():
+        clock.now += 20
+        progress.finding(plan)
+        clock.now += 40
+        progress.finished(plan, ProbeResult(verdict="inconclusive", rationale="no proof"))
+        clock.now += 30
+    progress.end_unit()
+    inner.close()
+    assert next(row for row in _rows(out) if " start " in row).split()[5:7] == ["20s", "1m40s"]
+    assert next(row for row in _rows(out) if " done " in row).split()[5:8] == ["1m00s", "~1m", "1m00s"]
+    assert "exceeds the remaining time budget" not in out.getvalue()
 
 
 def test_off_a_terminal_each_event_is_one_plain_grid_line():
     out, clock = io.StringIO(), Clock()
-    progress = RunProgress(out, model="claude-sonnet-5-5", remaining_time=lambda: 1740, clock=clock, env={})
+    start = clock.now
+    progress = RunProgress(out, model="claude-sonnet-5-5", clock=clock, env={},
+                           timing=lambda: (clock.now - start, 1740 - (clock.now - start)))
     progress.begin([_plan(), _plan("T-2")])
     progress.finding(_plan())
     clock.now += 20
@@ -99,18 +154,18 @@ def test_off_a_terminal_each_event_is_one_plain_grid_line():
     progress.finished(_plan(), result)
     progress.close()
     header, gap, heading, start, agent, step, finished, proof, done, footer = _unruled(_rows(out))[1:]
-    assert header.split() == ["TIME", "FINDING", "EVENT", "PROGRESS", "ELAPSED", "LEFT", "DETAIL"]
+    assert header.split() == ["TIME", "FINDING", "EVENT", "PROGRESS", "ELAPSED", "ETA", "BUDGET", "DETAIL"]
     # VER-026: the category stands before its findings, and after them what they showed and the time it took.
     assert gap == "" and heading == "Access control: testing 2 findings"
     assert footer == "Access control: 1 of 1 verified · 1m00s"
-    assert start.split()[1:7] == ["1/2", "T-1", "start", "0%", "0s", "≤29m"]
+    assert start.split()[1:7] == ["1/2", "T-1", "start", "0%", "0s", "29m00s"]
     assert start.endswith("Basket of another user readable · high")
     assert agent.split()[3] == "agent" and agent.endswith("▶ test agent started · Sonnet 5.5 · no identities")
     assert step.endswith("step 1 · Sending a request to the target · GET /rest/basket/2 as alice → 200 · 512 B")
     assert finished.split()[3] == "agent" and finished.endswith("■ test agent finished · 2 steps · 1m00s")
     assert proof.split()[3] == "result"
     assert proof.endswith("✓ verified: access differs between identities · steps 1, 2")
-    assert done.split()[1:7] == ["1/2", "T-1", "done", "50%", "1m00s", "~1m"]
+    assert done.split()[1:8] == ["1/2", "T-1", "done", "50%", "1m00s", "~1m", "28m00s"]
     assert done.endswith("! verified (high) · 1m00s · a read b")
     assert "\x1b" not in out.getvalue()
 
@@ -941,7 +996,7 @@ def test_text_from_the_assessment_model_and_target_carries_no_escape_sequence_or
 def test_on_a_terminal_the_status_line_shows_the_running_step_and_is_cleared_before_each_line(monkeypatch):
     monkeypatch.setenv("COLUMNS", "160")
     out, clock = Tty(), Clock()
-    progress = RunProgress(out, model="m", remaining_time=lambda: 600, clock=clock, env={})
+    progress = RunProgress(out, model="m", timing=lambda: (7, 600), clock=clock, env={})
     assert progress.live
     progress.begin([_plan()])
     progress.finding(_plan())
@@ -1150,6 +1205,18 @@ def _verify_run(tmp_path, monkeypatch, capsys, info, *extra, usd=0.0):
                      *extra]) == 0
     captured = capsys.readouterr()
     return captured.err.splitlines(), captured.out
+
+
+def test_run_summary_and_grid_include_the_same_preflight_time(tmp_path, monkeypatch, capsys):
+    clock = Clock()
+    budget = RunBudget(Limits(max_duration_s=1800), clock=clock)
+    monkeypatch.setattr(cli, "RunBudget", lambda limits: budget)
+    monkeypatch.setattr(cli, "time", SimpleNamespace(monotonic=clock))
+    clock.now += 7
+    info = {"profile": "anthropic-api", "model": "m", "runtime": "Fake API", "auth": "none"}
+    rows, out = _verify_run(tmp_path, monkeypatch, capsys, info, "--verbose")
+    assert next(row for row in rows if " start " in row).split()[5:7] == ["7s", "29m53s"]
+    assert "Run        : 7s" in out
 
 
 def test_verify_shows_the_grid_on_stderr_and_the_run_usage_in_the_summary(tmp_path, monkeypatch, capsys):
