@@ -117,7 +117,9 @@ def test_the_verdicts_after_done_have_the_names_and_colours_of_the_results_above
     (VER-013). Both now name and colour every verdict alike."""
     summary = {"confirmed": 1, "shown_without_exploit": 0, "not_reproducible": 1, "blocked": 1, "inconclusive": 1,
                "not_attempted": 0}
-    doc = {"meta": {"summary": summary}, "results": []}
+    doc = {"meta": {"summary": summary}, "results": [
+        {"finding_ref": {"id": f"T-{n}"}, "verdict": verdict}
+        for n, verdict in enumerate(("confirmed", "not-reproducible", "blocked-by-control", "inconclusive"))]}
     paths = {"md": "r.md", "html": "r.html", "yaml": "r.yaml", "evidence": "/nonexistent-evidence"}
     st = Style(True)
     verdicts = next(line for line in cli._verify_summary(st, doc, paths, []) if "Verdicts" in line)
@@ -454,3 +456,41 @@ def test_the_console_log_leaves_out_the_status_line_and_appends_on_resume(tmp_pa
     with console_log():
         print("a run that ends before its output directory")
     assert sorted(p.name for p in tmp_path.iterdir()) == ["console.log"]
+
+
+def test_summary_counts_findings_and_preserves_variant_counts_and_retained_results():
+    from appsec_verifier.verify.effort import RunEffort
+
+    def row(fid, verdict, **fields):
+        return {"finding_ref": {"id": fid}, "verdict": verdict, "eligibility": {"status": "dynamic"}, **fields}
+
+    rows = [row("T-1", "inconclusive", limits_hit="stagnation"), row("T-1", "confirmed"),
+            row("T-2", "inconclusive", limits_hit="time"), row("T-3", "not-attempted", limits_hit="time"),
+            row("T-4", "confirmed", retained=True)]
+    doc = {"meta": {"summary": {"total": 5}}, "results": rows}
+    stats = RunEffort(3, 4)
+    for fid in ("T-1", "T-1", "T-2"):
+        stats.start(fid)
+    effort = stats.lines(doc, show_costs=True)
+    paths = {"md": "r.md", "html": "r.html", "yaml": "r.yaml", "evidence": "/nonexistent-evidence"}
+    text = "\n".join(cli._verify_summary(Style(False), doc, paths, effort))
+    assert "2 verified · 1 undecided · 1 not tested" in text
+    assert "Partial · time limit reached" in text
+    assert "2/3 scheduled findings started (66%) · 3/4 runs including variants" in text
+    assert "1 no progress · 1 limit reached (by attempt)" in text
+    assert doc["meta"]["summary"] == {"total": 5}
+
+
+def test_effort_hides_costs_and_unknown_phases_and_ignores_old_limits():
+    from appsec_verifier.verify.effort import RunEffort
+
+    stats = RunEffort()
+    stats.model_call("Test agent", 1.25, 0.1)
+    stats.model_call("Test agent", 0.5, None)
+    stats.model_call("Evidence QA", 0.01, 0.25)
+    stats.model_call("untrusted", 1, 123)
+    doc = {"meta": {}, "results": [{"retained": True, "limits_hit": "time"}]}
+    assert stats.lines(doc, show_costs=True, api_prices=True) == [
+        ("Test agent", "2 model calls · 1.75s · cost unavailable"),
+        ("Evidence QA", "1 model call · 0.01s · $0.2500 at API prices")]
+    assert "$" not in str(stats.lines(doc, show_costs=False))

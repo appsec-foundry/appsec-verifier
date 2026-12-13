@@ -1,4 +1,4 @@
-"""Host-backed planning: one bounded, fail-closed host call per step.
+"""Host-backed planning: one bounded, fail-closed host call per step. Model timing for VER-072.
 
 A host is an agent CLI (Claude, Codex, Copilot) or a tool-less API (OpenAI)
 that only proposes the next step; it never acts itself (VER-017). HostPlanner
@@ -271,7 +271,9 @@ class HostPlanner:
         """The finding's next step; structured output offers only the actions its prompt offers. A failed call or
         an answer that is no usable step ends the finding inconclusive, and the context keeps why (VER-063)."""
         try:
-            action = parse_step(self._request(ctx, system_prompt(ctx), prompt(ctx, history), schema=step_schema(ctx)))
+            presenting = history and history[-1].get("tool") in ("presentation_request", "presentation_feedback")
+            action = parse_step(self._request(ctx, system_prompt(ctx), prompt(ctx, history), schema=step_schema(ctx),
+                                              phase="Presentation" if presenting else "Test agent"))
         except HostCallError as exc:
             action = inconclusive(str(exc))
             try:
@@ -293,22 +295,25 @@ class HostPlanner:
     def structured(self, ctx, system: str, payload: str, schema: dict, *, images=()):
         """A tool-less review/revision call; its caller validates the separate schema (VER-042). `images` are PNG
         bytes the caller has cleared for a model; a host that cannot take them never receives them."""
+        from .technical_review import QA_SCHEMA
+
         ctx.guard.check_window()
         return self._request(ctx, system, payload, schema=schema, review=True,
+                             phase="Technical QA" if schema is QA_SCHEMA else "Evidence QA",
                              images=tuple(images) if self.supports_images else ())
 
-    def _request(self, ctx, system: str, payload: str, *, schema=None, review=False, images=()):
+    def _request(self, ctx, system: str, payload: str, *, phase, schema=None, review=False, images=()):
         """One call, tried once more after a failure that may pass (VER-015). The second call passes every check
         of the first and counts against the same call, cost and time limits; a call with images is not repeated,
         since later reviews then send text only (VER-042)."""
         try:
-            return self._call(ctx, system, payload, schema=schema, review=review, images=images)
+            return self._call(ctx, system, payload, phase=phase, schema=schema, review=review, images=images)
         except _PassingFailure:
             if images:
                 raise
-        return self._call(ctx, system, payload, schema=schema, review=review, images=images)
+        return self._call(ctx, system, payload, phase=phase, schema=schema, review=review, images=images)
 
-    def _call(self, ctx, system: str, payload: str, *, schema=None, review=False, images=()):
+    def _call(self, ctx, system: str, payload: str, *, phase, schema=None, review=False, images=()):
         sessions = getattr(ctx, "sessions", None)
         # Subscription hosts report no spend. A metered call holds its share of the ceiling until its usage has
         # been accounted for; a host that stops a call at a smaller allowance can run calls side by side.
@@ -316,9 +321,9 @@ class HostPlanner:
                                    capped=getattr(self._host, "caps_call_cost", False)):
             system = model_data(system, sessions)
             payload = model_data(payload, sessions)
-            return self._billed_call(ctx, system, payload, schema=schema, review=review, images=images)
+            return self._billed_call(ctx, system, payload, phase=phase, schema=schema, review=review, images=images)
 
-    def _billed_call(self, ctx, system, payload, *, schema, review, images):
+    def _billed_call(self, ctx, system, payload, *, phase, schema, review, images):
         if guard := getattr(ctx, "guard", None):
             guard.check_window()
         host = self._host
@@ -352,6 +357,9 @@ class HostPlanner:
             ctx.budget.check_time()
             reply = HostReply(error="timeout")
         exchange["seconds"] = round(time.monotonic() - began, 3)
+        effort = getattr(getattr(ctx, "progress", None), "effort", None)
+        if effort is not None:
+            effort.model_call(phase, exchange["seconds"], reply.usd)
         if reply.step is not None:
             exchange["answer"] = json.dumps(reply.step, default=str)
         if reply.breach or reply.error:

@@ -1,7 +1,7 @@
 """The progress of a `verify` run on the console, in the look of AppSec Analyzer (VER-005, VER-013, VER-015,
-VER-016, VER-017, VER-024, VER-026, VER-039, VER-042, VER-065, VER-066).
+VER-016, VER-017, VER-024, VER-026, VER-039, VER-042, VER-065, VER-066, VER-072, VER-073).
 
-Each event is one entry in a fixed grid, ``TIME  FINDING  EVENT  PROGRESS  ELAPSED  LEFT  DETAIL``.
+With --verbose each event is one entry in a fixed grid, ``TIME  FINDING  EVENT  PROGRESS  ELAPSED  LEFT  DETAIL``.
 FINDING is the finding under test with its position among the findings that get a probe. EVENT is
 ``start`` and ``done`` for a finding's bounds, ``agent`` when an agent starts or finishes, ``·`` for an
 agent step, ``proof`` for the proof check, ``↻`` for a step the step contract refused and ``⚠`` for a
@@ -40,8 +40,8 @@ their first sentence as well, as the report does. When the run shows costs (API 
 spend as it grows; on a terminal the amounts are highlighted. Unlike AppSec Analyzer, which gives a step's
 own cost as well, the grid shows only the running total. Under the ``done`` entry a line names each
 screenshot the finding produced, with its path in the output directory: ``proof`` when the Verifier checked
-the verdict's proof, otherwise ``img``. PROGRESS counts finished runs, one for each variant of a finding, as the
-test plan counts them; ELAPSED is the run's time. LEFT extrapolates the time the finished runs took, never beyond
+the verdict's proof, otherwise ``img``. PROGRESS counts findings with at least one finished attempt.
+ELAPSED is the run's time. LEFT extrapolates the time the finished runs took, never beyond
 the run's time limit; until the first run has finished it shows that limit (``≤29m``).
 
 On a terminal, and with colour forced off one, an entry's parts stand on rows of their own, a step's technical
@@ -61,7 +61,7 @@ entries stand together in the planned order, with the times they happened, and a
 says so. On a terminal each finding under test has a row above the status line, as AppSec Analyzer shows the
 components it analyses side by side: a spinner, the finding's id and title, a bar of the steps its agent has taken,
 the running step and its age. The status line then names no single finding: it gives the run's spend, the findings
-running and the runs done, and PROGRESS counts every finished run.
+running and the runs done, and PROGRESS counts findings.
 
 With ``--console-log``, `console_log` copies what `verify` prints to standard output and standard error to
 ``console.log`` in the output directory, without colour codes or, ``color``, with the console's colour; the
@@ -84,6 +84,7 @@ from .planning import category, category_name
 from .preflight import printable
 from .term_style import MAX_COLUMNS as _WIDEST
 from .term_style import Style, columns
+from .verify.effort import RunEffort
 from .verify.probes import proof_shown
 from .verify.report import (
     _ORDER,
@@ -443,7 +444,11 @@ class RunProgress:
     def __init__(self, stream=None, *, model: str | None = None, runtime: str | None = None,
                  max_steps: int | None = None, roles=(), source: bool = False, redact=None, remaining_time=None,
                  spent=None, cost_limit: float = 0.0, api_prices: bool = False,
-                 live: bool | None = None, clock=time.time, env=None, out_dir=None):
+                 live: bool | None = None, clock=time.time, env=None, out_dir=None, detail="verbose"):
+        self.detail = detail
+        self.effort = RunEffort()
+        self._completed = set()
+        self._testing = False
         self._stream = sys.stderr if stream is None else stream
         self._out_dir = out_dir           # where the evidence paths of a result lie
         env = os.environ if env is None else env
@@ -476,7 +481,7 @@ class RunProgress:
         self._on_resume = None      # ParallelProgress: called when a question to the operator is over
         self._frame = 0
         self.total = self.number = 0            # findings of the grid, and the number of the one under test
-        self.runs = self.runs_started = self.runs_done = 0     # runs: a finding's variants each count, for PROGRESS
+        self.runs = self.runs_started = self.runs_done = 0     # each variant counts for the time estimate
         self._numbers: dict = {}                # each finding's number; it keeps it when tested again later
         self._kinds: dict = {}                  # each finding's category (VER-026)
         self._order: list = []                  # the findings in the order the run tests them
@@ -509,7 +514,7 @@ class RunProgress:
     def begin(self, plans: list) -> None:
         """Start the grid for the findings with a probe; without any, nothing is shown. `plans` holds one entry
         per variant, in the order the run tests them; the grid numbers findings, so the variants of one finding
-        share its number, and PROGRESS counts runs."""
+        share its number, and PROGRESS counts distinct findings with a finished attempt."""
         self._order = list(dict.fromkeys(plan.id for plan in plans))
         self._kinds = {plan.id: category(getattr(plan, "cls", None), getattr(plan, "technique", None))
                        for plan in plans}
@@ -517,11 +522,15 @@ class RunProgress:
         self._group, self._group_verdicts, self._last_id = None, {}, None
         self.runs, self.runs_started, self.runs_done = len(plans), 0, 0
         self.total = total = len(self._order)
+        self.effort = RunEffort(total, self.runs)
+        self._completed.clear()
         if not total:
             return
         self.started = self.last = self._clock()
         self._seen_done, self._seen_done_at = 0, self.started
         self._id_width = len(f"{total}/{total} ") + max(len(_clip(plan.id, 16)) for plan in plans)
+        if self.detail == "quiet":
+            return
         sys.stdout.flush()      # the run settings above, when both streams go to one log
         self._write("")
         self._write(self.st(f"{'TIME':<8}  {'FINDING':<{self._id_width}}  {'EVENT':<7}  {'PROGRESS':>8}  "
@@ -537,6 +546,9 @@ class RunProgress:
     def finding(self, plan, *, agent: bool = True) -> None:
         """The finding's ``start`` entry; ``agent`` off when no agent starts for it."""
         with self._lock:
+            self._testing = agent
+            if agent:
+                self.effort.start(plan.id)
             self._end_series()
             # A finding that comes back after another one is a confirmed finding's further variant (VER-026); from
             # then on only those follow.
@@ -546,7 +558,7 @@ class RunProgress:
             if kind != self._group:
                 self._close_group()
                 self._open_group(kind, plan.id)
-            elif self.number:
+            elif self.number and self.detail == "verbose":
                 self._write("")         # sets the finding apart from the one before
             if plan.id not in self._group_ids:
                 self._group_ids.append(plan.id)
@@ -562,6 +574,8 @@ class RunProgress:
             self._asked = self._took = None
             self._finding_at = self._clock()
             self._step_spent_at = self._spent() if self._spent is not None else 0.0
+            if self.detail != "verbose":
+                return
             title = _clip(self._text(plan.title or plan.cwe or "")) or "-"
             # Under a category's heading the class goes unsaid, and a title that only repeats the category's name.
             grouped = kind != _FURTHER
@@ -652,7 +666,8 @@ class RunProgress:
                 head = f"Technical QA: {_clip(str(result.get('status') or ''), 40)}"
                 if result.get("status") == "stopped" and result.get("reason"):
                     head = _clip(self._text(str(result["reason"])), 240)     # why, e.g. a failed model call
-                self._record("qa", _line(head, detail, cost))
+                if self.detail == "verbose" or result.get("status") != "clear":
+                    self._record("qa", _line(head, detail, cost))
             elif action:
                 # The request tested against the target in its own colour, on its own row under the note when
                 # there is one.
@@ -852,13 +867,21 @@ class RunProgress:
                                                           "cwe": getattr(plan, "cwe", None)}})
             if negative:        # VER-013: from the finding and the recorded steps, not the agent's words
                 why = _clip(self._text(negative), 400)
+            if self._testing:
+                self._completed.add(plan.id)
             self.runs_done += 1
             self._group_verdicts.setdefault(plan.id, []).append(verdict)
             self._group_end = self._clock()
             self._activity = ""
-            self._record("done", _line(*parts), *([_line(why)] if why else []), role=role)
+            if self.detail == "verbose" or self._testing:
+                if self.detail == "compact":
+                    parts.insert(0, _clip(self._text(getattr(plan, "variant_id", None) or ""), 24))
+                    why = _clip(why, 200) if verdict in ("inconclusive", "not-attempted") else ""
+                self._record("done", _line(*parts), *([_line(why)] if why else []), role=role)
             if rating and rating.get("changed"):
                 self._rating(rating)
+            if self.detail != "verbose":
+                return
             self._verification_digest(plan, result)
             for entry in result.evidence or []:
                 if isinstance(entry, dict) and entry.get("kind") == "screenshot" and entry.get("path"):
@@ -872,11 +895,10 @@ class RunProgress:
         if not self._out_dir or result.verdict == "not-attempted":
             return
         try:
-            from .verify.narrative import load_passes, narrative_console
+            from .verify.narrative import load_passes, narrative_console, records_between
 
             passes = load_passes(os.path.join(self._out_dir, "agent-log.jsonl")).get(plan.id) or []
-            index = len(self._group_verdicts.get(plan.id, [])) - 1      # this finish, among the finding's passes
-            records = passes[index] if 0 <= index < len(passes) else (passes[-1] if passes else None)
+            records = records_between(passes, self._finding_at, self._clock())
             r = {"verdict": result.verdict, "class": getattr(plan, "cls", None), "proof": result.proof,
                  "poc": result.poc, "rationale": result.rationale, "observations": result.observations,
                  "finding_ref": {"id": plan.id, "path": getattr(plan, "path", None)}}
@@ -954,6 +976,8 @@ class RunProgress:
             size, name, noun = max(next(later, len(self._order) - start), 1), category_name(kind), "finding"
         self._group, self._group_size, self._group_ids, self._group_runs = kind, size, [], 0
         self._group_verdicts, self._group_at = {}, self._clock()
+        if self.detail != "verbose":
+            return
         plural = "" if size == 1 else "s"
         # VER-026: a confirmed finding's further variants are recorded as not tested; no agent runs for them.
         rest = f": {size} {noun}{plural} not tested" if kind == _FURTHER else f": testing {size} {noun}{plural}"
@@ -965,7 +989,7 @@ class RunProgress:
         """The line after a category's findings: how many of them it confirmed, the other results, each in its
         colour, and the time it took, ``Cross-Site Scripting (XSS): 2 of 3 confirmed · 1 inconclusive · 4m11s``.
         Nothing for the further variants, or when none of its findings finished."""
-        if self._group in (None, _FURTHER) or not self._group_verdicts:
+        if self.detail != "verbose" or self._group in (None, _FURTHER) or not self._group_verdicts:
             return
         # A finding's result over its runs here, as the report gives it.
         results = Counter(_overall([{"verdict": v} for v in verdicts]) for verdicts in self._group_verdicts.values())
@@ -1023,7 +1047,7 @@ class RunProgress:
             elif now - self.last >= self.HEARTBEAT_SECONDS:
                 names = ", ".join(f"{unit['name'].partition(' ')[0]} step {unit['step']}/{unit['of']}"
                                   for unit in units if unit["of"])
-                self._record("·", _line(spend, (activity + (f": {names}" if names else "")) or "working", age))
+                self._record("heartbeat", _line(spend, (activity + (f": {names}" if names else "")) or "working", age))
 
     def _unit_row(self, unit: dict, now: float, name_width: int = 36, *, first: bool = False) -> str:
         """A finding under test beside others, as AppSec Analyzer shows a component analysed beside others: a
@@ -1074,7 +1098,8 @@ class RunProgress:
         """PROGRESS, ELAPSED and LEFT for the whole run."""
         elapsed = now - self.started
         done = min(self._finished(), self.runs)     # a run begin() did not see counts toward no total
-        share = f"{round(100 * done / self.runs)}%" if self.runs else ""
+        # Unlike the Analyzer's phase estimate, skipped variants never advance coverage.
+        share = f"{100 * len(self._completed) // self.total}%" if self.total else ""
         if done >= self.runs:
             return share, duration(elapsed), ""
         if done != self._seen_done:
@@ -1152,12 +1177,15 @@ class RunProgress:
         return "".join(pieces)
 
     def _bar(self) -> str:
-        filled = round(self.BAR_WIDTH * min(self._finished(), self.runs) / self.runs) if self.runs else 0
+        filled = self.BAR_WIDTH * len(self._completed) // self.total if self.total else 0
         return self.st("━" * filled, "accent") + self.st("─" * (self.BAR_WIDTH - filled), "muted")
 
     def _record(self, event: str, *lines: list[tuple], role: str | None = None, hang: int = 0) -> None:
+        if self.detail != "verbose" and event not in ("!", "⚠", "issue", "qa"):
+            if self.detail == "quiet" or event not in ("done", "rating", "heartbeat"):
+                return
         now = self._clock()
-        self._write(self._row(event, list(lines), now, role=role, hang=hang))
+        self._write(self._row("·" if event == "heartbeat" else event, list(lines), now, role=role, hang=hang))
         self.last = now
 
     def _write(self, line: str) -> None:
@@ -1217,7 +1245,7 @@ class ParallelProgress:
     def begin(self, plans: list) -> None:
         inner = self._inner
         inner.begin(plans)
-        if inner.total and not self._writes:    # why a finding's TIME and ELAPSED start before the one above ends
+        if inner.total and not self._writes and inner.detail != "quiet":
             inner._write(inner._fit([(f"Up to {self._parallel} findings are tested at the same time. The entries of "
                                       "each finding stand together, with the times they happened.", "muted")]))
 

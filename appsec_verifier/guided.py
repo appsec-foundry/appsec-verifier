@@ -1,4 +1,4 @@
-"""Guided run from the assessment alone (VER-031).
+"""Guided run from the assessment alone (VER-031, VER-073).
 
 `appsec-verifier <assessment>` reads the assessment offline, shows what it
 holds, and asks only for what has no usable default: the target URL when there
@@ -460,7 +460,8 @@ _VALUE_OPTIONS = (("scope", "--scope"), ("target", "--url"), ("identities", "--i
                   *((attr, flag) for attr, flag, _ in _LIMITS), ("parallel", "--parallel"),
                   ("profile", "--profile"), ("model", "--model"), ("effort", "--effort"),
                   ("screenshots", "--screenshots"), ("console_log", "--console-log"))
-_FLAGS = (("print_results", "--print"), ("resume", "--resume"), ("overwrite", "--overwrite"),
+_FLAGS = (("verbose", "--verbose"), ("quiet", "--quiet"), ("print_results", "--print"),
+          ("resume", "--resume"), ("overwrite", "--overwrite"),
           ("annotate", "--annotate"), ("allow_intrusive", "--allow-intrusive"),
           ("read_only", "--read-only"), ("declared_access_only", "--declared-access-only"),
           ("dry_run", "--dry-run"), ("headful", "--headful"), ("test_all", "--test-all"),

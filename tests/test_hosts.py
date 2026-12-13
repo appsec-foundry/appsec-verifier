@@ -1352,3 +1352,25 @@ def test_the_codex_api_profile_names_the_effort_it_sends():
                                                                                  _wire("http_request", path="/x"))))[1])
     host.call("s", "p", 10, _ctx().budget)
     assert sent[0]["reasoning"] == {"effort": host.effort} and host.effort == "medium"
+
+
+def test_model_effort_is_separate_from_host_usage_and_counts_attempts():
+    from appsec_verifier.agent.technical_review import QA_SCHEMA
+    from appsec_verifier.verify.effort import RunEffort
+
+    ctx = _ctx()
+    ctx.progress = SimpleNamespace(effort=RunEffort())
+    ctx.guard = SimpleNamespace(check_window=lambda: None, remaining_time=lambda: None)
+    reply = HostReply(step=_wire("http_request", path="/x"), usd=0.02)
+    planner = HostPlanner(ScriptedHost([HostReply(error="timeout", usd=0.01), reply, reply, reply, reply]))
+    planner.next_step(ctx, [])
+    planner.next_step(ctx, [{"tool": "presentation_feedback", "result": {}, "args": {}}])
+    planner.structured(ctx, "qa", "{}", QA_SCHEMA)
+    planner.structured(ctx, "review", "{}", {})
+    doc = {"meta": {}, "results": []}
+    lines = dict(ctx.progress.effort.lines(doc, show_costs=True))
+    assert "2 model calls" in lines["Test agent"] and "$0.0300" in lines["Test agent"]
+    for phase in ("Presentation", "Technical QA", "Evidence QA"):
+        assert "1 model call" in lines[phase] and "$0.0200" in lines[phase]
+    assert "$" not in str(ctx.progress.effort.lines(doc, show_costs=False))
+    assert ctx.budget.calls == 5 and ctx.budget.cost == pytest.approx(0.09)

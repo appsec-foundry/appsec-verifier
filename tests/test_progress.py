@@ -1155,7 +1155,7 @@ def _verify_run(tmp_path, monkeypatch, capsys, info, *extra, usd=0.0):
 def test_verify_shows_the_grid_on_stderr_and_the_run_usage_in_the_summary(tmp_path, monkeypatch, capsys):
     info = {"profile": "anthropic-api", "model": "m", "runtime": "Fake API 1.0", "runtime_name": "Fake API",
             "auth": "none", "api_billing": True}
-    rows, out = _verify_run(tmp_path, monkeypatch, capsys, info, usd=0.25)
+    rows, out = _verify_run(tmp_path, monkeypatch, capsys, info, "--verbose", usd=0.25)
     assert any(row.startswith("TIME") and "FINDING" in row for row in rows)
     assert any(row.endswith("▶ test agent started · m via Fake API · ≤12 steps · no identities") for row in rows)
     assert any(row.endswith("✗ undecided: rejection alone is insufficient") for row in rows)
@@ -1189,9 +1189,8 @@ def test_a_subscription_run_shows_costs_only_with_show_costs(tmp_path, monkeypat
     assert run in out
 
 
-def test_the_grid_numbers_findings_and_progress_counts_their_runs():
-    """The grid shows the findings this run verifies: a finding's variants share its number, and PROGRESS counts
-    each finished run, as the test plan counts them, so it moves with every variant."""
+def test_the_grid_counts_each_attempted_finding_once():
+    """The grid shows the findings this run verifies: a skipped variant never increases coverage."""
     from dataclasses import replace
 
     out = io.StringIO()
@@ -1208,7 +1207,7 @@ def test_the_grid_numbers_findings_and_progress_counts_their_runs():
     progress.finding(other)
     rows = [row for row in _rows(out) if " start " in row]
     assert [row.split()[1] for row in rows] == ["1/2", "1/2", "2/2"]
-    assert [row.split()[4] for row in rows] == ["0%", "33%", "67%"]
+    assert [row.split()[4] for row in rows] == ["0%", "50%", "50%"]
     assert progress.runs_done == 2
 
 
@@ -1391,3 +1390,35 @@ def test_a_finding_that_depends_on_a_confirmed_one_is_still_tested(tmp_path):
     dependant = replace(_plan("T-2"), context={"dependencies": ["T-1"]})
     ran, _ = _variant_run([t1[0], t1[1], dependant], {"v1": "confirmed"})
     assert ran == [("T-1", "v1"), ("T-2", None)]
+
+
+def test_compact_is_default_and_quiet_keeps_setup_and_summary(tmp_path, monkeypatch, capsys):
+    info = {"profile": "anthropic-api", "model": "m", "runtime": "Fake API", "auth": "none"}
+    rows, out = _verify_run(tmp_path, monkeypatch, capsys, info)
+    assert not any("step 1 ·" in row or "agent started" in row for row in rows)
+    assert sum(" done " in row for row in rows) == 1
+    assert "1/1 scheduled findings started" in out and "Readiness" in out
+    assert "1/1 scheduled findings started" in (tmp_path / "out" / "verification.md").read_text()
+    rows, out = _verify_run(tmp_path, monkeypatch, capsys, info, "--quiet", "--overwrite")
+    assert not any("done" in row or "TIME" in row for row in rows)
+    assert "Verdicts" in out and "Test plan" in out and "Preflight" in out and "Readiness" in out
+    assert "\nResults\n" not in out
+    with pytest.raises(SystemExit) as exc:
+        cli.build_parser().parse_args(["verify", "--assessment", "a", "--url", "http://localhost",
+                                      "--verbose", "--quiet"])
+    assert exc.value.code == 2
+
+
+def test_a_limit_never_fills_the_grid_with_untested_findings():
+    out = io.StringIO()
+    progress = RunProgress(out, clock=Clock(), env={})
+    plans = [_plan("T-1"), _plan("T-2")]
+    progress.begin(plans)
+    for i, plan in enumerate(plans):
+        progress.finding(plan, agent=i == 0)
+        progress.finished(plan, ProbeResult(verdict="not-attempted" if i else "inconclusive",
+                                           rationale="time", limits_hit="time"))
+    progress.close()
+    assert "100%" not in out.getvalue()
+    assert [row.split()[4] for row in _rows(out) if " done " in row] == ["50%", "50%"]
+    assert progress.effort.started == {"T-1"}

@@ -98,3 +98,35 @@ def test_plain_feedback_translates_the_citation_jargon():
         "step 17 is not an answered request; cite only the experiments' requests (steps 5-14)")
     # An unknown reason falls back to report._plain / the raw text, never an error.
     assert narrative._plain_feedback("something new and unmapped") == "something new and unmapped"
+
+
+def test_rejected_plan_and_source_only_do_not_imply_target_requests():
+    for records in ([{"tool": "read_source"}],
+                    [{"tool": "plan_test", "args": {"path": "/rejected"}, "result": {"error": "refused"}}]):
+        result = {"class": "access-control", "verdict": "inconclusive"}
+        for text in (str(narrative_console(result, records)), "\n".join(narrative_markdown(result, records))):
+            assert "No HTTP request was recorded" in text
+            assert "/rejected" not in text and "compared the answers" not in text
+
+
+def test_narrative_uses_answered_controls_across_revisions_without_raw_values():
+    result = {"class": "injection", "verdict": "inconclusive"}
+    records = [{"tool": "plan_test", "args": {"kind": "boolean"}, "result": {"accepted": True}},
+               {"tool": "http_request", "control": "true #1", "result": {"error": "refused"}},
+               {"tool": "http_request", "control": "break secret #1", "result": {"status": 500}},
+               {"tool": "http_request", "control": "balance secret #1", "result": {"status": 200}}]
+    for text in (str(narrative_console(result, records)), "\n".join(narrative_markdown(result, records))):
+        assert "2 HTTP responses" in text and "syntax-breaking and balanced inputs" in text
+        assert "database" not in text and "always-true" not in text and "secret" not in text
+        assert "without a recorded response: 1" in text
+    assert "No HTTP response" in dict(narrative_console(result, records[:2]))["Test"]
+
+
+def test_resumed_attempt_never_claims_an_answer_from_an_older_pass():
+    old = {"time": "2026-01-02T03:04:05Z", "tool": "http_request", "result": {"status": 200}}
+    current = {"time": "2026-01-02T03:04:10.123Z", "tool": "read_source"}
+    passes = [[old], [current, {"time": "invalid", "tool": "http_request"}]]
+    records = narrative.records_between(passes, "2026-01-02T03:04:10Z", "2026-01-02T03:04:11Z")
+    assert records == [current]
+    assert "No HTTP request" in dict(narrative_console({"verdict": "inconclusive"}, records))["Test"]
+    assert narrative.records_between(passes, None, "bad") == []
