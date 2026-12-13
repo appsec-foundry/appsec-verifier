@@ -502,6 +502,7 @@ class RunProgress:
         self._took: tuple[int, float] | None = None      # (step, how long the model took to propose it)
         self._fallback_told = False     # VER-070: the run said once that a fallback model answers after refusals
         self.started = self.last = self._finding_at = clock()
+        self._seen_done, self._seen_done_at = 0, self.started  # LEFT: the runs finished, and when the last finished
 
     # ── events ────────────────────────────────────────────────────────────────
 
@@ -519,6 +520,7 @@ class RunProgress:
         if not total:
             return
         self.started = self.last = self._clock()
+        self._seen_done, self._seen_done_at = 0, self.started
         self._id_width = len(f"{total}/{total} ") + max(len(_clip(plan.id, 16)) for plan in plans)
         sys.stdout.flush()      # the run settings above, when both streams go to one log
         self._write("")
@@ -857,10 +859,35 @@ class RunProgress:
             self._record("done", _line(*parts), *([_line(why)] if why else []), role=role)
             if rating and rating.get("changed"):
                 self._rating(rating)
+            self._verification_digest(plan, result)
             for entry in result.evidence or []:
                 if isinstance(entry, dict) and entry.get("kind") == "screenshot" and entry.get("path"):
                     path = os.path.join(self._out_dir, entry["path"]) if self._out_dir else entry["path"]
                     self._record("img", _line(f"screenshot {printable(path)}"))
+
+    def _verification_digest(self, plan, result) -> None:
+        """A short account of how the finding was verified, under its done line: the Idea, the
+        Test and the Result in plain words (verify/narrative.py). The verdict is the done line
+        above, so it is not repeated. Built from agent-log.jsonl; never fails a run."""
+        if not self._out_dir or result.verdict == "not-attempted":
+            return
+        try:
+            from .verify.narrative import load_passes, narrative_console
+
+            passes = load_passes(os.path.join(self._out_dir, "agent-log.jsonl")).get(plan.id) or []
+            index = len(self._group_verdicts.get(plan.id, [])) - 1      # this finish, among the finding's passes
+            records = passes[index] if 0 <= index < len(passes) else (passes[-1] if passes else None)
+            r = {"verdict": result.verdict, "class": getattr(plan, "cls", None), "proof": result.proof,
+                 "poc": result.poc, "rationale": result.rationale, "observations": result.observations,
+                 "finding_ref": {"id": plan.id, "path": getattr(plan, "path", None)}}
+            lines = narrative_console(r, records)
+        except Exception:                           # the digest is a convenience; never break the run for it
+            return
+        if not lines:
+            return
+        self._record("·", _line(("how the verification went", "muted")))
+        for label, text in lines:
+            self._record("·", [(f"{label:<7}", "muted"), (" ",), (_clip(self._text(text), 200),)], hang=8)
 
     @contextmanager
     def paused(self):
@@ -1050,8 +1077,17 @@ class RunProgress:
         share = f"{round(100 * done / self.runs)}%" if self.runs else ""
         if done >= self.runs:
             return share, duration(elapsed), ""
+        if done != self._seen_done:
+            self._seen_done, self._seen_done_at = done, now
         remaining = self._remaining_time() if self._remaining_time is not None else None
-        estimate = elapsed / done * (self.runs - done) if done else None
+        # The mean time of the finished runs, not elapsed / done: that counts the run under test as time the
+        # finished ones took, so LEFT grew while a run went on and fell back each time one finished. The run
+        # under test has already used the time since the last one finished; once it outlasts the mean, LEFT
+        # holds at what the runs after it are expected to take.
+        estimate = None
+        if done:
+            mean, left_runs = (self._seen_done_at - self.started) / done, self.runs - done
+            estimate = max(mean * left_runs - (now - self._seen_done_at), mean * (left_runs - 1))
         if estimate is not None and (remaining is None or estimate <= remaining):
             left = _minutes(estimate) if estimate < 60 else "~" + _minutes(estimate)
         else:

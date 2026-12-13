@@ -65,6 +65,23 @@ def test_durations_read_like_the_analyzer():
     assert [duration(s) for s in (0, 45, 185, 3725)] == ["0s", "45s", "3m05s", "1h02m"]
 
 
+def test_time_left_counts_down_while_a_run_goes_on_rather_than_up():
+    """LEFT is the mean time of the finished runs for each run still to come, less what the run under test has
+    already used; it held elapsed / done, which grew with every second of the run under test."""
+    clock = Clock()
+    progress = RunProgress(io.StringIO(), model="m", remaining_time=lambda: 7200, clock=clock, env={})
+    progress.begin([_plan("T-1"), _plan("T-2"), _plan("T-3"), _plan("T-4"), _plan("T-5")])
+    clock.now += 600
+    progress.runs_done = 1                                  # one run took 10 minutes; four to come
+    assert progress._run(clock.now)[2] == "~40m"
+    clock.now += 240
+    assert progress._run(clock.now)[2] == "~36m"            # the run under test has used 4 of its 10 minutes
+    clock.now += 600
+    assert progress._run(clock.now)[2] == "~30m"            # it outlasts the mean: the three after it remain
+    progress.runs_done = 2                                  # it finished after 14 minutes: a mean of 12
+    assert progress._run(clock.now)[2] == "~36m"
+
+
 def test_off_a_terminal_each_event_is_one_plain_grid_line():
     out, clock = io.StringIO(), Clock()
     progress = RunProgress(out, model="claude-sonnet-5-5", remaining_time=lambda: 1740, clock=clock, env={})
