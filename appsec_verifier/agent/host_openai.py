@@ -60,6 +60,7 @@ class OpenAIHost:
     label = "OpenAI API"
     profile = "codex"
     api_billing = True      # costs are shown without --show-costs
+    effort = REASONING_EFFORT   # fixed, not chosen per run; shown and recorded as for the agent CLIs
 
     def __init__(self, *, model: str, prices: dict, api_key: str, post=_post, get=_get):
         self.model, self.prices, self._key, self._post, self._get = model, prices, api_key, post, get
@@ -134,7 +135,7 @@ class OpenAIHost:
                   for image in images)]}],
             "store": False,
             "max_output_tokens": MAX_OUTPUT_TOKENS,
-            "reasoning": {"effort": REASONING_EFFORT},
+            "reasoning": {"effort": self.effort},
             "text": {"format": {"type": "json_schema", "name": "verification_step", "strict": True,
                                 "schema": schema if schema is not None else STEP_SCHEMA}},
         }

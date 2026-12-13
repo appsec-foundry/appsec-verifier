@@ -656,6 +656,19 @@ def test_the_settings_explain_the_colours_of_the_results_before_the_first_findin
         assert st(text, role) in legend, text
 
 
+def test_the_settings_show_model_and_effort_in_a_row_of_their_own():
+    """As the Analyzer's Models row: the model and the effort sent, apart from profile, runtime and login."""
+    from appsec_verifier.limits import Limits
+
+    plans = [_plan("xss", Endpoint("GET", "/x", None))]
+    for effort, model_row in (("low", "m · effort low"), (None, "m")):
+        info = {"profile": "claude", "model": "m", "effort": effort, "runtime": "Claude CLI 2", "auth": "login"}
+        rows = {row.split(":", 1)[0].strip(): row.split(":", 1)[1].strip()
+                for row in cli._verify_settings(cli.Style(False), "a.yaml", "http://t", {}, plans, Limits(), True,
+                                                True, info) if row.lstrip().startswith(("Profile", "Model"))}
+        assert rows["Profile"] == "claude · Claude CLI 2 · login" and rows["Model"] == model_row
+
+
 def test_preflight_shows_the_plan_of_an_intrusive_run_when_asked(tmp_path, monkeypatch, capsys):
     """`preflight --allow-intrusive` plans as `verify --allow-intrusive` would: T-2 names only a POST."""
     import yaml
