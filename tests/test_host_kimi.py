@@ -100,7 +100,8 @@ def test_images_go_as_data_urls():
 def test_cache_hits_are_priced_without_double_counting(usage, expected):
     reply = _host(post=lambda *a: (200, _response(usage=usage))).call("s", "p", 10, _budget())
     assert reply.error is None and reply.usd == pytest.approx(expected / 1e6)
-    assert sum(reply.usage[k] for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")) == 1000
+    keys = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
+    assert sum(reply.usage[k] for k in keys) == 1000
 
 
 def test_cache_writes_are_charged_at_the_write_rate():
@@ -232,8 +233,10 @@ def test_every_listed_model_is_selectable():
 def test_an_own_catalog_adds_models_and_replaces_prices(tmp_path):
     own = tmp_path / "kimi.yaml"
     own.write_text("aliases: {next: kimi-k4}\nmodels:\n"
-                   "  kimi-k4: {input_usd_per_million: 5, output_usd_per_million: 25, cache_read_usd_per_million: 0.5}\n"
-                   "  kimi-k3: {input_usd_per_million: 1, output_usd_per_million: 2, cache_read_usd_per_million: 0.1}\n")
+                   "  kimi-k4: {input_usd_per_million: 5, output_usd_per_million: 25,"
+                   " cache_read_usd_per_million: 0.5}\n"
+                   "  kimi-k3: {input_usd_per_million: 1, output_usd_per_million: 2,"
+                   " cache_read_usd_per_million: 0.1}\n")
     env = {**ENV, "KIMI_MODEL_CATALOG": str(own)}
     assert KimiHost.resolve(model="next", environ=env).model == "kimi-k4"
     assert KimiHost.resolve(model="kimi-k3", environ=env).prices["output_usd_per_million"] == 2
