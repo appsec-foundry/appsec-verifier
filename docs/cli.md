@@ -231,7 +231,7 @@ The identities file lists the test accounts by role name and says how each one s
 
 | `method` | How the account signs in |
 | --- | --- |
-| `form` | an HTML login form, or a JSON login that returns a token, at `login_url` |
+| `form` | an HTML login form, or a JSON login that returns a token, at `login_url`; a token goes as header and as cookie |
 | `bearer` | a token from the variable `token_env` |
 | `basic` | HTTP Basic with `username_env` and `password_env` |
 | `session` | headers copied from a signed-in browser, such as a cookie or an API key |
@@ -268,6 +268,8 @@ identities:
 
 Before the run the Verifier checks that every variable the file names is set. In a terminal it asks for a missing value without showing it and keeps it only for that run. To keep a password out of your shell history, set it with `read -rs VERIFIER_CUST_A_PASS && export VERIFIER_CUST_A_PASS`. A secret manager can set the variables for a single command, for example `op run --env-file=verifier.env -- appsec-verifier verify …`.
 
+A token a `form` login returns is sent the way the application's own browser client keeps it: as `Authorization: Bearer` and as a cookie named after the JSON field that held it, such as `token`, together with the cookies the login set. Some routes read only that cookie. `token_cookie: NAME` names another cookie, `token_cookie: false` sends the header only.
+
 After the confirmation each account signs in once, and a failed login stops the run. A `bearer`, `basic` or `session` account is checked against the target only when it names a `check_url`. Sessions with a known expiry are renewed shortly before they expire. Copied sessions cannot be renewed.
 
 For the OIDC methods the `issuer` is usually enough, because the Verifier reads the other endpoints from the provider's discovery document. Every endpoint must be the target or an `auth_hosts` entry of the scope. A browser sign-in needs a client at your identity provider that allows a redirect to `http://127.0.0.1` and issues tokens the application's API accepts. An application that keeps its own session cookie after the SSO sign-in needs [`--browser-login`](#sign-in-in-a-browser), `session` or a login program instead.
@@ -285,7 +287,7 @@ appsec-verifier ./appsec-assessment.yaml --target http://localhost:3000 \
   --account jim@juice-sh.op --account bender@juice-sh.op=VERIFIER_BENDER_PASS --admin-account admin@juice-sh.op
 ```
 
-`=VARIABLE` names the environment variable that holds the password. Without it the password is asked for and not shown. The accounts sign in at `--login-url`, or else at the login the assessment names, or else at the login form the target URL leads to; the run settings show which before you confirm. The model knows the accounts as `account-1`, `account-2` and `admin-1`.
+`=VARIABLE` names the environment variable that holds the password. Without it the password is asked for and not shown. The accounts sign in at `--login-url`, or else at the login the assessment names, or else at the login form the target URL leads to; the run settings show which before you confirm. A token the login returns is sent as header and as cookie, as with `form` in an identities file. The model knows the accounts as `account-1`, `account-2` and `admin-1`.
 
 `--account` cannot be combined with `--identities` or `--browser-login`. The same user name given twice stops the run, because an access-control proof needs independent accounts. User names stay visible in the report and in your shell history.
 

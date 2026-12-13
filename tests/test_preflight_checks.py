@@ -520,8 +520,9 @@ def test_preflight_passes_and_prints_json_without_secrets(run, capsys):
     out, err = capsys.readouterr()
     result = json.loads(out)
     assert result["ok"] and result["verification"] == "not_run"
-    assert [c["check"] for c in result["checks"]] == ["Assessment", "Scope", "Identities", "Test plan", "Model",
-                                                      "Target", "alice"]
+    assert [c["check"] for c in result["checks"]] == ["Assessment", "Scope", "Identities", "Login token", "Test plan",
+                                                      "Model", "Target", "alice"]
+    assert result["checks"][3]["message"].startswith("alice: a token the login returns is sent as Authorization")
     assert "shop · 2026-11-01 · 1 findings: 1 dynamic" in result["checks"][0]["message"]
     assert SECRET not in out + err and "T0K3N" not in out + err
     assert [c[0] for c in run.target.calls] == ["GET", "GET", "POST"] and run.host.calls == []  # target, login

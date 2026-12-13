@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import selectors
 import signal
 import subprocess
@@ -32,6 +31,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from .sessions import COOKIE_NAME as _COOKIE_NAME
+from .sessions import COOKIE_VALUE as _COOKIE_VALUE
 from .sessions import AuthError, header_problem
 
 MAX_OUTPUT_BYTES = 64 * 1024
@@ -40,8 +41,6 @@ MAX_TIMEOUT_S = 900
 # The model providers' credentials; a login program has no use for them (VER-017).
 MODEL_CREDENTIALS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "OPENAI_API_KEY",
                      "CODEX_API_KEY", "COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN", "MOONSHOT_API_KEY")
-_COOKIE_NAME = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,128}$")
-_COOKIE_VALUE = re.compile(r'^[\x21\x23-\x2B\x2D-\x3A\x3C-\x5B\x5D-\x7E]*$')   # RFC 6265 cookie-octet
 
 
 def program_env(environ) -> dict:

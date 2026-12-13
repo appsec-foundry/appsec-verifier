@@ -72,9 +72,9 @@
     "semantic_hash": "a7ddc37ca69da1bdaa39a06bccd083d9"
   },
   "appsec_verifier/agent/experiments.py": {
-    "mtime": 1797062277.1717265,
-    "seen": 1797081263.2133305,
-    "ast_hash": "fe0a69fd7d7f0b3c3fea1ea3fa406a9c",
+    "mtime": 1797145983.9848704,
+    "seen": 1797146167.943892,
+    "ast_hash": "2ef001de768d727b335aa4d975e4ddb2",
     "semantic_hash": ""
   },
   "appsec_verifier/agent/host_anthropic.py": {
@@ -114,9 +114,9 @@
     "semantic_hash": ""
   },
   "appsec_verifier/agent/loop.py": {
-    "mtime": 1797062277.1717265,
-    "seen": 1797081263.2133398,
-    "ast_hash": "bb918305ccdd8224da673d32221d66e1",
+    "mtime": 1797145983.9856205,
+    "seen": 1797146167.9440076,
+    "ast_hash": "1f259ef1d4e67d005314f04e8e86b101",
     "semantic_hash": ""
   },
   "appsec_verifier/agent/path_inputs.py": {
@@ -138,8 +138,8 @@
     "semantic_hash": ""
   },
   "appsec_verifier/agent/prompts.py": {
-    "mtime": 1797062277.1717265,
-    "seen": 1797081263.2133443,
+    "mtime": 1797146096.088997,
+    "seen": 1797146167.94406,
     "ast_hash": "4bae349398bcd79bd9d2e31d4eb298ae",
     "semantic_hash": ""
   },
@@ -222,15 +222,15 @@
     "semantic_hash": "6b042ccae64fc5d560f1a137893c691e"
   },
   "appsec_verifier/auth/program.py": {
-    "mtime": 1797142135.997027,
-    "seen": 1797143715.9700208,
-    "ast_hash": "66d24435d059c8682c4452f9a0a67049",
+    "mtime": 1797145514.4377344,
+    "seen": 1797145787.907983,
+    "ast_hash": "f01a59e79b37d1509cd19608ed918363",
     "semantic_hash": ""
   },
   "appsec_verifier/auth/sessions.py": {
-    "mtime": 1797062277.176121,
-    "seen": 1797081263.2133596,
-    "ast_hash": "072e2bf8f5d3eb4f9361d7a9d1a838a4",
+    "mtime": 1797145776.066442,
+    "seen": 1797145787.9079852,
+    "ast_hash": "4baab90434380614ccf9e0545875c3ef",
     "semantic_hash": ""
   },
   "appsec_verifier/budget_prompt.py": {
@@ -240,9 +240,9 @@
     "semantic_hash": "ebb5c7f4af26eae626715b01eb45f7d9"
   },
   "appsec_verifier/cli.py": {
-    "mtime": 1797142135.997027,
-    "seen": 1797143715.9700518,
-    "ast_hash": "f584c3dcc41641edf8b0b8a63130fe0d",
+    "mtime": 1797145514.4381716,
+    "seen": 1797145787.9080036,
+    "ast_hash": "0bed0b967e1ee4cb39e4d84c58038a73",
     "semantic_hash": ""
   },
   "appsec_verifier/endpoints.py": {
@@ -630,10 +630,10 @@
     "semantic_hash": "a915652ec090af03ed85190553e2a305"
   },
   "schemas/identities.schema.yaml": {
-    "mtime": 1797062277.4095237,
-    "seen": 1797081263.213446,
-    "ast_hash": "b64b83c2adffcf52dad957bdaf8ced33",
-    "semantic_hash": "b64b83c2adffcf52dad957bdaf8ced33"
+    "mtime": 1797145514.4389033,
+    "seen": 1797145787.9094808,
+    "ast_hash": "8cc3679b4f0a1fe156a0a429f5ddb59e",
+    "semantic_hash": ""
   },
   "schemas/scope.schema.yaml": {
     "mtime": 1797062277.4095237,
@@ -678,10 +678,10 @@
     "semantic_hash": ""
   },
   "tests/test_accounts.py": {
-    "mtime": 1797062277.4100962,
-    "seen": 1797081263.2134604,
-    "ast_hash": "b1e8dbb73adc02844417ca61a4c5f4f3",
-    "semantic_hash": "b1e8dbb73adc02844417ca61a4c5f4f3"
+    "mtime": 1797145529.5161395,
+    "seen": 1797145787.9097602,
+    "ast_hash": "64f80977e96b161dd991e1f8f933d45e",
+    "semantic_hash": ""
   },
   "tests/test_actionlog.py": {
     "mtime": 1797062277.4100962,
@@ -720,10 +720,10 @@
     "semantic_hash": "2cbf49332eef35cab04fce3aa1fb5143"
   },
   "tests/test_auth.py": {
-    "mtime": 1797062277.4100962,
-    "seen": 1797081263.213467,
-    "ast_hash": "b7970db6f555e386d750f88d434c3f4d",
-    "semantic_hash": "b7970db6f555e386d750f88d434c3f4d"
+    "mtime": 1797145514.4391665,
+    "seen": 1797145787.9098494,
+    "ast_hash": "56d585d43d7b341eead930bc11a97d9d",
+    "semantic_hash": ""
   },
   "tests/test_auth_flows.py": {
     "mtime": 1797062277.4100962,
@@ -822,10 +822,10 @@
     "semantic_hash": ""
   },
   "tests/test_existing_record.py": {
-    "mtime": 1797062277.4112728,
-    "seen": 1797081263.2134862,
-    "ast_hash": "ce31997928bc1b0eec2252b4fe61b2c3",
-    "semantic_hash": "ce31997928bc1b0eec2252b4fe61b2c3"
+    "mtime": 1797146020.6329942,
+    "seen": 1797146167.9465454,
+    "ast_hash": "ff3539ffb444fbfad5029a204c47ec00",
+    "semantic_hash": ""
   },
   "tests/test_experiments.py": {
     "mtime": 1797062277.4112728,
@@ -864,9 +864,9 @@
     "semantic_hash": ""
   },
   "tests/test_html_login.py": {
-    "mtime": 1797062277.4112728,
-    "seen": 1797081263.2134957,
-    "ast_hash": "6e09b0377cee8a6c70575bb240c547ef",
+    "mtime": 1797145514.439268,
+    "seen": 1797145787.9102504,
+    "ast_hash": "11c28580c9643f0dcec12d7943602b86",
     "semantic_hash": ""
   },
   "tests/test_http_guard.py": {
@@ -954,10 +954,10 @@
     "semantic_hash": "eb2e21d21d47c9b058e24ffae49756d8"
   },
   "tests/test_preflight_checks.py": {
-    "mtime": 1797062277.4152727,
-    "seen": 1797081263.2135134,
-    "ast_hash": "4d106fec482cb03d8f25e7a78c982d54",
-    "semantic_hash": "4d106fec482cb03d8f25e7a78c982d54"
+    "mtime": 1797145587.9712417,
+    "seen": 1797145787.9104931,
+    "ast_hash": "ec393776060b127350dde76ff3e7e77c",
+    "semantic_hash": ""
   },
   "tests/test_prerequisites.py": {
     "mtime": 1797062277.4152727,
@@ -1146,9 +1146,9 @@
     "semantic_hash": "c551edc2748155aabaa4869e1d068b61"
   },
   "docs/cli.md": {
-    "mtime": 1797143600.210407,
-    "seen": 1797143715.9725828,
-    "ast_hash": "7f70d9fea892884b3c59b1be45683d22",
+    "mtime": 1797145667.6321208,
+    "seen": 1797145787.9109993,
+    "ast_hash": "b79cf2607c962705f80202310d60ff35",
     "semantic_hash": ""
   },
   "docs/container.md": {
@@ -1158,9 +1158,9 @@
     "semantic_hash": ""
   },
   "docs/how-verification-works.md": {
-    "mtime": 1797142136.0010269,
-    "seen": 1797143715.9726093,
-    "ast_hash": "cad4ba93cd3c2551c642a4bdcbbc5949",
+    "mtime": 1797146096.1145196,
+    "seen": 1797146167.9474678,
+    "ast_hash": "dce77b9c212d7b853698732308bd8e77",
     "semantic_hash": ""
   },
   "docs/internal/analysis/access-control-proofs-handover-2026-11-22.md": {
@@ -1242,9 +1242,9 @@
     "semantic_hash": "3b7cefffabdef5948d3557565fe68361"
   },
   "docs/specification.md": {
-    "mtime": 1797143600.209988,
-    "seen": 1797143715.9730248,
-    "ast_hash": "237df17d42a0a32421ece3287ba1874a",
+    "mtime": 1797145683.9177241,
+    "seen": 1797145787.911507,
+    "ast_hash": "8fa2ce6cd636b54bfa0b1a9fbaead2f9",
     "semantic_hash": ""
   },
   "examples/dvwa/security-assessment.md": {
@@ -1272,9 +1272,9 @@
     "semantic_hash": "3ffb862c12b430728d99ae27d9658ed2"
   },
   "requirements.md": {
-    "mtime": 1797143600.2109487,
-    "seen": 1797143715.9731483,
-    "ast_hash": "855742b20bff3ea5f88419a087abe0bc",
+    "mtime": 1797145667.6286125,
+    "seen": 1797145787.911636,
+    "ast_hash": "1133261ae872984f7a226106d461ccf9",
     "semantic_hash": ""
   },
   "specs/changes/evidence-review/proposal.md": {
@@ -1902,9 +1902,9 @@
     "semantic_hash": ""
   },
   "e2e/juice_effort_poc.sh": {
-    "mtime": 1797142167.030231,
-    "seen": 1797143715.9707778,
-    "ast_hash": "49be38c9733204781c602725979a4ab8",
+    "mtime": 1797145683.9191332,
+    "seen": 1797145787.9088526,
+    "ast_hash": "52303338dedae2f73fba259121ec021e",
     "semantic_hash": ""
   },
   "e2e/juice_seed.py": {
@@ -1953,6 +1953,42 @@
     "mtime": 1797143947.6204445,
     "seen": 1797143957.6380115,
     "ast_hash": "49c3dd5f743854814f81c2b40975067b",
+    "semantic_hash": ""
+  },
+  "e2e/juice-cookie-identities.yaml": {
+    "mtime": 1797144158.1966763,
+    "seen": 1797144237.6814127,
+    "ast_hash": "58c7fce687c3c7747f1cdee37053d155",
+    "semantic_hash": ""
+  },
+  "e2e/juice_login.py": {
+    "mtime": 1797144158.196344,
+    "seen": 1797144237.6814167,
+    "ast_hash": "193b303dfacdc80fab2bbe1a470f5850",
+    "semantic_hash": ""
+  },
+  "e2e/run_trace.py": {
+    "mtime": 1797145173.0309396,
+    "seen": 1797145246.9870794,
+    "ast_hash": "13d017bfdca9ca1df441440ad2be0cca",
+    "semantic_hash": ""
+  },
+  "docs/internal/analysis/session-cookie-measurement-2026-12-13.md": {
+    "mtime": 1797145236.8809662,
+    "seen": 1797145246.9893842,
+    "ast_hash": "9b62152156bd0a454ac56866532bd1be",
+    "semantic_hash": ""
+  },
+  "docs/internal/analysis/session-cookie-ver-draft-2026-12-13.md": {
+    "mtime": 1797145683.9187315,
+    "seen": 1797145787.9114382,
+    "ast_hash": "c39fad1049f9fec17c515f204ac6f586",
+    "semantic_hash": ""
+  },
+  "tests/test_token_cookie.py": {
+    "mtime": 1797145648.4249809,
+    "seen": 1797145787.9108357,
+    "ast_hash": "7d3a0b391046f6668d6010d4474d6493",
     "semantic_hash": ""
   }
 }

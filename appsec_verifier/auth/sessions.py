@@ -131,7 +131,12 @@ def _bearer_token(headers: dict) -> str | None:
     return token.strip() if scheme.lower() == "bearer" and token.strip() else None
 
 
-def _extract_token(resp) -> str | None:
+COOKIE_NAME = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,128}$")
+COOKIE_VALUE = re.compile(r'^[\x21\x23-\x2B\x2D-\x3A\x3C-\x5B\x5D-\x7E]*$')   # RFC 6265 cookie-octet
+
+
+def _extract_token(resp) -> tuple[str, str] | None:
+    """The token of a login answer and the name of the JSON member that held it, or None."""
     try:
         body = resp.json()
     except Exception:
@@ -140,11 +145,27 @@ def _extract_token(resp) -> str | None:
         return None
     for key in ("access_token", "token", "id_token", "jwt"):
         if body.get(key):
-            return str(body[key])
+            return str(body[key]), key
     nested = body.get("authentication")
     if isinstance(nested, dict) and nested.get("token"):
-        return str(nested["token"])
+        return str(nested["token"]), "token"
     return None
+
+
+def token_session(token: str, member: str, cookies: dict, auth: dict) -> Session:
+    """A form login's token sent as a browser client of the target keeps it (VER-028): as `Authorization: Bearer`
+    and as a cookie named after the JSON member that held it, or `auth.token_cookie`, unless that is false, with
+    the cookies set during the login. A cookie the login set under that name keeps the target's value. A token
+    that cannot be a cookie value, or cookies that cannot form a Cookie header, leave the header alone."""
+    headers = {"Authorization": f"Bearer {token}"}
+    jar = dict(cookies)
+    name = auth.get("token_cookie", member)
+    if isinstance(name, str) and COOKIE_NAME.match(name) and COOKIE_VALUE.match(token) and token:
+        jar.setdefault(name, token)
+    cookie = "; ".join(f"{n}={v}" for n, v in jar.items())
+    if cookie and not header_problem("Cookie", cookie):
+        headers["Cookie"] = cookie
+    return Session(headers)
 
 
 def _json(resp) -> dict:
@@ -617,11 +638,12 @@ class SessionManager:
         return session
 
     def _form_login(self, auth: dict) -> Session:
-        """Where `login_url` serves an HTML login form, submit it as a browser does and take the token the login
-        returns or else the cookies it sets; otherwise POST the user name and password as JSON and take the token
-        (VER-028, VER-041). With `login_from_target` (VER-041), `login_url` is the target URL, the login form is
-        the one it shows or redirects to, and the form may send the password to any address on that origin;
-        `login_url` becomes the page found. `auth` keeps the field names the HTML form used."""
+        """Where `login_url` serves an HTML login form, submit it as a browser does and take the cookies the login
+        sets and the token it returns; otherwise POST the user name and password as JSON and take the token. A
+        token goes as header and as cookie, with the login's cookies (`token_session`, VER-028, VER-041). With
+        `login_from_target` (VER-041), `login_url` is the target URL, the login form is the one it shows or
+        redirects to, and the form may send the password to any address on that origin; `login_url` becomes the
+        page found. `auth` keeps the field names the HTML form used."""
         from . import html_login
 
         login_url, found = auth.get("login_url"), bool(auth.get("login_from_target"))
@@ -642,10 +664,11 @@ class SessionManager:
             resp = self._http.request("POST", login_url, {"Accept": "application/json"},
                                       purpose="auth", json={user[0]: user[1], password[0]: password[1]})
             self._observe_cookies(resp, "POST", login_url)
-            token = _extract_token(resp)
-            if not token:
+            html_login.keep_cookies(resp, cookies, self._clock())
+            found_token = _extract_token(resp)
+            if not found_token:
                 raise AuthError(f"form login did not return a recognisable token (HTTP {resp.status_code})")
-            return self._with_token_facts(Session({"Authorization": f"Bearer {token}"}))
+            return self._with_token_facts(token_session(*found_token, cookies, auth))
         if form.method != "post":
             raise AuthError("form login: the login form sends GET, which would put the password in the URL")
         action = urljoin(page_url, form.action) if form.action else page_url
@@ -654,7 +677,8 @@ class SessionManager:
                             "and credentials go only to login_url")
         data, auth["username_field"], auth["password_field"] = html_login.submission(form, user, password)
         resp, landed = self._exchange("POST", action, cookies, data=data)
-        token = _extract_token(resp)
+        found_token = _extract_token(resp)
+        token = found_token[0] if found_token else None
         headers = {"Authorization": f"Bearer {token}"} if token else {}
         if not token and not 200 <= resp.status_code < 300:
             raise AuthError(f"form login: the login form was answered HTTP {resp.status_code}")
@@ -663,8 +687,8 @@ class SessionManager:
         self._check_target(page_url, landed, cookies, headers)
         if found:
             auth["login_url"] = page_url          # renewals start at the page found
-        if token:
-            return self._with_token_facts(Session(headers))
+        if found_token:
+            return self._with_token_facts(token_session(*found_token, cookies, auth))
         cookie = "; ".join(f"{name}={value}" for name, value in cookies.items())
         problem = header_problem("Cookie", cookie) if cookie else "the login set no cookie"
         if problem:

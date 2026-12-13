@@ -489,6 +489,14 @@ class AgentProbe:
 
                     if needs := _proof_needs(self.cls, governing_plan(history)[1]):
                         feedback["needs"] = needs
+                    if self.cls == "access-control":
+                        from .experiments import existing_citation
+
+                        # VER-043: every cited step the existing-record proof cannot count, and whether it holds
+                        # without them, since the check names only the first.
+                        if hint := existing_citation(ctx, history, verdict.get("proof_steps"),
+                                                     verdict.get("verdict")):
+                            feedback["citation"] = hint
                     if self.cls == "injection" and result.proof.get("claimed") in ("not-reproducible",
                                                                                    "blocked-by-control"):
                         from .proof import negative_ready

@@ -84,7 +84,8 @@ def test_form_login_posts_json_to_login_url_and_returns_only_token():
         "username_field": "email", "username_env": "AU", "password_env": "AP"}}
     mgr, tr = _mgr([ident], {"AU": "a@x.test", "AP": "secretpw"})
     headers = mgr.headers_for("a")
-    assert headers == {"Authorization": "Bearer FORMTOK7f3a"}           # only the token travels onward
+    # only the token travels onward, as header and as the cookie the target's client keeps (VER-028)
+    assert headers == {"Authorization": "Bearer FORMTOK7f3a", "Cookie": "token=FORMTOK7f3a"}
     (page, page_url, _, page_kw), (method, url, _, kw) = tr.calls    # the page holds no login form: a JSON login
     assert page == "GET" and page_url == url and not {"json", "data"} & page_kw.keys()
     assert method == "POST" and url == "https://app.example.com/rest/user/login"
