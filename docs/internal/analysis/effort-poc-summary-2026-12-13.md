@@ -83,6 +83,15 @@ compare the levels with each other.
    (one finding) does not justify it.
 4. **No effort per call kind or weakness class.** The data does not support it.
 
+## Draft wording (for the maintainer; nothing applied)
+
+1. VER-023, last sentence: "The operator can set the reasoning effort of an agent CLI profile for one run; without
+   it the profile's documented effort applies: `low` for `claude`, `medium` for `codex-cli` and `copilot-cli`."
+2. VER-023, after "an API with a key.": "The `claude` profile uses `claude-sonnet-5` unless `--model` names another."
+3. `docs/cli.md`, Model and costs (documentation only, no VER item): "A finding that stays `inconclusive` may get
+   further with `--effort high`: re-run it with `--only`. It costs about twice as much and takes about two and a half
+   times as long."
+
 ## Limits of this PoC
 
 - 8 findings in one application, 2 rounds: a single differing verdict is noise. Four findings could not be confirmed
