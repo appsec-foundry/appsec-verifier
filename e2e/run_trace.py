@@ -33,7 +33,7 @@ def trace(run: Path, ids: set[str] | None) -> None:
             what = e.get("tool") or f"VERDICT {e.get('verdict')}"
             detail = str(res.get("error") or res.get("reason") or "")[:160]
             note = str(e.get("note") or e.get("rationale") or "")[:200]
-            print(f"  {e['step']:>2} {what} {a.get('method', '')} {a.get('path', '')} as={a.get('role', '-')} "
+            print(f"  {str(e.get('step')):>4} {what} {a.get('method', '')} {a.get('path', '')} as={a.get('role', '-')} "
                   f"-> {res.get('status', '')} {res.get('length', '')} {detail} | {note}")
     print()
 
