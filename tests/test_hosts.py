@@ -1341,3 +1341,14 @@ def test_the_chosen_effort_reaches_the_host_and_the_run_record(monkeypatch):
     host2, _ = _claude([])
     monkeypatch.setattr(ClaudeHost, "resolve", classmethod(lambda cls, **kw: host2))
     assert profiles.resolve("claude", environ={})[1]["effort"] == "low"
+
+
+def test_the_codex_api_profile_names_the_effort_it_sends():
+    """The OpenAI API host sent `medium` without saying so; the run settings and the record now show it."""
+    sent = []
+    host = OpenAIHost(model="gpt-6.1-sol", prices={"input_usd_per_million": 1, "output_usd_per_million": 1},
+                      api_key="k", post=lambda url, headers, body, timeout: (sent.append(body),
+                                                                             (200, _openai_response(
+                                                                                 _wire("http_request", path="/x"))))[1])
+    host.call("s", "p", 10, _ctx().budget)
+    assert sent[0]["reasoning"] == {"effort": host.effort} and host.effort == "medium"

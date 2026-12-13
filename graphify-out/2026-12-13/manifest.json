@@ -240,9 +240,9 @@
     "semantic_hash": "ebb5c7f4af26eae626715b01eb45f7d9"
   },
   "appsec_verifier/cli.py": {
-    "mtime": 1797145514.4381716,
-    "seen": 1797145787.9080036,
-    "ast_hash": "0bed0b967e1ee4cb39e4d84c58038a73",
+    "mtime": 1797146713.597019,
+    "seen": 1797146885.2931442,
+    "ast_hash": "bd15ad668e7443e5bdc60c850d7e1296",
     "semantic_hash": ""
   },
   "appsec_verifier/endpoints.py": {
@@ -450,9 +450,9 @@
     "semantic_hash": "66bba2865d191b90930130ec57295c70"
   },
   "appsec_verifier/verify/report.py": {
-    "mtime": 1797143552.9091816,
-    "seen": 1797143715.9705555,
-    "ast_hash": "07751e4c5093e5d3bbe3b1ca92577955",
+    "mtime": 1797146802.8246427,
+    "seen": 1797146885.2936692,
+    "ast_hash": "d6ad3fa0be62c500d266f713902f9f39",
     "semantic_hash": ""
   },
   "appsec_verifier/verify/runner.py": {
@@ -1650,9 +1650,9 @@
     "semantic_hash": ""
   },
   "e2e/gaps.py": {
-    "mtime": 1797062277.1970353,
-    "seen": 1797081263.2134094,
-    "ast_hash": "f0ca8aeafba6d8940cff34150916f2ee",
+    "mtime": 1797146713.597019,
+    "seen": 1797146885.2938836,
+    "ast_hash": "9778a9a81fb38de5a738ca76046fe2f9",
     "semantic_hash": ""
   },
   "e2e/pocs/idor-orders/app/app.py": {
@@ -1770,9 +1770,9 @@
     "semantic_hash": ""
   },
   "appsec_verifier/agent/host_kimi.py": {
-    "mtime": 1797142135.997027,
-    "seen": 1797143715.9697013,
-    "ast_hash": "85fdcf04b35c45538533048e46b29686",
+    "mtime": 1797146802.8229868,
+    "seen": 1797146885.292777,
+    "ast_hash": "1680ca62567c76012b0b4a52f92b4471",
     "semantic_hash": ""
   },
   "data/kimi-model-catalog.yaml": {
@@ -1788,9 +1788,9 @@
     "semantic_hash": ""
   },
   "e2e/model_probe.py": {
-    "mtime": 1797142136.013027,
-    "seen": 1797143715.9707823,
-    "ast_hash": "078c0475ce46fcb62dbf2d3c40aec770",
+    "mtime": 1797146817.1076372,
+    "seen": 1797146885.2939582,
+    "ast_hash": "2edb10e024cf05aa658f3f3b4bb3a2a1",
     "semantic_hash": ""
   },
   "tests/fixtures/full-run/juice-shop-20261209/analyzer-verification.json": {
@@ -1842,9 +1842,9 @@
     "semantic_hash": ""
   },
   "tests/test_host_kimi.py": {
-    "mtime": 1797142136.101027,
-    "seen": 1797143715.971881,
-    "ast_hash": "bd935de122cffcb4d81a7fc1ffd24c8d",
+    "mtime": 1797146802.8251345,
+    "seen": 1797146885.2951882,
+    "ast_hash": "80c4d272128ae9ca464788aa9af11152",
     "semantic_hash": ""
   },
   "docs/internal/analysis/effort-poc-handover-2026-12-12.md": {

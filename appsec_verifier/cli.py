@@ -82,7 +82,8 @@ _logo_shown = False
 _SEVERITIES = ("critical", "high", "medium", "low")
 # Facts whose value leads in a colour of its own; the others are bold.
 _FACT_ROLES = {"Assessment": "accent", "Target": "accent", "Base URL": "accent", "Report": "accent",
-               "Data": "accent", "Action log": "accent", "Annotated": "accent", "Profile": "agent"}
+               "Data": "accent", "Action log": "accent", "Annotated": "accent", "Profile": "agent",
+               "Model": "agent"}
 
 
 def _title(st: Style, mode: str) -> list[str]:
@@ -2121,9 +2122,10 @@ def _verify_settings(st, assessment, target, scope, sel, limits, safe, read_only
         ("Mode", "safe: only GET, HEAD and OPTIONS" if safe else
          f"intrusive · {'read-only' if read_only else 'state-changing'}", "ok" if safe else "warn"),
         # The profile's own check is not repeated: the pre-flight model test shows whether the model answers.
-        ("Profile", " · ".join(v for v in (*(agent_info.get(k) for k in ("profile", "model")),
-                                           agent_info.get("effort") and f"effort {agent_info['effort']}",
-                                           *(agent_info.get(k) for k in ("runtime", "auth"))) if v)),
+        ("Profile", " · ".join(v for v in (agent_info.get(k) for k in ("profile", "runtime", "auth")) if v)),
+        # As the Analyzer's Models row: the model, with the reasoning effort sent where the profile sends one.
+        ("Model", " · ".join(v for v in (agent_info.get("model"),
+                                         agent_info.get("effort") and f"effort {agent_info['effort']}") if v)),
         ("Limits", f"{cost} · ≤ {limits.max_calls} model calls · ≤ {limits.max_requests} requests · ≤ "
                    + (f"{seconds // 60} min" if seconds % 60 == 0 else f"{seconds} s") + f" · {rate}"),
         # VER-065: findings that may send write requests are tested alone, so an intrusive run tests one at a time.
