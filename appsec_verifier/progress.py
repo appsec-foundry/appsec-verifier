@@ -1,5 +1,5 @@
 """The progress of a `verify` run on the console, in the look of AppSec Analyzer (VER-005, VER-013, VER-015,
-VER-016, VER-017, VER-024, VER-026, VER-039, VER-042, VER-065, VER-066, VER-072, VER-073).
+VER-016, VER-017, VER-024, VER-026, VER-039, VER-042, VER-065, VER-066, VER-072, VER-073, VER-076).
 
 With --verbose each event is one grid entry, ``TIME  FINDING  EVENT  PROGRESS  ELAPSED  ETA  BUDGET  DETAIL``.
 FINDING is the finding under test with its position among the findings that get a probe. EVENT is
@@ -90,11 +90,12 @@ from .verify.report import (
     _ORDER,
     _VERDICT_LABEL,
     VERIFIED_VERDICTS,
+    _display_group,
     _first_sentence,
-    _overall,
     not_verified_text,
     why_not_confirmed,
 )
+from .verify.supporting import SUPPORTING, explanation
 
 UNITS_LABEL = "running"     # the ID column of the first row of findings under test (VER-026)
 SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
@@ -103,12 +104,12 @@ _ANSI = re.compile(r"\033\[[0-9;]*m")
 # the tested requests. A finding shown without exploit (VER-066) in the colour of a confirmed one, set apart by its
 # mark and, unlike every other verdict, not in bold, so a confirmed finding stands out more.
 _VERDICT_ROLES = {"confirmed": "critical", "shown-without-exploit": "critical", "not-reproducible": "muted",
-                  "blocked-by-control": "muted", "inconclusive": "warn", "not-attempted": "muted"}
+                  "blocked-by-control": "muted", SUPPORTING: "high", "inconclusive": "warn", "not-attempted": "muted"}
 # What a checked negative verdict's proof showed, on the proof line (VER-013).
 _NEGATIVE_SHOWN = {"blocked-by-control": "the application refused the attack",
                    "not-reproducible": "the attack showed no effect"}
 _VERDICT_MARKS = {"confirmed": "!", "shown-without-exploit": "◐", "not-reproducible": "○", "blocked-by-control": "⊘",
-                  "inconclusive": "?"}
+                  SUPPORTING: "?", "inconclusive": "?"}
 _EVENT_ROLES = {"start": "accent", "agent": "agent", "rating": "accent", "↻": "warn", "⚠": "warn"}
 _SEVERITIES = ("critical", "high", "medium", "low")
 _FURTHER = "Further variants of confirmed findings"     # the group after the categories (VER-026)
@@ -827,6 +828,11 @@ class RunProgress:
                 self._record("result", _line([(said, role, "bold"), *([(f": {shown}", role)] if shown else [])],
                                              where), role=role)
                 return
+            if result.supporting_evidence and result.verdict == "inconclusive":
+                self._record("result", [(_VERDICT_LABEL[SUPPORTING], "high", "bold"),
+                                        (" · " + explanation(result.supporting_evidence), "high")], role="high")
+                self._explained = True
+                return
             missing = proof.get("missing") if proof.get("checked") is False else None
             if isinstance(missing, list) and missing:
                 why = missing[0]                # what the proof check missed in a claimed confirmation
@@ -844,10 +850,12 @@ class RunProgress:
     def finished(self, plan, result, rating: dict | None = None) -> None:
         """The finding's verdict, marked and highlighted; with ``rating`` (VER-039) its change, if any."""
         verdict = printable(result.verdict)
-        label = _VERDICT_LABEL.get(verdict, verdict)      # as the report and the results at the end name it
-        role = _VERDICT_ROLES.get(verdict)
+        row = {"verdict": verdict, "supporting_evidence": result.supporting_evidence}
+        group = _display_group([row])
+        label = _VERDICT_LABEL.get(group, verdict)      # as the report and the results at the end name it
+        role = _VERDICT_ROLES.get(group)
         label += f" ({_clip(result.confidence, 10)})" if result.confidence else ""
-        mark = _VERDICT_MARKS.get(verdict)
+        mark = _VERDICT_MARKS.get(group)
         parts = [(f"{mark} {label}" if mark else label, *([role] if role else []),
                   *([] if verdict == "shown-without-exploit" else ["bold"]))]
         with self._lock:
@@ -873,7 +881,7 @@ class RunProgress:
             if self._testing:
                 self._completed.add(plan.id)
             self.runs_done += 1
-            self._group_verdicts.setdefault(plan.id, []).append(verdict)
+            self._group_verdicts.setdefault(plan.id, []).append(row)
             self._group_end = self._clock()
             if self._units is None:
                 self._completion = (self.runs_done, self._group_end)
@@ -1003,7 +1011,7 @@ class RunProgress:
         if self.detail != "verbose" or self._group in (None, _FURTHER) or not self._group_verdicts:
             return
         # A finding's result over its runs here, as the report gives it.
-        results = Counter(_overall([{"verdict": v} for v in verdicts]) for verdicts in self._group_verdicts.values())
+        results = Counter(_display_group(rows) for rows in self._group_verdicts.values())
         others = [v for v in (*_ORDER, *sorted(set(results) - set(_ORDER)))
                   if v not in VERIFIED_VERDICTS and results[v]]
         verified = sum(results[v] for v in VERIFIED_VERDICTS)

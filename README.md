@@ -97,7 +97,7 @@ Each finding gets one of these verdicts, shown by whether the weakness is verifi
 | `shown-without-exploit` | verified without exploit (red) | The target showed the weakness without an exploit, for example evaluated code whose result never returns. The proof was checked; it is not a confirmation and leaves the rating as it was. |
 | `not-reproducible` | not verified: not reproduced (grey) | Tested, but the weakness did not show. |
 | `blocked-by-control` | not verified: blocked by a control (grey) | A protection the static analysis could not see stopped the attack. |
-| `inconclusive` | undecided (yellow) | No decision, for example because a request failed, a limit was reached or the proof did not hold. |
+| `inconclusive` | undecided (yellow) or undecided · supporting evidence (orange) | Orange highlights a cross-account read worth reviewing. Whether both accounts were entitled to read the record remains open. |
 | `not-attempted` | not tested | Not testable against a running system (such as a hard-coded secret), or not reached because of a limit or an interruption. |
 
 ## Safety

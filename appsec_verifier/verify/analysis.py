@@ -1,4 +1,4 @@
-"""Offline accounting for one saved invocation (VER-074, VER-075)."""
+"""Offline accounting for one saved invocation (VER-074, VER-075, VER-076)."""
 
 from __future__ import annotations
 
@@ -18,7 +18,8 @@ from jsonschema.validators import validator_for
 from ..version_info import resource_root
 from .effort import PHASES, _reason
 from .narrative import _timestamp
-from .report import RUN_LIMITS, VERIFIED, _overall
+from .report import RUN_LIMITS, VERIFIED, _display_group, _overall
+from .supporting import SUPPORTING
 
 _MAX_BYTES = 64 * 1024 * 1024
 _LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
@@ -228,6 +229,9 @@ def _summary(rows):
         verdicts["not-attempted"] -= unsupported
         verdicts["unsupported or incomplete"] = unsupported
     yield "Verdicts  " + _counts(+verdicts)
+    supported = {fid for fid, group in groups.items() if _display_group(group) == SUPPORTING}
+    if supported:
+        yield f"Supporting evidence  {len(supported)} of {verdicts['inconclusive']} inconclusive"
     unstarted = Counter()
     for fid, group in groups.items():
         if fid in started:
@@ -269,7 +273,8 @@ def _summary(rows):
             by_verdict[row["verdict"]] += seconds
             variants.append(f"{row['result_id']} {seconds:.2f}s")
         total = f"{elapsed:.2f}s" if variants else "time unavailable" if fid in started else "unstarted"
-        details.append(f"{name}  {verdict} · {total}" + (" · " + ", ".join(variants) if variants else ""))
+        note = " · supporting evidence" if fid in supported else ""
+        details.append(f"{name}  {verdict}{note} · {total}" + (" · " + ", ".join(variants) if variants else ""))
 
     yield "Readiness  definite / started · verdicts among started · unstarted"
     for label, counts in matrix.items():

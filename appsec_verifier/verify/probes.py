@@ -1,7 +1,7 @@
 """The probe interface the verification agent drives per finding.
 
 A probe actively confirms or refutes exactly one finding against the running
-target (VER-008) and returns a ProbeResult. No probe is implemented yet, so
+target (VER-008) and returns a ProbeResult with optional supporting evidence (VER-076). No probe is implemented yet, so
 `default_registry()` is empty and dynamically verifiable findings are reported
 `not-attempted` (VER-024). Probes run through the injected, scope-confined HTTP
 client and must honour `ProbeContext.safe` (VER-030) and `read_only` (VER-014).
@@ -38,6 +38,7 @@ class ProbeResult:
     planning: list[dict] = field(default_factory=list)
     evidence_review: dict | None = None  # presentation quality, never a technical verdict (VER-042)
     technical_review: dict | None = None  # independent technical objections, never proof (VER-046)
+    supporting_evidence: dict | None = None  # report only (VER-076)
 
 
 # What a checked proof showed, per proof form the check accepts (agent/proof.py, proof_form): a phrase for the
