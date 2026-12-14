@@ -123,7 +123,7 @@ Ctrl-C stops a run. The finding under test ends `inconclusive`, and the report i
 
 ## What the results mean
 
-Each tested finding gets one verdict. The console and the report show it by whether the weakness is verified, in red, undecided, in yellow, or not verified, in grey, and the run explains these colours before the first finding. A negative verdict applies only to the requests that were tested: not verified does not mean the weakness is absent. For such a result the console and the report say where the assessment flagged the weakness, what the test showed, which requests it rests on and what it did not test.
+Each tested finding gets one verdict. The console and the report show it by whether the weakness is verified, in red, undecided, in yellow or orange, or not verified, in grey, and the run explains these colours before the first finding. A negative verdict applies only to the requests that were tested: not verified does not mean the weakness is absent. For such a result the console and the report say where the assessment flagged the weakness, what the test showed, which requests it rests on and what it did not test.
 
 | Verdict | Shown as | Meaning |
 | --- | --- | --- |
@@ -131,7 +131,7 @@ Each tested finding gets one verdict. The console and the report show it by whet
 | `shown-without-exploit` | verified without exploit (red) | The target showed the weakness without an exploit, and the Verifier's code checked that proof. It is not a confirmation and does not change the rating. |
 | `not-reproducible` | not verified: not reproduced (grey) | Tested, but the weakness did not show. |
 | `blocked-by-control` | not verified: blocked by a control (grey) | A protection the static analysis could not see stopped the attack. |
-| `inconclusive` | undecided (yellow) | No decision, for example because a request failed, a limit was reached or the proof did not hold. |
+| `inconclusive` | undecided (yellow) or undecided · supporting evidence (orange) | The test could not settle the finding. For orange results, check whether both accounts were entitled to read the same record. The report lists the observed steps, the missing evidence and a possible explanation. |
 | `not-attempted` | not tested | Not tested: the finding cannot be tested against a running application, the run lacked something it needs, or a limit or Ctrl-C ended the run first. |
 
 What counts as proof depends on the weakness. An XSS counts only when a marker script actually runs in the proof browser. An access-control finding needs a comparison in which another account, or a request without login, gets what it must not. An injection needs answers that follow true and false conditions the Verifier generates, or a database error that only the broken input causes. Code that is evaluated but returns no result can be shown without exploit: names no code can know make it fail, names the language always knows do not. The README's table [What it verifies](../README.md#what-it-verifies) lists every class, and the [specification](specification.md#proof-per-class-ver-009-to-ver-013) has the exact rules.
@@ -159,7 +159,7 @@ By default, `verify` shows compact progress and the outcome of each attempt. ELA
 | `rating` | the rating after verification differs from the Analyzer's |
 | `done` | the verdict, the time the finding took and, for a confirmed finding, a short explanation |
 
-`Results` groups tested findings by verdict, most severe first. Each undecided finding has a short reason. Untested findings are counted by reason, with missing prerequisites listed separately. Use `--verbose` for detailed results or `--print` for every variant with its full reason, even with `--quiet`. `Done` names the files and counts verdicts once per finding. `Coverage` shows how many scheduled findings started in this run. A partial run gives the reason. The [console and report](specification.md#console-output) show model time and available costs by phase. Parallel calls can overlap. When the model refused to answer, the `Model` line under it says how many calls a fallback model answered instead and which tests stopped because no model answered. The console also announces the first fallback during the run.
+`Results` groups tested findings by verdict, most severe first. Undecided findings with supporting evidence form a separate group. They retain their original confidence and risk rating. Untested findings are counted by reason, with missing prerequisites listed separately. Use `--verbose` for detailed results or `--print` for every variant with its full reason, even with `--quiet`. `Done` names the files and counts verdicts once per finding. `Coverage` shows how many scheduled findings started in this run. A partial run gives the reason. The [console and report](specification.md#console-output) show model time and available costs by phase. Parallel calls can overlap. When the model refused to answer, the `Model` line under it says how many calls a fallback model answered instead and which tests stopped because no model answered. The console also announces the first fallback during the run.
 
 The output is in colour on a terminal. `NO_COLOR` turns colour off, and `FORCE_COLOR=1` turns it on without a terminal. `--console-log` also saves the output as `console.log`.
 
@@ -343,7 +343,7 @@ appsec-verifier analyze-run ./verification
 
 Pass a directory containing `verification.yaml`. The command reads the report and, when available, `agent-log.jsonl`. It contacts nothing and leaves the directory unchanged. After a resume it analyzes the latest invocation and counts retained results separately.
 
-The summary compares readiness with verdicts. The percentage is the share of started findings with a definite verdict in each group. Unstarted findings appear separately. Attempt times can overlap. The variant identifiers refer to result IDs in the report. Older runs can lack scheduling, readiness or phase measurements. Use `--show-costs` to include available costs when the run hid them. See the [counting rules](specification.md#analyze-run).
+The summary compares readiness with verdicts and identifies inconclusive findings with recorded supporting evidence. The percentage is the share of started findings with a definite verdict in each group. Unstarted findings appear separately. Attempt times can overlap. The variant identifiers refer to result IDs in the report. Older runs can lack scheduling, readiness or phase measurements. Use `--show-costs` to include available costs when the run hid them. See the [counting rules](specification.md#analyze-run).
 
 ### `runs`
 

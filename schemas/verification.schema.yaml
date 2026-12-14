@@ -200,6 +200,17 @@ properties:
     items:
       type: object
       required: [result_id, finding_ref, eligibility, verdict]
+      if:
+        required: [supporting_evidence]
+      then:
+        required: [class]
+        properties:
+          verdict: { const: inconclusive }
+          class: { const: access-control }
+          finding_ref:
+            required: [cwe]
+            properties:
+              cwe: { const: CWE-639 }
       additionalProperties: true
       properties:
 
@@ -281,6 +292,20 @@ properties:
             - blocked-by-control # a runtime control prevented it
             - inconclusive       # evidence insufficient either way
             - not-attempted      # not dynamically tested (see eligibility/limits)
+
+        supporting_evidence:
+          description: VER-076. Steps for the first account, anonymous refusal, second account and contrast record.
+          type: object
+          additionalProperties: false
+          required: [kind, steps]
+          properties:
+            kind: { const: cross-account-read }
+            steps:
+              type: array
+              items: { type: integer, minimum: 1 }
+              minItems: 4
+              maxItems: 4
+              uniqueItems: true
 
         confidence:
           type: [string, "null"]

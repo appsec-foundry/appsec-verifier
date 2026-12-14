@@ -1,4 +1,4 @@
-"""The Analyzer's reports with the verification results (VER-038).
+"""The Analyzer's reports with the verification results (VER-038, VER-076).
 
 `verify --annotate` also writes `<assessment>.annotated.md` and `<assessment>.annotated.html`: copies of the
 Markdown and the HTML report that AppSec Analyzer saved next to the assessment, each written when its report is
@@ -44,14 +44,17 @@ from .report import (
     _RESULT_BADGE,
     _VERDICT_LABEL,
     VERIFIED_VERDICTS,
+    _display_group,
     _display_id,
     _fenced,
     _poc_markdown,
     _review_markdown,
+    _supporting_lines,
     _when,
     write_text_atomically,
 )
 from .report import _anchor as _slug
+from .supporting import LABEL, SUPPORTING
 
 MAX_REPORT_BYTES = 32 * 1024 * 1024
 MAX_FIGURE_BYTES = 16 * 1024 * 1024
@@ -102,7 +105,17 @@ def _tested(annotated: dict, doc: dict) -> tuple[dict, list[dict], list[dict]]:
     """The run's results by id, the findings with a verification block, and those of them that were tested."""
     results = {r.get("result_id"): r for r in doc["results"]}
     blocks = [t for t in annotated.get("threats") or [] if isinstance(t, dict) and t.get("dynamic_verification")]
-    return results, blocks, [t for t in blocks if t["dynamic_verification"]["verdict"] != "not-attempted"]
+    # A display group applies only to these human-readable copies. Leave the annotation data intact.
+    tested = []
+    for t in blocks:
+        block = t["dynamic_verification"]
+        if block["verdict"] == "not-attempted":
+            continue
+        rows = [results[v["result_ref"]] for v in block.get("variants") or [block] if v.get("result_ref") in results]
+        if block["verdict"] == "inconclusive" and rows and _display_group(rows) == SUPPORTING:
+            t = {**t, "dynamic_verification": {**block, "verdict": SUPPORTING}}
+        tested.append(t)
+    return results, blocks, tested
 
 
 def annotate_report(markdown: str, annotated: dict, doc: dict) -> str:
@@ -296,7 +309,8 @@ def _cell(value) -> str:
 
 
 def _verdict(block: dict) -> str:
-    label = _VERDICT_LABEL.get(block.get("verdict"), block.get("verdict"))
+    group = _display_group([block])
+    label = _VERDICT_LABEL.get(group, group)
     return f"{label} ({block['confidence']})" if block.get("confidence") else str(label)
 
 
@@ -336,6 +350,7 @@ def _section(t: dict, results: dict, *, head: bool = True) -> list[str]:
             continue
         if block.get("variants"):
             out += ["", f"**Variant {_one_line(r['finding_ref'].get('variant'))}:** {_verdict(r)}"]
+        out += _supporting_lines(r)
         if r.get("retained"):
             build = r.get("tested_build") or {}
             out += ["", "Retained from a previous run. Tested build: "
@@ -395,16 +410,18 @@ def _summary(annotated: dict, doc: dict, tested: list[dict], placed: set, *, not
 
 _BADGE_TEXT = {"confirmed": "verified", "shown-without-exploit": "verified without exploit",
                "not-reproducible": "not reproduced", "blocked-by-control": "blocked by a control",
-               "inconclusive": "undecided"}
+               SUPPORTING: LABEL, "inconclusive": "undecided"}
 _STYLE = """<style>
 /* AppSec Verifier: the results of the runtime test (VER-038) */
 .ver-badge{display:inline-block;padding:1px 8px;border-radius:10px;font-size:.78em;font-weight:700;
 letter-spacing:.04em;text-transform:uppercase;white-space:nowrap;vertical-align:middle;background:#6e7781;color:#fff}
 .ver-badge.is-verified{background:#cf222e}
+.ver-badge.is-supporting{background:#ff983d;color:#1a1a1a}
 .ver-badge.is-undecided{background:#d4a72c;color:#1a1a1a}
 .ver-box,.ver-summary{border:1px solid #d0d7de;border-left:5px solid #6e7781;border-radius:6px;
 background:#f6f8fa;padding:2px 14px 8px;margin:12px 0 16px}
 .ver-box.is-verified{border-left-color:#cf222e;background:#fff8f8}
+.ver-box.is-supporting{border-left-color:#ed7917;background:#fff5e8}
 .ver-box.is-undecided{border-left-color:#d4a72c;background:#fffbeb}
 .ver-summary{border-left-color:#0969da}
 .ver-head{margin:8px 0}
@@ -557,6 +574,8 @@ def _html_contents_entries(page: str, target: str, before: int) -> list[int]:
 
 def _kind(verdict: str) -> str:
     """The colour of a result, by what it asks of the reader, as in verification.md (VER-013)."""
+    if verdict == SUPPORTING:
+        return "is-supporting"
     return ("is-verified" if verdict in VERIFIED_VERDICTS else "is-undecided" if verdict == "inconclusive"
             else "is-not-verified")
 

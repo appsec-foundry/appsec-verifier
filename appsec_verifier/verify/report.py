@@ -5,7 +5,7 @@ after verification (VER-039, verify/rating.py). A finding shown without exploit 
 confirmed one and is counted apart, only a confirmed one in bold. The Analyzer's Markdown and HTML
 reports with the results are verify/annotated_report.py (VER-038).
 
-verification.md opens with a summary (VER-020, VER-039, VER-072): the tested findings by
+verification.md opens with a summary (VER-020, VER-039, VER-072, VER-076): the tested findings by
 category (VER-026), each category headed with how many of its findings it
 confirmed, linked to their entries, with result, rating and what the test
 showed, and the findings not tested with what the run lacked (VER-024). The
@@ -44,6 +44,7 @@ from ..version_info import resource_root
 from .poc import ROLE_TITLES, TARGET_DATA_NOTE
 from .presentation import COMPOSED_NOTE
 from .probes import proof_shown
+from .supporting import ALTERNATIVE, LABEL, MISSING, OBSERVED, SUPPORTING
 
 # VER-013: each verdict as the console, the reports and the images name it, led by whether the weakness is verified;
 # the stored values (verification.yaml, the Analyzer's annotations) keep their names.
@@ -52,6 +53,7 @@ _VERDICT_LABEL = {
     "shown-without-exploit": "verified without exploit",
     "not-reproducible": "not verified: not reproduced",
     "blocked-by-control": "not verified: blocked by a control",
+    SUPPORTING: LABEL,
     "inconclusive": "undecided",
     "not-attempted": "not attempted",
 }
@@ -222,7 +224,7 @@ def _analyzer_report(doc: dict, out_dir: Path) -> str | None:
     return None
 
 
-_ORDER = ("confirmed", "shown-without-exploit", "blocked-by-control", "not-reproducible", "inconclusive",
+_ORDER = ("confirmed", "shown-without-exploit", SUPPORTING, "blocked-by-control", "not-reproducible", "inconclusive",
           "not-attempted")
 _LABEL = {**_VERDICT_LABEL, "not-attempted": "not tested"}
 # Colours as AppSec Analyzer's report shows them: its severity badges (scripts/renderers/compact_tables.py,
@@ -232,8 +234,9 @@ _SEVERITY_BADGE = {"critical": "🔴", "high": "🟠", "medium": "🟡", "low": 
 # test again, grey one the tested requests did not verify. A finding shown without exploit takes the colour of a
 # confirmed one, the label alone tells them apart, and only a confirmed one is set in bold (VER-066).
 _RESULT_BADGE = {"confirmed": "🟥", "shown-without-exploit": "🟥", "blocked-by-control": "⬜", "not-reproducible": "⬜",
-                 "inconclusive": "🟨", "not-attempted": "▫"}
-_LEGEND = ("🟥 verified, also without exploit · 🟨 undecided · ⬜ not verified: the tested requests did not show the "
+                 SUPPORTING: "🟧", "inconclusive": "🟨", "not-attempted": "▫"}
+_LEGEND = ("🟥 verified, also without exploit · 🟧 undecided with supporting evidence · 🟨 undecided · "
+           "⬜ not verified: the tested requests did not show the "
            "weakness, which does not mean it is absent · ▫ not tested. Severity as in the assessment: 🔴 Critical, "
            "🟠 High, 🟡 Medium, 🟢 Low.")
 _CLASS = {"xss": "XSS", "ssrf": "SSRF", "access-control": "access control", "open-redirect": "open redirect",
@@ -328,8 +331,24 @@ def _overall(rows: list[dict]) -> str:
     return next((v for v in ("confirmed", "shown-without-exploit") if v in verdicts), "inconclusive")
 
 
-def _rank(rows: list[dict]) -> int:
+def _display_group(rows: list[dict]) -> str:
+    """VER-076. Only split undecided findings, never affect ratings, exports or checked variants."""
     verdict = _overall(rows)
+    if verdict == "inconclusive" and any(r["verdict"] == verdict and r.get("supporting_evidence") for r in rows):
+        return SUPPORTING
+    return verdict
+
+
+def _supporting_lines(row: dict) -> list[str]:
+    if _display_group([row]) != SUPPORTING:
+        return []
+    steps = ", ".join(map(str, row["supporting_evidence"]["steps"]))
+    return ["", f"**Observed (steps {steps})** {OBSERVED}", "", f"**Missing evidence** {MISSING}",
+            "", f"**Alternative explanation** {ALTERNATIVE}"]
+
+
+def _rank(rows: list[dict]) -> int:
+    verdict = _display_group(rows)
     return _ORDER.index(verdict) if verdict in _ORDER else len(_ORDER)
 
 
@@ -855,7 +874,8 @@ def _summary(tested, untested, threats: dict, ratings: dict, kinds: dict) -> lis
     first, with what the run lacked. Their row is their entry."""
     tally: dict[str, int] = {}
     for _, rows in [*tested, *untested]:
-        tally[_overall(rows)] = tally.get(_overall(rows), 0) + 1
+        group = _display_group(rows)
+        tally[group] = tally.get(group, 0) + 1
     counts = [f"{_RESULT_BADGE.get(v, '')} " + (f"**{n} {_LABEL.get(v, v)}**" if v == "confirmed"
                                                   else f"{n} {_LABEL.get(v, v)}")
               for v, n in sorted(tally.items(), key=lambda kv: _ORDER.index(kv[0]) if kv[0] in _ORDER else 99)]
@@ -872,11 +892,13 @@ def _summary(tested, untested, threats: dict, ratings: dict, kinds: dict) -> lis
                 verified = sum(1 for r in members if _overall(r) in VERIFIED_VERDICTS)
                 lines += ["", f"### {category_name(kinds[fid])} · {verified} of {len(members)} verified", "",
                           "| Result | Finding | Severity | What the test showed |", "| --- | --- | --- | --- |"]
-            verdict, anchor, fr = _overall(rows), _anchor(fid), (rows[0].get("finding_ref") or {})
+            verdict, anchor, fr = _display_group(rows), _anchor(fid), (rows[0].get("finding_ref") or {})
             label = _LABEL.get(verdict, verdict).capitalize() + (f" ({len(rows)} variants)" if len(rows) > 1 else "")
             result = f"{_RESULT_BADGE.get(verdict, '')} " + (f"**{label}**" if verdict == "confirmed" else label)
             link = f"[{_inline(fid, cell=True)}](#{anchor})" if anchor else _inline(fid, cell=True)
             what = next((s for s in (_shown(r, detail=False) for r in rows) if s), None)
+            if verdict == SUPPORTING:
+                what = f"{OBSERVED} {MISSING}"
             if what is None:            # a checked negative verdict: what its test showed (VER-013)
                 what = next((s["showed"] for s in map(not_verified, rows) if s and s["showed"]), None)
             if what is None:
@@ -911,8 +933,9 @@ def _entry(r: dict, rating: dict | None, *, first: bool, details: bool, analyzer
     requests; the proof of concept; the cross-run key and files."""
     fr, proof, verdict = (r.get("finding_ref") or {}), r.get("proof") or {}, r["verdict"]
     fid = fr.get("id") or r["result_id"]
-    anchor, badge = _anchor(fid), _RESULT_BADGE.get(verdict, "")
-    result = f"{badge} **{_LABEL.get(verdict, verdict).capitalize()}**"
+    group = _display_group([r])
+    anchor, badge = _anchor(fid), _RESULT_BADGE.get(group, "")
+    result = f"{badge} **{_LABEL.get(group, group).capitalize()}**"
     if r.get("confidence"):
         result += f", {_inline(r['confidence'], 20, cell=True)} confidence"
     weakness = " · ".join(_inline(v, 60, cell=True) for v in (fr.get("cwe"), _CLASS.get(r.get("class"), r.get("class")))
@@ -946,6 +969,7 @@ def _entry(r: dict, rating: dict | None, *, first: bool, details: bool, analyzer
            f"#### {badge} {_inline(fid)} · {_inline(fr.get('title') or fr.get('cwe'))}{_variant(r) if several else ''}",
            "",
            "| " + " | ".join(head) + " |", "|" + " --- |" * len(head), "| " + " | ".join(cells) + " |"]
+    out += _supporting_lines(r)
     comparison = (r.get("poc") or {}).get("why") or {}
     negative = not_verified(r)
     if negative and negative["flagged"]:     # VER-013: where the assessment saw it, before what the test showed

@@ -1,6 +1,6 @@
 """Orchestrate a verification run over already-selected findings (VER-008,
-VER-020, VER-037, VER-046, VER-051, VER-065, VER-068, VER-075). Pure, injectable logic: the probe registry, HTTP client,
-budget, and clock are all passed in, so the whole flow is tested offline. An optional
+VER-020, VER-037, VER-046, VER-051, VER-065, VER-068, VER-075, VER-076). Pure, injectable logic: the probe registry,
+HTTP client, budget, and clock are all passed in, so the whole flow is tested offline. An optional
 `progress` (progress.RunProgress) shows each finding with a probe, its
 steps, its proof and, once its last variant is done, a changed rating
 (VER-039) on the console. Returns the
@@ -45,6 +45,7 @@ from ..limits import LimitExceeded, Limits, RunBudget
 from ..loader import FindingPlan
 from .probes import ProbeContext, ProbeRegistry, ProbeResult
 from .report import RUN_LIMITS as _RUN_LIMITS  # once reached, they stay reached for the run
+from .supporting import supporting_evidence
 
 _VERDICTS = ("confirmed", "shown-without-exploit", "not-reproducible", "blocked-by-control", "inconclusive",
              "not-attempted")
@@ -114,6 +115,7 @@ def _result_entry(idx: int, plan: FindingPlan, res: ProbeResult) -> dict:
         "planning": res.planning,
         "evidence_review": res.evidence_review,
         "technical_review": res.technical_review,
+        **({"supporting_evidence": res.supporting_evidence} if res.supporting_evidence else {}),
         "selection_reason": plan.selection_reason,
         "target_location": res.target_location
         or ({"source_file": plan.instance.rsplit(":", 1)[0], "source_line": None} if plan.instance else None),
@@ -135,6 +137,8 @@ def _verify_one(plan: FindingPlan, registry: ProbeRegistry, ctx_factory, log=Non
     try:
         ctx = ctx_factory(plan)
         res = probe.run(ctx)
+        if plan.cls == "access-control" and res.verdict == "inconclusive":
+            res.supporting_evidence = supporting_evidence(ctx, res)
     except LimitExceeded as exc:
         res = ProbeResult(verdict="inconclusive", rationale=exc.rationale(), limits_hit=exc.kind)
     except Exception as exc:  # noqa: BLE001 - one failed probe must not lose the run; only the type is reported
