@@ -30,7 +30,8 @@ guard by mistake, not against code that disables it deliberately: the model
 runs no code in this process. What a proxy forwards is beyond it. Child
 processes (agent CLIs, Chrome, the login program) are outside it. A refused
 connection raises EgressViolation, a ScopeViolation, so callers that handle a
-refused request handle it too; each refusal is also kept in `violations()`.
+refused request handle it too; each refusal is also kept in `violations()`
+and written to the run's action log (`policy.log`).
 """
 
 from __future__ import annotations
@@ -38,7 +39,7 @@ from __future__ import annotations
 import os
 import sys
 import threading
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 
@@ -60,6 +61,7 @@ class EgressPolicy:
     networks: tuple = ()
     proxies: frozenset[tuple[str, int]] = frozenset()   # (host or address, port) of the model client's proxy
     permitted: set = field(default_factory=set)          # (address, port) the guarded transport checked
+    log: Callable[[dict], None] | None = None            # the run's action log, once it is open
     lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     @classmethod
@@ -155,9 +157,14 @@ def violations() -> list[str]:
     return list(_violations)
 
 
-def _refuse(message: str) -> None:
+def _refuse(policy: EgressPolicy, message: str) -> None:
     if len(_violations) < _MAX_VIOLATIONS:
         _violations.append(message)
+        if policy.log is not None:
+            try:
+                policy.log({"finding": None, "step": None, "egress_refused": message})
+            except Exception:  # noqa: BLE001 - a failed log line never lets the connection through
+                pass
     raise EgressViolation(f"egress refused: {message} (VER-001, VER-018)")
 
 
@@ -168,7 +175,7 @@ def _check_address(policy: EgressPolicy, address, what: str) -> None:
     last = getattr(_local, "resolved", None)
     resolved = last[1] if last is not None and last[0] == _generation else None
     if not policy.connection_allowed(host, address[1], resolved):
-        _refuse(f"{what} to {host}:{address[1]} is not authorised for this run")
+        _refuse(policy, f"{what} to {host}:{address[1]} is not authorised for this run")
 
 
 def _port(value) -> int | None:
@@ -183,7 +190,7 @@ def _port(value) -> int | None:
 def _resolved(policy: EgressPolicy, host, port) -> None:
     host = _norm(host)
     if not policy.name_allowed(host):
-        _refuse(f"name resolution of {host!r} is not authorised for this run")
+        _refuse(policy, f"name resolution of {host!r} is not authorised for this run")
     # A name opens the way for the connections that follow it; a literal closes it again.
     literal = _ip(host) is not None or host == "localhost"
     _local.resolved = None if literal else (_generation, (host, port))

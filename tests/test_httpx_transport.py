@@ -96,3 +96,42 @@ def test_scope_proxy_is_used(monkeypatch):
     pool = t._client._transport._pool
     assert type(pool).__name__ == "HTTPProxy" and pool._proxy_url.host == b"proxy.corp"
     t.close()
+
+
+def _proxied(resolve, **kw):
+    from appsec_verifier.scope import ScopeGuard as Guard
+
+    scope = {"base_url": "https://app.example.com", "networks": ["10.9.0.0/16"]}
+    t = HttpxTransport(proxy="http://proxy.corp:8080", address_check=Guard(scope).address_allowed, resolve=resolve,
+                       **kw)
+    sent = []
+    t._client.send = lambda request, stream=True: sent.append(str(request.url)) or httpx.Response(200)
+    return t, sent
+
+
+@pytest.mark.parametrize("address", ["169.254.169.254", "192.168.1.5", "127.0.0.1"])
+def test_through_a_proxy_the_targets_own_addresses_are_checked_first(address):
+    """With a proxy the connection check sees the proxy; the target's addresses are checked before (VER-018)."""
+    t, sent = _proxied(lambda host, port, type: [(2, 1, 6, "", (address, port))])
+    with pytest.raises(ScopeViolation, match=address):
+        t("GET", "https://app.example.com/x", {})
+    assert sent == []
+
+
+def test_through_a_proxy_allowed_and_unresolvable_targets_are_sent():
+    t, sent = _proxied(lambda host, port, type: [(2, 1, 6, "", ("10.9.1.1", port))])      # in the scope's networks
+    t("GET", "https://app.example.com/x", {})
+
+    def unknown(host, port, type):                                                      # only the proxy knows it
+        raise OSError("no address")
+
+    t2, sent2 = _proxied(unknown)
+    t2("GET", "https://app.example.com/y", {})
+    assert sent == ["https://app.example.com/x"] and sent2 == ["https://app.example.com/y"]
+
+
+def test_a_no_proxy_host_is_left_to_the_connection_check():
+    calls = []
+    t, sent = _proxied(lambda host, port, type: calls.append(host) or [], no_proxy=["app.example.com"])
+    t("GET", "https://app.example.com/x", {})
+    assert calls == [] and sent == ["https://app.example.com/x"]

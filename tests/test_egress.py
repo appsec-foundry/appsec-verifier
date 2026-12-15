@@ -174,3 +174,48 @@ def test_only_the_listed_modules_open_network_connections_of_their_own():
                 if (owner, node.func.attr) in _FORBIDDEN_CALLS:
                     offenders.append(f"{rel}:{node.lineno}: {owner}.{node.func.attr}(...)")
     assert offenders == []
+
+
+def test_a_run_reports_and_logs_a_code_path_around_the_guard(tmp_path, monkeypatch):
+    """A connection of the Verifier's own process outside the scope is refused, logged where it happened and
+    named in the report, so the operator sees that a code path tried to bypass the scope guard."""
+    import json
+
+    import yaml
+
+    from appsec_verifier import cli
+    from appsec_verifier.tools import httpx_transport
+
+    (tmp_path / "assessment.yaml").write_text(yaml.safe_dump({"threats": [
+        {"id": "T-1", "cwe": "CWE-918", "severity": "high", "title": "ssrf", "scenario": "GET /fetch",
+         "evidence": {"file": "routes/fetch.ts", "line": 1}}]}))
+
+    class Planner:
+        def next_step(self, ctx, history):
+            if not history:
+                return {"tool": "http_request", "args": {"path": "/fetch"}}
+            return {"verdict": {"verdict": "inconclusive", "rationale": "nothing to compare"}}
+
+    class Resp:
+        status_code, text, headers = 200, "ok", {}
+
+    refused = []
+
+    def buggy_transport(method, url, headers, **kwargs):     # a transport that also opens a socket of its own
+        try:
+            socket.create_connection(("169.254.169.254", 80), timeout=1)
+        except EgressViolation as exc:
+            refused.append(str(exc))
+        return Resp()
+
+    info = {"profile": "anthropic-api", "model": "m", "runtime": "fake", "auth": "none"}
+    monkeypatch.setattr(cli, "_build_planner_factory", lambda args: (Planner, info))
+    monkeypatch.setattr(httpx_transport, "transport_from_scope", lambda scope: buggy_transport)
+    cli.main(["verify", "--assessment", str(tmp_path / "assessment.yaml"), "--url", "http://localhost:3000",
+              "--output", str(tmp_path / "out"), "--yes", "--rate", "0"])
+    assert refused                                            # refused before a packet left
+    meta = yaml.safe_load((tmp_path / "out" / "verification.yaml").read_text())["meta"]
+    assert any("169.254.169.254:80" in r for r in meta["egress_refused"])
+    log = [json.loads(line) for line in (tmp_path / "out" / "agent-log.jsonl").read_text().splitlines()]
+    assert any("169.254.169.254:80" in (r.get("egress_refused") or "") for r in log)
+    assert not egress.is_armed()                              # the run disarmed it when it ended

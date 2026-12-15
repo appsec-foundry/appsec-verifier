@@ -180,20 +180,50 @@ def test_listener_is_prepared_only_for_ssrf_findings():
 
 # ── automatic listener for a local target (VER-012) ───────────────────────────
 
-def test_a_local_target_without_a_callback_gets_one_on_a_free_loopback_port():
+def _ipv6_loopback() -> bool:
+    try:
+        with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as probe:
+            probe.bind(("::1", 0))
+        return True
+    except OSError:
+        return False
+
+
+_NO_IPV6 = pytest.mark.skipif(not _ipv6_loopback(), reason="this machine has no IPv6 loopback (::1)")
+
+
+@pytest.mark.parametrize("target, bind, shown", [
+    ("http://localhost:3000", "127.0.0.1", "127.0.0.1"),
+    ("http://127.0.0.1:3000/app", "127.0.0.1", "127.0.0.1"),
+    pytest.param("http://[::1]:3000", "::1", "[::1]", marks=_NO_IPV6),
+])
+def test_a_local_target_without_a_callback_gets_one_on_a_free_loopback_port(target, bind, shown):
     from appsec_verifier.cli import _auto_callback
 
-    for target, bind, shown in (("http://localhost:3000", "127.0.0.1", "127.0.0.1"),
-                                ("http://127.0.0.1:3000/app", "127.0.0.1", "127.0.0.1"),
-                                ("http://[::1]:3000", "::1", "[::1]")):
-        scope = {"base_url": target}
-        assert _auto_callback(scope, target, [_plan("ssrf")]) is True
-        cb = scope["callback"]
-        assert cb["host"] == bind and cb["expect_rejected"] is True
-        assert cb["base_url"] == f"http://{shown}:{cb['port']}" and 0 < cb["port"] < 65536
-        assert CallbackListener(cb).base_url == cb["base_url"]
-        wide = dict(scope, hosts=["localhost", "127.0.0.1", "::1"], ports=[3000, cb["port"]], schemes=["http"])
-        assert not ScopeGuard(wide).authorize(cb["base_url"] + "/vrf", "target").allowed    # never a target
+    scope = {"base_url": target}
+    assert _auto_callback(scope, target, [_plan("ssrf")]) is True
+    cb = scope["callback"]
+    assert cb["host"] == bind and cb["expect_rejected"] is True
+    assert cb["base_url"] == f"http://{shown}:{cb['port']}" and 0 < cb["port"] < 65536
+    assert CallbackListener(cb).base_url == cb["base_url"]
+    wide = dict(scope, hosts=["localhost", "127.0.0.1", "::1"], ports=[3000, cb["port"]], schemes=["http"])
+    assert not ScopeGuard(wide).authorize(cb["base_url"] + "/vrf", "target").allowed    # never a target
+
+
+def test_without_an_ipv6_loopback_an_ipv6_target_gets_no_listener(monkeypatch):
+    """Where ::1 cannot be bound, the run starts no listener instead of failing (VER-012)."""
+    from appsec_verifier import cli
+
+    class NoIPv6(socket.socket):
+        def bind(self, address):
+            if self.family == socket.AF_INET6:
+                raise OSError("Cannot assign requested address")
+            return super().bind(address)
+
+    monkeypatch.setattr(socket, "socket", NoIPv6)
+    scope = {"base_url": "http://[::1]:3000"}
+    assert cli._auto_callback(scope, "http://[::1]:3000", [_plan("ssrf")]) is False
+    assert "callback" not in scope
 
 
 @pytest.mark.parametrize("target, cls, scope", [
