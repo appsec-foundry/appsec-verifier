@@ -192,12 +192,13 @@ The same read request may run twice per finding, so proof controls can be repeat
 | `--profile NAME` | Model profile (below), as in AppSec Analyzer. Default `claude`; required with `--non-interactive`. | VER-023 |
 | `--model NAME` | Model for the selected profile; default is the profile's model. | — |
 | `--effort LEVEL` | Reasoning effort of an agent CLI profile for this run: `low`, `medium` or `high`, with `claude` also `xhigh` and `max`. Without it `claude` uses `low`, and `codex-cli` and `copilot-cli` use `medium`. A finding that stays `inconclusive` may get further when re-run with `--only` and `--effort high`. Refused with an API profile and for a level the profile does not have, before anything is contacted. The effort sent is recorded as `meta.model_effort` and shown with the model on the report's Run line. | VER-023 |
+| `--claude-token-env NAME` | Optional, `claude` profile only, also on `preflight`: the environment variable holding the Claude API key or OAuth token, as in AppSec Analyzer. Without it the defaults apply. With it, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN` and the variable itself are removed from the run's environment, and the token is passed as `CLAUDE_CODE_OAUTH_TOKEN` when it starts with `sk-ant-oat`, otherwise as `ANTHROPIC_API_KEY`, so it also takes precedence over the Claude login. A value that is not a variable name, an unset or empty variable, or another profile stops the run before anything is contacted. | VER-077 |
 
 **Model profiles.** The profile decides which agent CLI or API plans each step. An unavailable profile (CLI missing or too old, not logged in, key missing, model unknown) stops the run before anything is contacted.
 
 | Profile | Runs | Credentials | Default model | Spend |
 | --- | --- | --- | --- | --- |
-| `claude` | `claude -p` | Claude login, or `ANTHROPIC_API_KEY` / `CLAUDE_CODE_OAUTH_TOKEN` | `claude-sonnet-5` | reported in USD (API prices on a subscription) |
+| `claude` | `claude -p` | Claude login, or `ANTHROPIC_API_KEY` / `CLAUDE_CODE_OAUTH_TOKEN`, or the variable `--claude-token-env` names | `claude-sonnet-5` | reported in USD (API prices on a subscription) |
 | `codex-cli` | `codex exec`, 0.163.0 or later | ChatGPT login only | `gpt-sol` | not reported |
 | `copilot-cli` | `copilot`, exactly 1.0.101 | Copilot login | `gpt-5.4`; `--model` takes any model the Copilot plan offers, such as `kimi-k3` (Kimi K3 by Moonshot AI) | not reported; soft limit of 30 AI credits per call |
 | `codex` | OpenAI Responses API | `OPENAI_API_KEY` | `gpt-sol` | tokens × `data/model-catalog.yaml` prices |

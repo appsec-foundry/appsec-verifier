@@ -131,7 +131,7 @@ Choose the model with `--profile`, as in AppSec Analyzer.
 
 | Profile | Uses | Limited by |
 | --- | --- | --- |
-| `claude` (default) | Claude CLI with its login or `ANTHROPIC_API_KEY`; `claude-sonnet-5` at effort `low` unless `--model` and `--effort` choose others | cost, calls, time |
+| `claude` (default) | Claude CLI with its login, `ANTHROPIC_API_KEY`, or the variable `--claude-token-env` names; `claude-sonnet-5` at effort `low` unless `--model` and `--effort` choose others | cost, calls, time |
 | `codex-cli` | Codex CLI 0.163.0 or later with a ChatGPT login | calls, time |
 | `copilot-cli` | GitHub Copilot CLI 1.0.101 with its login; any model of your Copilot plan via `--model`, such as Moonshot's `kimi-k3` | calls, time |
 | `codex` | OpenAI API with `OPENAI_API_KEY` | cost, calls, time |
