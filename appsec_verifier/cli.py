@@ -716,6 +716,48 @@ def _check_proxy(scope: dict, env) -> list[str]:
     return errors
 
 
+# --claude-token-env (VER-077), as AppSec Analyzer's: a named variable replaces Claude CLI's token variables and login
+# for the run. Claude CLI treats OAuth tokens and API keys differently, so each goes to its own variable.
+CLAUDE_TOKEN_VARIABLES = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN")
+_OAUTH_TOKEN_PREFIX = "sk-ant-oat"
+
+
+def _variable_name(value: str) -> str:
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,127}", value):
+        raise argparse.ArgumentTypeError("must be an environment variable name, not a token")
+    return value
+
+
+def _add_claude_token_option(group) -> None:
+    group.add_argument(
+        "--claude-token-env", metavar="NAME", type=_variable_name,
+        help="environment variable holding the Claude API key or OAuth token for the claude profile (the name, "
+             "never the token); replaces ANTHROPIC_API_KEY, CLAUDE_CODE_OAUTH_TOKEN and the Claude login for "
+             "this run")
+
+
+def _use_claude_token_variable(args: argparse.Namespace, environ=None) -> int | None:
+    """Apply --claude-token-env before anything is contacted: the named token becomes the only Claude token
+    variable, and the named variable itself leaves the environment, so no child process, such as a login
+    program (VER-040), inherits it. Returns an exit code when the run cannot start, else None."""
+    name = getattr(args, "claude_token_env", None)
+    if not name:
+        return None
+    environ = os.environ if environ is None else environ
+    if args.profile not in (None, "claude"):
+        return _blocked(f"--claude-token-env applies only to the claude profile, not {args.profile}",
+                        fix="leave out --claude-token-env, or use --profile claude")
+    token = environ.get(name, "").strip()
+    if not token:
+        return _blocked(f"--claude-token-env {name} names an unset or empty environment variable",
+                        fix=f"set {name} to the Claude API key or OAuth token, or leave out --claude-token-env")
+    environ.pop(name, None)
+    for variable in CLAUDE_TOKEN_VARIABLES:
+        environ.pop(variable, None)
+    environ["CLAUDE_CODE_OAUTH_TOKEN" if token.startswith(_OAUTH_TOKEN_PREFIX) else "ANTHROPIC_API_KEY"] = token
+    return None
+
+
 class ProfileError(Exception):
     """The model profile cannot be used for this run."""
 
@@ -2678,6 +2720,7 @@ def build_parser() -> argparse.ArgumentParser:
     pf.add_argument("--profile", choices=_PROFILE_CHOICES, metavar="PROFILE", help=f"model profile: {_PROFILE_HELP}")
     pf.add_argument("--model", help="model of the profile (default: the profile's model)")
     pf.add_argument("--effort", metavar="LEVEL", help=_EFFORT_HELP)
+    _add_claude_token_option(pf)
     pf.add_argument("--offline", action="store_true",
                     help="contact nothing: neither the target, its login endpoints, nor the model provider")
     pf.add_argument("--test-model", action="store_true",
@@ -2854,6 +2897,7 @@ def _add_run_options(vf: argparse.ArgumentParser, *, guided: bool) -> None:
     )
     model.add_argument("--model", help="model of the profile (default: the profile's model)")
     model.add_argument("--effort", metavar="LEVEL", help=_EFFORT_HELP)
+    _add_claude_token_option(model)
 
     lim = vf.add_argument_group("limits", "Without these, the values in data/limits.yaml apply.")
     lim.add_argument("--cost-limit", type=float, metavar="USD", help="spending limit for model calls")
@@ -2985,6 +3029,8 @@ def _main(argv: list[str] | None) -> int:
     if argv and not argv[0].startswith("-") and argv[0] not in COMMANDS:
         from .guided import run_guided
         args = build_guided_parser().parse_args(argv)
+        if (code := _use_claude_token_variable(args)) is not None:
+            return code
         return run_guided(args, interactive=not args.non_interactive and _stdin_is_terminal())
     args = build_parser().parse_args(argv)
     if args.version:
@@ -2992,6 +3038,8 @@ def _main(argv: list[str] | None) -> int:
         return EXIT_OK
     if args.command == "scope":
         return cmd_scope(args)
+    if args.command in ("verify", "preflight") and (code := _use_claude_token_variable(args)) is not None:
+        return code
     if args.command == "verify":
         return cmd_verify(args)
     if args.command == "preflight":
