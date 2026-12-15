@@ -994,6 +994,11 @@ def _verify(args: argparse.Namespace, invocation: str | None, default_yes: bool,
     if parallel is None:
         parallel = SUBSCRIPTION_PARALLEL if agent_info["profile"] in SUBSCRIPTION_PROFILES else DEFAULT_PARALLEL
 
+    from .scope import egress
+
+    # Below the guard: no socket of this process reaches what the scope and the model profile do not name.
+    egress_policy = held.enter_context(egress.armed(
+        egress.EgressPolicy.from_scope(scope, agent_info.get("egress_hosts", ()), env)))
     http = GuardedHttpClient(guard, budget, transport_from_scope(scope))
     sessions = _sessions(identities, http, env, args, interactive, target, scope=scope)
     source = SourceReader(args.source, sessions=sessions) if args.source else None
@@ -1163,6 +1168,7 @@ def _verify(args: argparse.Namespace, invocation: str | None, default_yes: bool,
 
         out_dir.mkdir(parents=True, exist_ok=True)
         action_log = ActionLog(out_dir / "agent-log.jsonl", redact=sessions.redact, append=existing is not None)
+        egress_policy.log = action_log      # a refused connection is logged where it happened (VER-017)
         debug_file = FailureDebug(       # VER-063: why the test of a finding failed, private
             out_dir,
             run=run_identity(verifier_version=version_string(), agent=agent_info, assessment=assessment,
@@ -1238,6 +1244,7 @@ def _verify(args: argparse.Namespace, invocation: str | None, default_yes: bool,
     finally:
         if progress is not None:
             progress.close()
+        egress_policy.log = None
         if action_log is not None:
             action_log.close()
         if browser is not None:
@@ -1245,6 +1252,9 @@ def _verify(args: argparse.Namespace, invocation: str | None, default_yes: bool,
         if listener is not None:
             listener.close()
 
+    refused = egress.violations()
+    if refused:     # a code path that tried to bypass the scope guard, refused below it (VER-001, VER-018)
+        doc["meta"]["egress_refused"] = refused
     if progress:
         doc["meta"]["model_phases"] = progress.effort.snapshot()
         doc["meta"]["api_prices"] = not agent_info.get("api_billing", False)
@@ -1268,6 +1278,9 @@ def _verify(args: argparse.Namespace, invocation: str | None, default_yes: bool,
     if contact:
         extra.append(("Run", _run_usage(budget, time.monotonic() - budget.start, agent_info, show_costs)))
     extra.extend(effort)
+    if refused:
+        extra.append(("Egress", f"{_count(len(refused), 'connection')} of this process refused outside the scope "
+                                f"(VER-018); first: {refused[0]}"))
     if action_log is not None:
         extra.append(("Action log", str(action_log.path)))
     if debug_file is not None and debug_file.written:
@@ -1306,7 +1319,13 @@ def cmd_preflight(args: argparse.Namespace) -> int:
     """The checks of VER-032 without verifying anything. The offline checks come
     first; the target and its logins only after the confirmation of VER-002 and
     not with --offline; --test-model adds one bounded model call. Progress goes
-    to stdout, or to stderr with --json, which prints the result on stdout."""
+    to stdout, or to stderr with --json, which prints the result on stdout. Once
+    the target is contacted, the egress tripwire holds until it returns."""
+    with contextlib.ExitStack() as egress_held:
+        return _preflight(args, egress_held)
+
+
+def _preflight(args: argparse.Namespace, egress_held: contextlib.ExitStack) -> int:
     from .guided import load_scope
 
     args.non_interactive = args.non_interactive or args.json     # a JSON run never prompts
@@ -1434,6 +1453,10 @@ def cmd_preflight(args: argparse.Namespace) -> int:
         if not conf.confirmed:
             add(Check("Target", "fail", f"not contacted: {conf.reason}; confirm with --yes, or use --offline"))
         else:
+            from .scope import egress
+
+            egress_held.enter_context(egress.armed(egress.EgressPolicy.from_scope(
+                scope, getattr(host, "egress_hosts", lambda: ())(), env)))
             http = GuardedHttpClient(guard, RunBudget(Limits.load()), transport_from_scope(scope))
             add(check_target(http, target, proxy=via))
             if not failed(checks):
@@ -1443,6 +1466,9 @@ def cmd_preflight(args: argparse.Namespace) -> int:
                 add(*check_identities(sessions, identities, http, target, scope=scope))
                 if not failed(checks) and (same := check_accounts(sessions, identities)):
                     add(*same)
+            if refused := egress.violations():     # a code path around the scope guard (VER-001, VER-018)
+                add(Check("Egress", "fail", f"{_count(len(refused), 'connection')} of this process refused outside "
+                                            f"the scope; first: {refused[0]}"))
     if test_budget is not None:
         if failed(checks):
             add(Check("Model test", "info", "not run: an earlier check failed"))

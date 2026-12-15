@@ -110,6 +110,14 @@ properties:
         type: integer
         minimum: 0
         description: Model calls the run made, reviews included (VER-017).
+      egress_refused:
+        type: array
+        description: |
+          Connections and name resolutions of the Verifier's own process that
+          the egress tripwire refused because the scope does not name them
+          (VER-001, VER-018); absent when there were none. Each one is a code
+          path that tried to bypass the scope guard.
+        items: { type: string }
       model_fallbacks:
         type: array
         description: |

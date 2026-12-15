@@ -18,6 +18,8 @@ metadata once, without generating, for the pre-flight check (VER-032).
 
 from __future__ import annotations
 
+from urllib.parse import urlsplit
+
 import yaml
 
 from ..version_info import resource_root
@@ -92,6 +94,11 @@ class AnthropicHost:
         model = model or DEFAULT_MODEL
         prices = catalog_prices(model)
         return cls(model=model, prices=prices, client=(client_factory or _default_client)(environ))
+
+    def egress_hosts(self) -> tuple[str, ...]:
+        """The API host the client sends to, ANTHROPIC_BASE_URL's where set (VER-001)."""
+        host = urlsplit(str(getattr(self._client, "base_url", "") or "https://api.anthropic.com")).hostname
+        return (host,) if host else ()
 
     def check_access(self, timeout: float) -> None:
         """One model metadata request: the API accepts the key and offers the model.

@@ -65,7 +65,9 @@ def resolve(profile: str, *, model: str | None = None, effort: str | None = None
         check = "model metadata accessible"
     info = {"profile": profile, "model": host.model, "runtime": f"{host.label} {host.version}".strip(),
             "runtime_name": host.label, "auth": host.auth, "check": check, "api_billing": host.api_billing,
-            "effort": getattr(host, "effort", None)}
+            "effort": getattr(host, "effort", None),
+            # The API host this process reaches for the model; an agent CLI connects in a process of its own.
+            "egress_hosts": tuple(host.egress_hosts()) if hasattr(host, "egress_hosts") else ()}
     return PlannerFactory(host), info
 
 

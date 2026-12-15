@@ -4,7 +4,10 @@ bounded metadata, and is never a target of the Verifier itself (VER-012, VER-018
 from __future__ import annotations
 
 import http.client
+import os
 import socket
+import subprocess
+import sys
 
 import pytest
 
@@ -16,6 +19,14 @@ from appsec_verifier.tools.callback import CallbackListener, CallbackUnavailable
 
 MARKER = "vrf0a1b2c3d4e5f6a7b"
 
+
+
+def _target_fetches(url: str) -> None:
+    """The simulated target fetches `url` from a process of its own, directly, never through a proxy: the target is
+    not the Verifier, whose egress tripwire refuses the Verifier's own listener to the Verifier (VER-001, VER-012)."""
+    subprocess.run([sys.executable, "-I", "-c", "import sys, urllib.request; urllib.request.urlopen(sys.argv[1], "
+                    "timeout=5).read()", url], check=True, timeout=30,
+                   env={"PATH": os.environ.get("PATH", ""), "NO_PROXY": "*"})
 
 def _free_port() -> int:
     with socket.socket() as s:
@@ -107,7 +118,6 @@ def test_guard_still_allows_the_target_beside_the_listener():
 def test_verify_confirms_ssrf_when_the_target_calls_the_listener(tmp_path, monkeypatch):
     """The CLI starts the listener, the agent steers the (fake) target to it, the hit confirms the
     finding, and the listener is closed afterwards. Nothing leaves loopback."""
-    from urllib.parse import urlsplit
 
     import yaml
 
@@ -138,11 +148,7 @@ def test_verify_confirms_ssrf_when_the_target_calls_the_listener(tmp_path, monke
     def vulnerable_target(method, url, headers, params=None, **kwargs):      # the target fetches what it is given
         if params is None:                                                   # the pre-flight GET (VER-032)
             return Resp()
-        u = urlsplit(params["url"])
-        conn = http.client.HTTPConnection(u.hostname, u.port, timeout=5)    # direct, never through a proxy
-        conn.request("GET", u.path)
-        conn.getresponse().read()
-        conn.close()
+        _target_fetches(params["url"])
         return Resp()
 
     info = {"profile": "anthropic-api", "model": "m", "runtime": "fake", "auth": "none"}
@@ -174,20 +180,50 @@ def test_listener_is_prepared_only_for_ssrf_findings():
 
 # ── automatic listener for a local target (VER-012) ───────────────────────────
 
-def test_a_local_target_without_a_callback_gets_one_on_a_free_loopback_port():
+def _ipv6_loopback() -> bool:
+    try:
+        with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as probe:
+            probe.bind(("::1", 0))
+        return True
+    except OSError:
+        return False
+
+
+_NO_IPV6 = pytest.mark.skipif(not _ipv6_loopback(), reason="this machine has no IPv6 loopback (::1)")
+
+
+@pytest.mark.parametrize("target, bind, shown", [
+    ("http://localhost:3000", "127.0.0.1", "127.0.0.1"),
+    ("http://127.0.0.1:3000/app", "127.0.0.1", "127.0.0.1"),
+    pytest.param("http://[::1]:3000", "::1", "[::1]", marks=_NO_IPV6),
+])
+def test_a_local_target_without_a_callback_gets_one_on_a_free_loopback_port(target, bind, shown):
     from appsec_verifier.cli import _auto_callback
 
-    for target, bind, shown in (("http://localhost:3000", "127.0.0.1", "127.0.0.1"),
-                                ("http://127.0.0.1:3000/app", "127.0.0.1", "127.0.0.1"),
-                                ("http://[::1]:3000", "::1", "[::1]")):
-        scope = {"base_url": target}
-        assert _auto_callback(scope, target, [_plan("ssrf")]) is True
-        cb = scope["callback"]
-        assert cb["host"] == bind and cb["expect_rejected"] is True
-        assert cb["base_url"] == f"http://{shown}:{cb['port']}" and 0 < cb["port"] < 65536
-        assert CallbackListener(cb).base_url == cb["base_url"]
-        wide = dict(scope, hosts=["localhost", "127.0.0.1", "::1"], ports=[3000, cb["port"]], schemes=["http"])
-        assert not ScopeGuard(wide).authorize(cb["base_url"] + "/vrf", "target").allowed    # never a target
+    scope = {"base_url": target}
+    assert _auto_callback(scope, target, [_plan("ssrf")]) is True
+    cb = scope["callback"]
+    assert cb["host"] == bind and cb["expect_rejected"] is True
+    assert cb["base_url"] == f"http://{shown}:{cb['port']}" and 0 < cb["port"] < 65536
+    assert CallbackListener(cb).base_url == cb["base_url"]
+    wide = dict(scope, hosts=["localhost", "127.0.0.1", "::1"], ports=[3000, cb["port"]], schemes=["http"])
+    assert not ScopeGuard(wide).authorize(cb["base_url"] + "/vrf", "target").allowed    # never a target
+
+
+def test_without_an_ipv6_loopback_an_ipv6_target_gets_no_listener(monkeypatch):
+    """Where ::1 cannot be bound, the run starts no listener instead of failing (VER-012)."""
+    from appsec_verifier import cli
+
+    class NoIPv6(socket.socket):
+        def bind(self, address):
+            if self.family == socket.AF_INET6:
+                raise OSError("Cannot assign requested address")
+            return super().bind(address)
+
+    monkeypatch.setattr(socket, "socket", NoIPv6)
+    scope = {"base_url": "http://[::1]:3000"}
+    assert cli._auto_callback(scope, "http://[::1]:3000", [_plan("ssrf")]) is False
+    assert "callback" not in scope
 
 
 @pytest.mark.parametrize("target, cls, scope", [
@@ -206,7 +242,6 @@ def test_no_automatic_callback_otherwise(target, cls, scope):
 def test_verify_confirms_ssrf_through_the_automatic_listener_without_a_scope_file(tmp_path, monkeypatch, capsys):
     """--url on localhost, no callback declared: the run listens on a free loopback port, says so, and a hit
     confirms the finding because the target fetched an internal address."""
-    from urllib.parse import urlsplit
 
     import yaml
 
@@ -230,11 +265,7 @@ def test_verify_confirms_ssrf_through_the_automatic_listener_without_a_scope_fil
     def vulnerable_target(method, url, headers, params=None, **kwargs):
         if params is None:
             return Resp()
-        u = urlsplit(params["url"])
-        conn = http.client.HTTPConnection(u.hostname, u.port, timeout=5)
-        conn.request("GET", u.path)
-        conn.getresponse().read()
-        conn.close()
+        _target_fetches(params["url"])
         return Resp()
 
     info = {"profile": "anthropic-api", "model": "m", "runtime": "fake", "auth": "none"}

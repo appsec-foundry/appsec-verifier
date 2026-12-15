@@ -135,15 +135,16 @@ def test_a_declared_network_is_reached():
 
 def test_through_a_proxy_the_proxy_address_is_checked():
     scope = dict(SCOPE, proxy={"url": "http://proxy.corp.example:8080"})
-    backend, resolver = Backend(), Resolver(["10.0.0.5"])
+    # The target's own address is checked first (a public one passes), then the proxy's when it connects.
+    backend, resolver = Backend(), Resolver(["93.184.216.34"], ["10.0.0.5"])
     with pytest.raises(ScopeViolation):
         _client(resolver, backend, scope=scope, proxy="http://proxy.corp.example:8080").request(
             "GET", "http://app.example.com/a")
-    assert resolver.asked == ["proxy.corp.example"] and backend.connected == []
+    assert resolver.asked == ["app.example.com", "proxy.corp.example"] and backend.connected == []
     backend = Backend()
     allowed = dict(scope, networks=["10.0.0.0/8"])
-    _client(Resolver(["10.0.0.5"]), backend, scope=allowed, proxy="http://proxy.corp.example:8080").request(
-        "GET", "http://app.example.com/a")
+    _client(Resolver(["93.184.216.34"], ["10.0.0.5"]), backend, scope=allowed,
+            proxy="http://proxy.corp.example:8080").request("GET", "http://app.example.com/a")
     assert backend.connected == ["10.0.0.5"]
 
 
@@ -157,11 +158,11 @@ def _no_proxy_client(resolver, backend, no_proxy):
 
 
 def test_no_proxy_hosts_are_reached_directly_and_checked():
-    backend, resolver = Backend(), Resolver(["127.0.0.1"], ["10.0.0.5"])
+    backend, resolver = Backend(), Resolver(["127.0.0.1"], ["10.0.0.6"], ["10.0.0.5"])
     http = _no_proxy_client(resolver, backend, ["LOCALHOST", "127.0.0.1"])
     http.request("GET", "http://localhost/a")                          # direct: the target name is resolved
-    http.request("GET", "http://app.example.com/a")                    # through the proxy
-    assert resolver.asked == ["localhost", "proxy.corp.example"]
+    http.request("GET", "http://app.example.com/a")                    # checked here, then through the proxy
+    assert resolver.asked == ["localhost", "app.example.com", "proxy.corp.example"]
     assert backend.connected == ["127.0.0.1", "10.0.0.5"]
 
 

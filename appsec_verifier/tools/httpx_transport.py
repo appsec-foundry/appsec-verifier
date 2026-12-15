@@ -20,7 +20,11 @@ backend resolves the host once, checks every address it got with the scope's
 `address_allowed`, refuses the connection with ScopeViolation if any of them is
 not allowed, and connects to a checked address, never by name again. TLS still
 verifies the host name. Through a proxy the connection, and so the check, goes
-to the proxy; the proxy resolves the target. httpx (0.25 to 0.28) offers no
+to the proxy; the proxy resolves the target, so the target's host is
+resolved and its addresses checked here before the request goes to the proxy
+(a name only the proxy can resolve is left to it). Each checked address is handed
+to the egress tripwire (scope/egress.py), which refuses any other connection
+of the process while a run has armed it. httpx (0.25 to 0.28) offers no
 option for the backend, so it is set on the transport's httpcore pool; if that
 pool is not where it is expected, the transport is not built at all.
 
@@ -43,6 +47,7 @@ from urllib.parse import quote, urlsplit, urlunsplit
 import httpcore
 import httpx
 
+from ..scope import egress
 from ..scope.guard import ScopeGuard
 from .http import ScopeViolation
 
@@ -74,6 +79,8 @@ class AddressCheckingBackend(httpcore.NetworkBackend):
             decision = self._check(host, address)
             if not decision.allowed:
                 raise ScopeViolation(decision.reason)
+        for address in addresses:              # the egress tripwire lets checked addresses through
+            egress.permit(address, port)
         failure = None
         for address in addresses:
             try:
@@ -129,6 +136,10 @@ class HttpxTransport:
                  network_backend: httpcore.NetworkBackend | None = None, resolve=socket.getaddrinfo,
                  max_bytes: int = MAX_RESPONSE_BYTES):
         self._timeout, self._max_bytes = timeout, max_bytes
+        # Through a proxy the connection check sees the proxy; the target's own addresses are checked here first.
+        self._via_proxy = bool(proxy) and address_check is not None and client is None
+        self._direct = {str(h).strip().strip("[]").lower() for h in (no_proxy or [])}
+        self._address_check, self._resolve = address_check, resolve
         if client is None:
             backend = (AddressCheckingBackend(address_check, inner=network_backend, resolve=resolve)
                        if address_check is not None else None)
@@ -152,6 +163,7 @@ class HttpxTransport:
     def __call__(self, method: str, url: str, headers: dict, *, timeout: float | None = None,
                  **kwargs) -> httpx.Response:
         """`timeout` shortens the transport's bound for this request only (the proof browser's page requests)."""
+        self._check_proxied_target(url)
         limit = self._timeout if timeout is None else min(self._timeout, timeout)
         deadline = time.monotonic() + limit
         request = self._client.build_request(method, url, headers=headers, timeout=limit, **kwargs)
@@ -170,6 +182,26 @@ class HttpxTransport:
             resp.close()                              # also sets resp.elapsed, the timing proof (VER-011)
         resp._content = b"".join(chunks)              # where Response.read() keeps the body (httpx 0.25 to 0.28)
         return resp
+
+    def _check_proxied_target(self, url: str) -> None:
+        """Before a request goes through the scope's proxy, resolve its host here and refuse it when an address
+        is one the scope does not allow (VER-018). A name this machine cannot resolve, as where only the proxy
+        knows the target's DNS, is left to the proxy; the proxy resolves again when it connects, so this does not
+        stop a name that changes its answer in between."""
+        if not self._via_proxy:
+            return
+        parts = urlsplit(url)
+        host = (parts.hostname or "").lower()
+        if not host or host in self._direct:      # reached directly: the connection check applies
+            return
+        try:
+            infos = self._resolve(host, parts.port or (80 if parts.scheme == "http" else 443), type=socket.SOCK_STREAM)
+        except OSError:
+            return
+        for address in dict.fromkeys(info[4][0] for info in infos):
+            decision = self._address_check(host, address)
+            if not decision.allowed:
+                raise ScopeViolation(decision.reason)
 
     def close(self) -> None:
         self._client.close()
