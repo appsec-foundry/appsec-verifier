@@ -7,6 +7,7 @@ never sent; identity and transport failures become tool errors
 from __future__ import annotations
 
 import re
+from urllib.parse import urlencode
 
 import httpx
 import pytest
@@ -391,10 +392,38 @@ def test_without_a_listener_no_ssrf_url_is_sent(tmp_path):
     assert "callback_hit" not in tools.http_request(path="/fetch", params={"q": "x"})
 
 
-def test_other_classes_are_not_steered(tmp_path):
+def test_other_classes_are_not_steered_to_a_marker(tmp_path):
     sent = []
     tools = AgentTools(_probe_ctx(tmp_path, "injection", lambda m, u, h, **k: sent.append(u) or Resp()))
-    tools.http_request(path="/search", params={"q": "../x", "u": "http://example.org/"})
+    tools.http_request(path="/search", params={"q": "../x", "u": "https://example.invalid/"})
+    assert len(sent) == 1
+
+
+# Changed with the egress hardening: a URL in a probe of any class names the target, the listener or an .invalid
+# host, so no finding makes the target fetch a third-party, internal or metadata address (VER-001, VER-012).
+@pytest.mark.parametrize("cls", ["injection", "xss", "access-control", "path-traversal"])
+@pytest.mark.parametrize("value", [
+    "http://example.org/", "http://169.254.169.254/latest/meta-data/", "//10.0.0.1/admin",
+    "http%3A%2F%2F127.0.0.1%3A8080%2F", "<img src='https://evil.example/x.png'>", "file:///etc/passwd",
+    "gopher://internal:25/_HELO",
+])
+def test_a_url_outside_the_scope_is_never_carried_by_a_probe(tmp_path, cls, value):
+    sent = []
+    tools = AgentTools(_probe_ctx(tmp_path, cls, lambda m, u, h, **k: sent.append(u) or Resp(),
+                                  marker_file=MARKER_FILE))
+    with pytest.raises(ToolError, match="VER-012"):
+        tools.http_request(path="/search", params={"u": value})
+    with pytest.raises(ToolError, match="VER-012"):
+        tools.http_request(path="/search?" + urlencode({"a": "1", "u": value}))     # in the query string too
+    assert sent == []
+
+
+@pytest.mark.parametrize("value", [f"{SCOPE['base_url']}/profile", "https://marker.invalid/x",
+                                   "javascript:alert(1)", "<script>alert(1)</script>", "plain text"])
+def test_target_and_invalid_urls_and_non_urls_are_sent(tmp_path, value):
+    sent = []
+    tools = AgentTools(_probe_ctx(tmp_path, "xss", lambda m, u, h, **k: sent.append(u) or Resp()))
+    tools.http_request(path="/search", params={"u": value})
     assert len(sent) == 1
 
 

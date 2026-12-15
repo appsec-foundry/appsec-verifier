@@ -11,7 +11,7 @@ metadata once, without generating, for the pre-flight check (VER-032).
 
 from __future__ import annotations
 
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import httpx
 import yaml
@@ -61,6 +61,11 @@ class OpenAIHost:
     profile = "codex"
     api_billing = True      # costs are shown without --show-costs
     effort = REASONING_EFFORT   # fixed, not chosen per run; shown and recorded as for the agent CLIs
+
+    def egress_hosts(self) -> tuple[str, ...]:
+        """The API host this profile sends to (VER-001)."""
+        host = urlsplit(ENDPOINT).hostname
+        return (host,) if host else ()
 
     def __init__(self, *, model: str, prices: dict, api_key: str, post=_post, get=_get):
         self.model, self.prices, self._key, self._post, self._get = model, prices, api_key, post, get

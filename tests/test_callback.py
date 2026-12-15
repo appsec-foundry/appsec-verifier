@@ -4,7 +4,10 @@ bounded metadata, and is never a target of the Verifier itself (VER-012, VER-018
 from __future__ import annotations
 
 import http.client
+import os
 import socket
+import subprocess
+import sys
 
 import pytest
 
@@ -16,6 +19,14 @@ from appsec_verifier.tools.callback import CallbackListener, CallbackUnavailable
 
 MARKER = "vrf0a1b2c3d4e5f6a7b"
 
+
+
+def _target_fetches(url: str) -> None:
+    """The simulated target fetches `url` from a process of its own, directly, never through a proxy: the target is
+    not the Verifier, whose egress tripwire refuses the Verifier's own listener to the Verifier (VER-001, VER-012)."""
+    subprocess.run([sys.executable, "-I", "-c", "import sys, urllib.request; urllib.request.urlopen(sys.argv[1], "
+                    "timeout=5).read()", url], check=True, timeout=30,
+                   env={"PATH": os.environ.get("PATH", ""), "NO_PROXY": "*"})
 
 def _free_port() -> int:
     with socket.socket() as s:
@@ -107,7 +118,6 @@ def test_guard_still_allows_the_target_beside_the_listener():
 def test_verify_confirms_ssrf_when_the_target_calls_the_listener(tmp_path, monkeypatch):
     """The CLI starts the listener, the agent steers the (fake) target to it, the hit confirms the
     finding, and the listener is closed afterwards. Nothing leaves loopback."""
-    from urllib.parse import urlsplit
 
     import yaml
 
@@ -138,11 +148,7 @@ def test_verify_confirms_ssrf_when_the_target_calls_the_listener(tmp_path, monke
     def vulnerable_target(method, url, headers, params=None, **kwargs):      # the target fetches what it is given
         if params is None:                                                   # the pre-flight GET (VER-032)
             return Resp()
-        u = urlsplit(params["url"])
-        conn = http.client.HTTPConnection(u.hostname, u.port, timeout=5)    # direct, never through a proxy
-        conn.request("GET", u.path)
-        conn.getresponse().read()
-        conn.close()
+        _target_fetches(params["url"])
         return Resp()
 
     info = {"profile": "anthropic-api", "model": "m", "runtime": "fake", "auth": "none"}
@@ -206,7 +212,6 @@ def test_no_automatic_callback_otherwise(target, cls, scope):
 def test_verify_confirms_ssrf_through_the_automatic_listener_without_a_scope_file(tmp_path, monkeypatch, capsys):
     """--url on localhost, no callback declared: the run listens on a free loopback port, says so, and a hit
     confirms the finding because the target fetched an internal address."""
-    from urllib.parse import urlsplit
 
     import yaml
 
@@ -230,11 +235,7 @@ def test_verify_confirms_ssrf_through_the_automatic_listener_without_a_scope_fil
     def vulnerable_target(method, url, headers, params=None, **kwargs):
         if params is None:
             return Resp()
-        u = urlsplit(params["url"])
-        conn = http.client.HTTPConnection(u.hostname, u.port, timeout=5)
-        conn.request("GET", u.path)
-        conn.getresponse().read()
-        conn.close()
+        _target_fetches(params["url"])
         return Resp()
 
     info = {"profile": "anthropic-api", "model": "m", "runtime": "fake", "auth": "none"}

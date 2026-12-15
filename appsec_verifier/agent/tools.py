@@ -71,6 +71,7 @@ from jsonschema import Draft202012Validator
 
 from ..auth.sessions import AuthError
 from ..planning import evidence_name
+from ..scope.guard import ScopeGuard
 from ..tools.http import ALLOWED_METHODS, SAFE_METHODS, ScopeViolation, same_origin
 from ..verification_context import _PLACEHOLDER, missing_capabilities, path_values, planned_route, record_segments
 from ..verify import poc
@@ -120,6 +121,8 @@ _NAME_NOTICE = ("[name test: body withheld; the error text is kept only in the o
 _COMPARISON_NOTICE = "[comparison without credentials: body withheld; compared in code only (VER-057)]"
 _CALLBACK_WAIT_S = 1.0
 _DRIVE = re.compile(r"^[A-Za-z]:")
+# A URL with a scheme inside a probe value, e.g. a link, an image source or a webhook address.
+_EMBEDDED_URL = re.compile(r"[A-Za-z][A-Za-z0-9+.\-]*://[^\s\"'<>)\\]*")
 
 
 def _variant_line(v: dict) -> str:
@@ -1055,6 +1058,7 @@ class AgentTools:
                         + (f" ({name})" if name else "; this scope names none")
                         + " (VER-012)"
                     )
+            self._check_embedded_urls(values)      # file://, gopher:// and the like name no marker file
         elif cls == "ssrf":
             base = self.ctx.listener.base_url if self.ctx.listener is not None else None
             for value in values:
@@ -1079,6 +1083,29 @@ class AgentTools:
                             + (f" ({base}/…)" if base else "; this run has none")
                             + " (VER-012)"
                         )
+        else:
+            self._check_embedded_urls(values)
+
+    def _check_embedded_urls(self, values) -> None:
+        """A URL in any other probe names the target, the callback listener or an `.invalid` host, so no
+        finding, whatever its class, makes the target fetch an internal, metadata or third-party address
+        (VER-001, VER-012). SSRF and out-of-band probes are held to the listener alone above."""
+        base = self.ctx.listener.base_url if self.ctx.listener is not None else None
+        guard = ScopeGuard(self.ctx.scope or {})
+        for value in values:
+            d = _decoded(value)
+            urls = _EMBEDDED_URL.findall(d) + ([d] if d.startswith("//") else [])
+            for url in urls:
+                try:
+                    host = (urlsplit(url).hostname or "").rstrip(".")
+                except ValueError:
+                    host = ""
+                if host.endswith(".invalid") or guard.origin_allowed(url) or (base and same_origin(url, base)):
+                    continue
+                raise ToolError(
+                    f"a probe value may carry a URL only to the target, the callback listener or a host under "
+                    f".invalid, not {url[:80]!r}; use a placeholder such as https://example.invalid/ (VER-012)"
+                )
 
     def browser_check(self, *, path: str, role: str | None = None, wait_ms: int = 1500,
                       response_step: int | None = None) -> dict:

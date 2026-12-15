@@ -20,7 +20,9 @@ backend resolves the host once, checks every address it got with the scope's
 `address_allowed`, refuses the connection with ScopeViolation if any of them is
 not allowed, and connects to a checked address, never by name again. TLS still
 verifies the host name. Through a proxy the connection, and so the check, goes
-to the proxy; the proxy resolves the target. httpx (0.25 to 0.28) offers no
+to the proxy; the proxy resolves the target. Each checked address is handed
+to the egress tripwire (scope/egress.py), which refuses any other connection
+of the process while a run has armed it. httpx (0.25 to 0.28) offers no
 option for the backend, so it is set on the transport's httpcore pool; if that
 pool is not where it is expected, the transport is not built at all.
 
@@ -43,6 +45,7 @@ from urllib.parse import quote, urlsplit, urlunsplit
 import httpcore
 import httpx
 
+from ..scope import egress
 from ..scope.guard import ScopeGuard
 from .http import ScopeViolation
 
@@ -74,6 +77,8 @@ class AddressCheckingBackend(httpcore.NetworkBackend):
             decision = self._check(host, address)
             if not decision.allowed:
                 raise ScopeViolation(decision.reason)
+        for address in addresses:              # the egress tripwire lets checked addresses through
+            egress.permit(address, port)
         failure = None
         for address in addresses:
             try:

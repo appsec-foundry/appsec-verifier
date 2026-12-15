@@ -15,7 +15,7 @@ for the pre-flight check (VER-032).
 
 from __future__ import annotations
 
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import httpx
 import yaml
@@ -109,6 +109,11 @@ class KimiHost:
     label = "Moonshot API"
     profile = "kimi"
     api_billing = True      # costs are shown without --show-costs
+
+    def egress_hosts(self) -> tuple[str, ...]:
+        """The API host this profile sends to (VER-001)."""
+        host = urlsplit(self._base).hostname
+        return (host,) if host else ()
 
     def __init__(self, *, model: str, prices: dict, api_key: str, base_url: str = BASE_URLS[DEFAULT_REGION],
                  post=_post, get=_get):

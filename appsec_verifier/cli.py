@@ -994,6 +994,10 @@ def _verify(args: argparse.Namespace, invocation: str | None, default_yes: bool,
     if parallel is None:
         parallel = SUBSCRIPTION_PARALLEL if agent_info["profile"] in SUBSCRIPTION_PROFILES else DEFAULT_PARALLEL
 
+    from .scope import egress
+
+    # Below the guard: no socket of this process reaches what the scope and the model profile do not name.
+    held.enter_context(egress.armed(egress.EgressPolicy.from_scope(scope, agent_info.get("egress_hosts", ()), env)))
     http = GuardedHttpClient(guard, budget, transport_from_scope(scope))
     sessions = _sessions(identities, http, env, args, interactive, target, scope=scope)
     source = SourceReader(args.source, sessions=sessions) if args.source else None
@@ -1306,7 +1310,13 @@ def cmd_preflight(args: argparse.Namespace) -> int:
     """The checks of VER-032 without verifying anything. The offline checks come
     first; the target and its logins only after the confirmation of VER-002 and
     not with --offline; --test-model adds one bounded model call. Progress goes
-    to stdout, or to stderr with --json, which prints the result on stdout."""
+    to stdout, or to stderr with --json, which prints the result on stdout. Once
+    the target is contacted, the egress tripwire holds until it returns."""
+    with contextlib.ExitStack() as egress_held:
+        return _preflight(args, egress_held)
+
+
+def _preflight(args: argparse.Namespace, egress_held: contextlib.ExitStack) -> int:
     from .guided import load_scope
 
     args.non_interactive = args.non_interactive or args.json     # a JSON run never prompts
@@ -1434,6 +1444,10 @@ def cmd_preflight(args: argparse.Namespace) -> int:
         if not conf.confirmed:
             add(Check("Target", "fail", f"not contacted: {conf.reason}; confirm with --yes, or use --offline"))
         else:
+            from .scope import egress
+
+            egress_held.enter_context(egress.armed(egress.EgressPolicy.from_scope(
+                scope, getattr(host, "egress_hosts", lambda: ())(), env)))
             http = GuardedHttpClient(guard, RunBudget(Limits.load()), transport_from_scope(scope))
             add(check_target(http, target, proxy=via))
             if not failed(checks):
