@@ -117,6 +117,8 @@ def test_feedback_returns_to_original_planner_then_independent_reviewer():
     ctx, res, host, original, reviewers = pair([issue(), revision(), CLEAR])
     review_finding([(ctx, res)])
     assert len(host.calls) == 3 and len(original.requests) == 1 and len(reviewers[0].requests) == 2
+    assert [c["prompt"] for c in ctx.model_exchanges] == [
+        json.dumps(data, separators=(",", ":")) for _, data, _ in host.calls]
     assert original.requests[0][0] is ctx
     assert original.requests[0][1]["feedback"] == issue()["issues"]
     assert reviewers[0].requests[1][1]["variants"][0]["presentation"] == {
@@ -431,7 +433,7 @@ def test_all_five_hosts_forward_review_schema_without_enabling_tools(schema, rep
     assert seen == [schema]
     copilot, run = _copilot([json.dumps(reply)])
     assert copilot.call("s", "p", 10, budget, schema=schema).step == reply
-    assert json.dumps(schema) in run.calls[0]["input"]
+    assert json.dumps(schema, separators=(",", ":")) in run.calls[0]["input"]
     sent = []
 
     def post(url, headers, body, timeout):

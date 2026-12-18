@@ -212,7 +212,7 @@ def test_a_write_the_variant_declares_is_refused_without_asking(tmp_path):
     tools.ctx.plan = replace(tools.ctx.plan, cls="injection", cwe="CWE-95",
                              verification_context={"version": 1, "variants": [stored]}, variant_id="v")
     asked = _asking(tools, True)
-    assert '"unavailable": ["state-change"]' in _seed(tools.ctx)
+    assert '"unavailable":["state-change"]' in _seed(tools.ctx)
     with pytest.raises(ToolError, match="unavailable capabilities: state-change"):
         tools.plan_test(kind="boolean", hypothesis="The stored name is evaluated", variant="v", path="/profile",
                         method="GET", input_location="params", input_name="q", baseline="a", positive="b",

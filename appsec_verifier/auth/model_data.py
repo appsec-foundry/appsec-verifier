@@ -1,7 +1,8 @@
-"""Remove recognizable credential material from text intended for a model (VER-016, VER-050)."""
+"""Redact model data and serialize JSON embedded in prompts (VER-016, VER-050, VER-060)."""
 
 from __future__ import annotations
 
+import json
 import re
 
 _MASK = "[credential withheld]"
@@ -23,6 +24,11 @@ _BLOCK = re.compile(rf"(?im)^([ \t]*)({_FIELD}[ \t]*:[ \t]*)[|>][0-9+-]*[^\r\n]*
 _NUMBER = re.compile(rf"""(?i)(["']{_FIELD}["'][ \t]*:[ \t]*)(-?\d+(?:\.\d+)?(?:e[+-]?\d+)?)(?=\s*[,}}])""")
 _FIELD_NAME = re.compile(_FIELD, re.I)
 _COOKIE_HEADER = re.compile(r"(?im)^((?:set-cookie|cookie):[^\S\n]*)([^\r\n]+)")
+
+
+def prompt_json(value) -> str:
+    """Encode already prepared prompt data, keeping key order, string contents and JSON escaping."""
+    return json.dumps(value, separators=(",", ":"))
 
 
 def _mask_text(text, remember):

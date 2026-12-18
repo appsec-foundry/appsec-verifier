@@ -473,7 +473,7 @@ def test_results_are_structured_and_measurements_survive_excerpt_bounding():
     text = prompt(
         ctx, [{"tool": "http_request", "args": {}, "result": {"body_excerpt": "x" * 8000, "elapsed_ms": 3100}}]
     )
-    assert '"elapsed_ms": 3100' in text and "[truncated]" in text
+    assert '"elapsed_ms":3100' in text and "[truncated]" in text
     assert PLAN_SCHEMA["additionalProperties"] is False
     proposal = {"verdict": {"verdict": "confirmed", "rationale": "r", "proof_steps": [1, 1, 2, 2]}}
     assert check_action(proposal)["refused"] == "submit_verdict"      # goes back to the planner, no verdict

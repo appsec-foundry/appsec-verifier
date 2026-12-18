@@ -371,7 +371,7 @@ def test_scripted_model_confirms_idor_through_tools(tmp_path, issues):
     assert res.proof["checked"] is (not bool(issues))
     assert "intended authorization" in client.calls[6]["system"][0]["text"]
     assert json.loads(client.calls[6]["messages"][0]["content"])["remaining_correction_rounds"] == 0
-    assert '"status": 200' in client.calls[2]["messages"][0]["content"]  # results reach the model as data
+    assert '"status":200' in client.calls[2]["messages"][0]["content"]  # results reach the model as data
 
 
 def test_an_intent_follow_up_stopped_at_a_limit_keeps_the_access_but_not_the_confirmation(tmp_path):
