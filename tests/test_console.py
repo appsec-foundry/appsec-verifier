@@ -416,7 +416,8 @@ def test_the_console_log_is_plain_unless_color(tmp_path, monkeypatch, capsys):
 
 
 @pytest.mark.parametrize("width", [80, 100])
-def test_with_colour_forced_no_console_line_runs_past_the_terminal(tmp_path, monkeypatch, capsys, width):
+@pytest.mark.parametrize("verbose", [False, True])
+def test_with_colour_forced_no_console_line_runs_past_the_terminal(tmp_path, monkeypatch, capsys, width, verbose):
     """The console of a run in `docker run` with FORCE_COLOR: each line wraps at spaces within the width, the
     grid's entries under their column or, where that is too narrow, under the time; only a path, kept whole to be
     copied, may run past the edge, where the terminal would break it in its first column."""
@@ -424,11 +425,15 @@ def test_with_colour_forced_no_console_line_runs_past_the_terminal(tmp_path, mon
     monkeypatch.setenv("COLUMNS", str(width))
     why = ("The test never established which user id belongs to account-1 or account-2, so the claim that the "
            "record is someone else's is an assumption and a longer run may get further.")
-    _verify(tmp_path, monkeypatch, "--url", URL, title="Basket ownership checks missing across basket, coupon "
-            "and order routes of the shop", rationale=why)
+    _verify(tmp_path, monkeypatch, "--url", URL, *(["--verbose"] if verbose else []),
+            title="Basket ownership checks missing across basket, coupon and order routes of the shop", rationale=why)
     shown = capsys.readouterr()
     lines = SGR.sub("", shown.out + shown.err).splitlines()
-    assert any("longer run may get further" in line for line in lines)
+    if verbose:
+        assert any("longer run may get further" in line for line in lines)
+    else:
+        assert "No conclusive proof" in " ".join(" ".join(lines).split())
+        assert not any("longer run may get further" in line for line in lines)
     for line in lines:
         if len(line) > width - 1:
             head, _, word = line.rstrip().rpartition(" ")
@@ -545,3 +550,18 @@ def test_default_results_show_undecided_findings_and_point_to_report(tmp_path, m
     results, done = capsys.readouterr().out.split("\nResults\n")[1].split("\nDone\n")
     assert "Undecided (1)" in results and "? T-1 high idor No conclusive proof" in " ".join(results.split())
     assert str(out / "verification.html") in done
+
+
+def test_final_review_flags_include_negative_and_mixed_results_without_repeating_shared_issues():
+    review = {"status": "needs-attention", "issues": [{"detail": HOSTILE}]}
+    rows = [{"finding_ref": {"id": "T-1"}, "eligibility": {"status": "dynamic"}, "verdict": verdict,
+             "evidence_review": review, "technical_review": {"status": "needs-attention"}}
+            for verdict in ("not-reproducible", "confirmed")]
+    doc = {"meta": {}, "results": rows}
+    plans = [SimpleNamespace(id="T-1", severity="high")]
+    paths = {kind: "v" for kind in ("html", "md", "yaml", "evidence")}
+    for lines in (cli._verify_summary(Style(False), doc, paths, []),
+                  cli._results(Style(False), doc, plans, {}), cli._results(Style(False), doc, plans, {}, verbose=True)):
+        text = "\n".join(lines)
+        assert HOSTILE not in text and "Technical QA needs attention" in text
+        assert text.count("1 open evidence issue") == 1 and "2 open evidence issues" not in text

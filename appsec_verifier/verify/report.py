@@ -33,6 +33,7 @@ from __future__ import annotations
 import html
 import os
 import re
+from collections import Counter
 from pathlib import Path
 from urllib.parse import quote
 
@@ -337,6 +338,46 @@ def _display_group(rows: list[dict]) -> str:
     if verdict == "inconclusive" and any(r["verdict"] == verdict and r.get("supporting_evidence") for r in rows):
         return SUPPORTING
     return verdict
+
+
+def _lead(rows: list[dict]) -> dict:
+    """The row behind the overall verdict. A mixed undecided verdict may have no such row."""
+    verdict = _overall(rows)
+    return next((row for row in rows if row["verdict"] == verdict), {})
+
+
+def _evidence_reviews(rows):
+    """The runner copies a shared review to every sibling. A resumed run can have distinct reviews."""
+    reviews = []
+    for row in rows:
+        review = row.get("evidence_review")
+        if review and review not in reviews:
+            reviews.append(review)
+    return reviews
+
+
+def review_flags(rows: list[dict]) -> list[str]:
+    """VER-042, VER-046. Fixed labels only, shared by the console and readable reports."""
+    flags = []
+    technical = [r.get("technical_review") or {} for r in rows]
+    if any(t.get("status") == "needs-attention" or t.get("issues") for t in technical):
+        flags.append("Technical QA needs attention")
+    if any(t.get("status") == "stopped" for t in technical):
+        flags.append("Technical QA stopped")
+    return flags + _evidence_flags(rows)
+
+
+def _evidence_flags(rows: list[dict]) -> list[str]:
+    flags = []
+    reviews = _evidence_reviews(rows)
+    issues = sum(len(r.get("issues") or []) for r in reviews)
+    if issues:
+        flags.append(f"{issues} open evidence issue" + ("s" if issues != 1 else ""))
+    elif any(r["status"] == "needs-attention" for r in reviews):
+        flags.append("Evidence review needs attention")
+    if any(r["status"] == "stopped" for r in reviews):
+        flags.append("Evidence review stopped")
+    return flags
 
 
 def _supporting_lines(row: dict) -> list[str]:
@@ -743,11 +784,11 @@ def to_markdown(doc: dict, assessment: dict | None = None, *, analyzer_report: s
         r["verdict"] != "not-attempted" for r in rows) else None for fid, rows in groups.items()}
     tested = [(fid, rows) for fid, rows in ordered if _overall(rows) != "not-attempted"]
     untested = [(fid, rows) for fid, rows in ordered if _overall(rows) == "not-attempted"]
-    details = {id(r): _details(r) for _, rows in tested for r in rows}
+    details = {id(r): _details(r, shared=len(rows) > 1) for _, rows in tested for r in rows}
     for _, rows in untested:
         for r in rows:
-            if (r.get("technical_review") or {}).get("observations"):
-                details[id(r)] = _technical_review_markdown(r, 4)
+            if review_flags([r]) or (r.get("technical_review") or {}).get("observations"):
+                details[id(r)] = _technical_review_markdown(r, 4) if len(rows) > 1 else _review_markdown(r, 4)
     lines = _run_lines(doc, analyzer_report)
     if effort:
         lines += ["", "## This run", "", *[f"- **{_inline(label)}** {_inline(text)}" for label, text in effort]]
@@ -757,22 +798,31 @@ def to_markdown(doc: dict, assessment: dict | None = None, *, analyzer_report: s
         for n, (fid, rows) in enumerate(tested):
             if n == 0 or kinds[tested[n - 1][0]] != kinds[fid]:
                 lines += ["", f"### {category_name(kinds[fid])}"]
-            for i, r in enumerate(rows):
-                lines += _entry(r, ratings[fid], first=i == 0, details=bool(details[id(r)]),
+            if len(rows) > 1:
+                has_details = any(details[id(r)] for r in rows) or bool(_evidence_reviews(rows))
+                lines += _finding_head(fid, rows, ratings[fid], has_details)
+            for r in rows:
+                lines += _entry(r, ratings[fid], first=len(rows) == 1, details=bool(details[id(r)]),
                                 analyzer_report=analyzer_report, several=len(rows) > 1,
                                 variant=_declared_variant(r, threats), narrative=pass_for.get(id(r)))
-    if any(details.values()):
+    if any(details.values()) or any(_evidence_reviews(rows) for _, rows in ordered):
         lines += ["", "## Appendix: test details", "",
                   "The test agent's plan and own words and the evidence review, per finding. They are not proof: "
                   "a verdict rests only on the steps the Verifier checked."]
         for fid, rows in ordered:
-            for i, r in enumerate(rows):
-                if details.get(id(r)):
-                    anchor = _anchor(fid)
+            folds = []
+            for r in rows:
+                if body := details.get(id(r)):
                     name = html.escape(f"{fid}{_variant(r) if len(rows) > 1 else ''}")
-                    lines += ["", *([f'<a id="details-{anchor}"></a>'] if i == 0 and anchor else []), "<details>",
-                              f"<summary>{name}: test plan, the test agent's explanation, evidence review</summary>",
-                              *details[id(r)], "", "</details>"]
+                    label = "test plan, the test agent's explanation"
+                    label += ", evidence review" if len(rows) == 1 else ", technical QA"
+                    folds.append((f"{name}: {label}", body))
+            if len(rows) > 1 and (review := _evidence_markdown(rows, 4)):
+                folds.append((f"{html.escape(fid)}: evidence review", review))
+            if folds and (anchor := _anchor(fid)):
+                lines += ["", f'<a id="details-{anchor}"></a>']
+            for title, body in folds:
+                lines += ["<details>", f"<summary>{title}</summary>", *body, "", "</details>"]
     return "\n".join(lines) + "\n"
 
 
@@ -867,24 +917,149 @@ def _run_lines(doc: dict, analyzer_report: str | None = None) -> list[str]:
     return lines
 
 
+def _gap(rows: list[dict]) -> str:
+    """One reason per wholly untested finding. Legacy files may have no scheduling data."""
+    if all((r.get("eligibility") or {}).get("status") in ("unsupported", "static-only", "input-incomplete")
+           for r in rows):
+        return "unsupported or incomplete"
+    if limit := next((r["limits_hit"] for r in rows if r.get("limits_hit") in RUN_LIMITS), None):
+        return f"{limit} limit"
+    if any(r.get("rationale") == "not tested: the run was interrupted" for r in rows):
+        return "interrupted"
+    reasons = [_not_tested(r.get("rationale")) for r in rows]
+    if any(r.get("limits_hit") == "safe-mode" for r in rows) or any(
+            reason.startswith("needs --allow-intrusive") for reason in reasons):
+        return "write permission"
+    if any(r.get("readiness") == "blocked" for r in rows) or any(
+            reason.startswith("needs ") for reason in reasons):
+        return "missing prerequisites"
+    return "other or unknown"
+
+
+def _management(tested, untested, threats, kinds) -> list[str]:
+    """VER-020. Count findings, including the ones without a runnable variant."""
+    if not tested and not untested:
+        return []
+    matrix = {}
+    verified = {v: Counter() for v in VERIFIED_VERDICTS}
+    gaps = Counter()
+    flagged = []
+    for fid, rows in [*tested, *untested]:
+        verdict = _overall(rows)
+        counts = matrix.setdefault(kinds[fid], Counter())
+        counts["selected"] += 1
+        if verdict == "not-attempted":
+            reason = _gap(rows)
+            gaps[reason] += 1
+            blocked = reason in ("missing prerequisites", "write permission")
+            counts["blocked" if blocked else "untested"] += 1
+        else:
+            counts["tested"] += 1
+            if verdict in VERIFIED_VERDICTS:
+                level = str(_severity_of(threats.get(fid)) or "").lower()
+                verified[verdict][level if level in _SEVERITY_BADGE else "unknown"] += 1
+                counts["verified"] += 1
+            else:
+                counts["undecided" if verdict == "inconclusive" else "negative"] += 1
+        if flags := review_flags(rows):
+            anchor = _anchor(fid)
+            link = f"[{_inline(fid)}](#{anchor})" if anchor else _inline(fid)
+            flagged.append(f"- {link} · " + " · ".join(flags))
+    lines = []
+    for verdict, levels in verified.items():
+        if levels or verdict == "confirmed":
+            label = "Confirmed" if verdict == "confirmed" else "Shown without exploit"
+            counts = " · ".join(f"{levels[k]} {k}" for k in (*_SEVERITY_BADGE, "unknown") if levels[k])
+            lines += ["", f"**{label} by assessment severity** " + (counts or "none")]
+    if flagged:
+        lines += ["", f"**Findings requiring review ({len(flagged)})**", "", *flagged]
+    if gaps:
+        lines += ["", "**Coverage gaps** " + " · ".join(f"{n} {reason}" for reason, n in gaps.most_common())]
+    lines += ["", "**Coverage by category**", "",
+              "| Category | Selected | Tested | Verified | Negative | Undecided | Blocked | Other untested |",
+              "| --- | --- | --- | --- | --- | --- | --- | --- |"]
+    for key, counts in matrix.items():
+        values = [counts[k] for k in ("selected", "tested", "verified", "negative", "undecided", "blocked", "untested")]
+        lines.append(f"| {_inline(category_name(key), cell=True)} | " + " | ".join(map(str, values)) + " |")
+    lines += ["", "Negative covers tests that did not reproduce the weakness or were blocked by a control. "
+              "Blocked findings lacked prerequisites or write permission. Verified includes findings shown "
+              "without exploit."]
+    return lines
+
+
+def _proof_limits(rows: list[dict]) -> str:
+    """Describe only checked scope. Never infer the impact of a title from a successful probe."""
+    lead = _lead(rows)
+    proof = lead.get("proof") or {}
+    parts = []
+    if len(rows) > 1:
+        attempted = sum(r["verdict"] != "not-attempted" for r in rows)
+        parts.append(f"{attempted} of {len(rows)} variants tested.")
+        if _overall(rows) in VERIFIED_VERDICTS and (name := (lead.get("finding_ref") or {}).get("variant")):
+            parts.append(f"Result based on variant {_inline(name)}.")
+    if proof.get("checked"):
+        scope = re.sub(r"^cited requests only[;,]?\s*", "", str(proof.get("scope") or ""))
+        scope = re.sub(r"^on ", "tested on ", scope)
+        parts.append(_sentence(scope[:1].upper() + scope[1:]) if scope else "Only the cited requests are covered.")
+        if lead.get("class") == "injection" and lead.get("verdict") in VERIFIED_VERDICTS and (
+                proof.get("form") not in ("auth-artifact", "auth-resource")):
+            parts.append("Further effects such as a login bypass require separate proof.")
+    elif _overall(rows) == "inconclusive":
+        parts.append("The evidence does not establish a conclusive result for this finding.")
+    return " ".join(parts)
+
+
+def _result_text(group: str) -> str:
+    label = _LABEL.get(group, group).capitalize()
+    return label if group == "shown-without-exploit" else f"**{label}**"
+
+
+def _finding_head(fid, rows, rating, details):
+    """The summary link targets the overall finding, even when a later variant carries its verdict."""
+    group, lead = _display_group(rows), _lead(rows)
+    ref = rows[0].get("finding_ref") or {}
+    anchor = _anchor(fid)
+    badge = _RESULT_BADGE.get(group, "")
+    confidence = _inline(lead.get("confidence")) or "unavailable"
+    lines = ["", *([f'<a id="{anchor}"></a>'] if anchor else []),
+             f"#### {badge} {_inline(fid)} · {_inline(ref.get('title') or ref.get('cwe'))}", "",
+             f"{_result_text(group)} · confidence {confidence} · "
+             + (_rating_text(rating, unchanged=True) if rating else "severity unavailable")]
+    if flags := review_flags(rows):
+        lines += ["", "**Review** " + " · ".join(flags)]
+    if lead and (shown := _shown(lead, detail=False)):
+        lines += ["", f"**What the test showed:** {shown}"]
+    elif group == SUPPORTING:
+        lines += ["", f"{OBSERVED} {MISSING}"]
+    elif lead and (negative := not_verified(lead)) and negative["showed"]:
+        lines += ["", "**What the test showed:** " + _sentence(negative["showed"])]
+    lines += ["", "**Limits:** " + _proof_limits(rows)]
+    if details and anchor:
+        lines += ["", f"[test details](#details-{anchor})"]
+    return lines
+
+
 def _summary(tested, untested, threats: dict, ratings: dict, kinds: dict) -> list[str]:
     """The overview of the selected findings (VER-020): the counts; the tested findings in a table for each
     category (VER-026), headed with how many of its findings it confirmed, each linked to its entry with result,
     rating (VER-039) and what the test showed or why it is not confirmed; the findings not tested, most severe
     first, with what the run lacked. Their row is their entry."""
-    tally: dict[str, int] = {}
-    for _, rows in [*tested, *untested]:
-        group = _display_group(rows)
-        tally[group] = tally.get(group, 0) + 1
+    tally = Counter(_display_group(rows) for _, rows in tested)
+    unsupported = sum(_gap(rows) == "unsupported or incomplete" for _, rows in untested)
+    if len(untested) > unsupported:
+        tally["not-attempted"] = len(untested) - unsupported
     counts = [f"{_RESULT_BADGE.get(v, '')} " + (f"**{n} {_LABEL.get(v, v)}**" if v == "confirmed"
                                                   else f"{n} {_LABEL.get(v, v)}")
               for v, n in sorted(tally.items(), key=lambda kv: _ORDER.index(kv[0]) if kv[0] in _ORDER else 99)]
+    if unsupported:
+        counts.append(f"{unsupported} unsupported or incomplete")
     selected = len(tested) + len(untested)
     counts.append(f"{selected} of {len(threats)} findings selected" if threats else f"{selected} findings selected")
     changed = [(fid, ratings[fid]) for fid, _ in tested if ratings.get(fid) and ratings[fid]["changed"]]
     if any(ratings.values()) and not changed:
         counts.append("no rating changed")
     lines = ["", "## Summary", "", " · ".join(counts)]
+    lines += _management(tested, untested, threats, kinds)
     if tested:
         for n, (fid, rows) in enumerate(tested):
             if n == 0 or kinds[tested[n - 1][0]] != kinds[fid]:
@@ -896,11 +1071,14 @@ def _summary(tested, untested, threats: dict, ratings: dict, kinds: dict) -> lis
             label = _LABEL.get(verdict, verdict).capitalize() + (f" ({len(rows)} variants)" if len(rows) > 1 else "")
             result = f"{_RESULT_BADGE.get(verdict, '')} " + (f"**{label}**" if verdict == "confirmed" else label)
             link = f"[{_inline(fid, cell=True)}](#{anchor})" if anchor else _inline(fid, cell=True)
-            what = next((s for s in (_shown(r, detail=False) for r in rows) if s), None)
+            if flags := review_flags(rows):
+                result += " · " + " · ".join(flags)
+            lead = _lead(rows)
+            what = _shown(lead, detail=False) if lead else None
             if verdict == SUPPORTING:
                 what = f"{OBSERVED} {MISSING}"
-            if what is None:            # a checked negative verdict: what its test showed (VER-013)
-                what = next((s["showed"] for s in map(not_verified, rows) if s and s["showed"]), None)
+            if what is None and (negative := not_verified(lead)):
+                what = negative["showed"]
             if what is None:
                 why = next((w for w in (why_not_confirmed(r, _declared_variant(r, threats)) for r in rows) if w), "")
                 what = why[:1].upper() + why[1:] + ("." if why and not why.endswith(".") else "")
@@ -935,9 +1113,11 @@ def _entry(r: dict, rating: dict | None, *, first: bool, details: bool, analyzer
     fid = fr.get("id") or r["result_id"]
     group = _display_group([r])
     anchor, badge = _anchor(fid), _RESULT_BADGE.get(group, "")
-    result = f"{badge} **{_LABEL.get(group, group).capitalize()}**"
+    result = f"{badge} {_result_text(group)}"
     if r.get("confidence"):
         result += f", {_inline(r['confidence'], 20, cell=True)} confidence"
+    elif verdict != "not-attempted":
+        result += ", confidence unavailable"
     weakness = " · ".join(_inline(v, 60, cell=True) for v in (fr.get("cwe"), _CLASS.get(r.get("class"), r.get("class")))
                           if v)
     head = ["Result", "Severity", "Weakness"]
@@ -965,8 +1145,12 @@ def _entry(r: dict, rating: dict | None, *, first: bool, details: bool, analyzer
     if analyzer_report and fr.get("id") and anchor:
         head.append("In the assessment report")
         cells.append(f"[{_inline(_display_id(fid), cell=True)}]({analyzer_report}#{anchor})")
-    out = ["", *([f'<a id="{anchor}"></a>'] if first and anchor else []),
-           f"#### {badge} {_inline(fid)} · {_inline(fr.get('title') or fr.get('cwe'))}{_variant(r) if several else ''}",
+    if not several and (flags := _evidence_flags([r])):
+        head.append("Evidence review")
+        cells.append(" · ".join(flags))
+    title = (f"##### {badge} Variant {_inline(fr.get('variant') or r['result_id'])}" if several else
+             f"#### {badge} {_inline(fid)} · {_inline(fr.get('title') or fr.get('cwe'))}")
+    out = ["", *([f'<a id="{anchor}"></a>'] if first and anchor else []), title,
            "",
            "| " + " | ".join(head) + " |", "|" + " --- |" * len(head), "| " + " | ".join(cells) + " |"]
     out += _supporting_lines(r)
@@ -1008,10 +1192,12 @@ def _entry(r: dict, rating: dict | None, *, first: bool, details: bool, analyzer
             for c in item.get("session_cookies", []))
         notes.append("**Login cookie observation:** " + _code(f"{item['method']} {item['path']}")
                      + f" (HTTP {item['status']}, {_inline(item['role'])}): " + _code(attributes))
-    limits = re.sub(r"^cited requests only[;,]?\s*", "", str(proof.get("scope") or "")) if proof.get("checked") else ""
-    limits = re.sub(r"^on ", "tested on ", limits)
+    if several:
+        limits = _inline(proof.get("scope")) if proof.get("checked") else ""
+    else:
+        limits = _proof_limits([r])
     if limits:
-        notes.append(f"**Limits:** {_sentence(limits[:1].upper() + limits[1:])}")
+        notes.append(f"**Limits:** {limits}")
     if rating and rating["changed"]:
         notes.append(f"**Rating changed:** {_sentence(rating['reason'])}")
     review = r.get("technical_review") or {}
@@ -1094,7 +1280,7 @@ def _step_table(r: dict, links: str | None = None) -> list[str]:
 _PLAIN_PATH = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,300}")
 
 
-def _details(r: dict) -> list[str]:
+def _details(r: dict, *, shared: bool) -> list[str]:
     """The appendix part of a tested finding (VER-020): the test plan, the test agent's own explanation and
     observations, technical QA (VER-046) and evidence review (VER-042). Model text stays in code fences."""
     out = []
@@ -1112,7 +1298,7 @@ def _details(r: dict) -> list[str]:
                                   _MODEL_CALL_FAILED))]
     if notes:
         out += ["", "**Other observations** (not verified)", "", _fenced("\n".join(notes), "text")]
-    return out + _review_markdown(r, 4)
+    return out + (_technical_review_markdown(r, 4) if shared else _review_markdown(r, 4))
 
 
 def _fenced(text: str, info: str = "http") -> str:
@@ -1124,23 +1310,39 @@ def _fenced(text: str, info: str = "http") -> str:
 
 def _review_markdown(r: dict, level: int) -> list[str]:
     technical = _technical_review_markdown(r, level)
-    review = r.get("evidence_review")
-    if not review:
-        return technical
+    return technical + _evidence_markdown([r], level)
+
+
+def _evidence_markdown(rows: list[dict], level: int) -> list[str]:
+    # The reviewer keys issues by evidence id. Display the assessment's variant name when available.
+    names = {}
+    for row in rows:
+        ref = row.get("finding_ref") or {}
+        if ref.get("variant") and ref.get("variant_digest"):
+            names[f"{ref.get('id')}-{ref['variant_digest'][:16]}"] = ref["variant"]
+    out = []
+    for review in _evidence_reviews(rows):
+        out.extend(_review_details(review, level, names))
+    return out
+
+
+def _review_details(review: dict, level: int, names: dict) -> list[str]:
     shown = review.get("images_reviewed") or []
     seen = ("Screenshots a model reviewed: " + ", ".join(f"`{p}`" for p in shown) + "." if shown
             else "No screenshot was shown to a model.")
     status = (f"{_inline(review['status'], 40)} after {_inline(review['rounds'], 4)} of 2 correction rounds and "
               f"{_inline(review['reviews'], 4)} reviews")
-    out = technical + ["", f"{'#' * level} Evidence review", "",
+    out = ["", f"{'#' * level} Evidence review", "",
            f"{status[:1].upper() + status[1:]}. The review judges how the evidence is presented, not the verdict. "
            f"{seen}"]
     # The reviewer's words, first sentence each: model text, so it stays in a fence.
     text = [_first_sentence(review.get("reason"), 300)] if review.get("reason") else []
-    variants = {i.get("variant") for i in review["issues"]}
     if review["issues"]:
-        text += ["", "Open issues:", *(f"- {i['variant'] + ': ' if len(variants) > 1 else ''}"
-                                      f"{_first_sentence(i['detail'])}" for i in review["issues"])]
+        text += ["", "Open issues:"]
+        for issue in review["issues"]:
+            key = issue.get("variant")
+            prefix = f"{names.get(key, key)}: " if key else ""
+            text.append(f"- {prefix}{_first_sentence(issue['detail'])}")
     if text:
         out += ["", _fenced("\n".join(text), "text")]
     return out
@@ -1397,7 +1599,7 @@ def annotate_assessment(assessment: dict, doc: dict, *, verification_report: str
         rows = variants if coverage else [r]
         # One verdict for all variants, as verification.md gives it; the head cites the result that carries it.
         verdict = _overall(rows)
-        lead = next((row for row in rows if row["verdict"] == verdict), {})
+        lead = _lead(rows)
         t["dynamic_verification"] = {
             "verdict": verdict,
             "confidence": lead.get("confidence"),

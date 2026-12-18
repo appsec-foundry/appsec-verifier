@@ -153,7 +153,7 @@ The CLIs run without tools, MCP servers, settings or session history; using a su
 | `runs` | Lists earlier runs written without `--output` and removes the ones you name or older ones after you confirm. |
 | `update` | Updates a pipx installation after you confirm. |
 
-Select findings with `--category` (for example `xss`, `idor`, `sqli`), `--severity`, `--min-severity` or `--only <id>`. Severity filters apply exactly, including to quick findings ([details](docs/cli.md#choosing-findings)). The plan shows readiness and the average time available per finding, and [console output](docs/cli.md#console-output) shows the estimated time to finish separately from the remaining time budget. Results group findings by verdict and count untested findings by reason. Use `--verbose` for detailed progress and results or `--quiet` for the summary. The [command guide](docs/cli.md) explains the options, and `appsec-verifier <command> --help` lists all of them.
+Select findings with `--category` (for example `xss`, `idor`, `sqli`), `--severity`, `--min-severity` or `--only <id>`. Severity filters apply exactly, including to quick findings ([details](docs/cli.md#choosing-findings)). The plan shows readiness and the average time available per finding, and [console output](docs/cli.md#console-output) shows the estimated time to finish separately from the remaining time budget. Compact progress shows each finding once with severity, confidence and time including reviews. Results group findings by verdict and count untested findings by reason. Use `--verbose` for detailed progress and results or `--quiet` for the summary. The [command guide](docs/cli.md) explains the options, and `appsec-verifier <command> --help` lists all of them.
 
 ### Run without questions (CI)
 
@@ -170,7 +170,7 @@ appsec-verifier verify --non-interactive --yes --profile claude \
 
 `verify` writes to `--output` or, without it, to a new private directory for each run, e.g. `~/.local/share/appsec-verifier/runs/<project>/<start time>/` on Linux ([details](docs/cli.md#files-a-run-writes)):
 
-- `verification.html`: the report for reading, in the style of the Analyzer's HTML report; `verification.md` holds the same as Markdown. In its Technical QA section, a model review of each test cites the recorded steps behind its observations and open questions. For each finding the report gives the verdict, the confidence, the evidence and a proof of concept: the requests the verdict rests on as raw HTTP and, for UI findings, a screenshot of the exploit or its effect; a verified finding also shows its evidence images.
+- `verification.html`: the report for reading, in the style of the Analyzer's HTML report; `verification.md` holds the same as Markdown. The summary shows coverage by category, verified findings by severity and links to findings with open technical or evidence reviews. For each finding the report gives the verdict, the confidence, the evidence and a proof of concept: the requests the verdict rests on as raw HTTP and, for UI findings, a screenshot of the exploit or its effect; a verified finding also shows its evidence images.
 - `verification.yaml`: the same results as data ([schema](schemas/verification.schema.yaml)).
 - `agent-log.jsonl`: every step of the agent, refused steps included.
 - `failed-findings.json`, only when the test of a finding failed: its model calls and the error.

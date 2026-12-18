@@ -617,3 +617,46 @@ def test_the_report_finds_the_tested_variant_in_the_assessment_for_its_reason():
     text = report_module.to_markdown(doc, assessment)
     assert ("**Why not confirmed:** Not possible: the input is the X-Forwarded-For header, and the Verifier sends no "
             "custom headers.") in text
+
+
+def test_management_counts_findings_and_separates_blockers_limits_and_unsupported():
+    doc = _variant_doc("inconclusive", "confirmed")
+    for n, extra in enumerate([{"readiness": "blocked"}, {"limits_hit": "time"},
+                               {"eligibility": {"status": "unsupported"}}], 38):
+        doc["results"].append({"finding_ref": {"id": f"T-{n}", "cwe": "CWE-79"}, "class": "xss",
+                               "verdict": "not-attempted", **extra})
+    md = to_markdown(doc, {"threats": [_analyzer_threat()]})
+    assert "**Confirmed by assessment severity** 1 high" in md
+    assert "| Cross-Site Scripting (XSS) | 4 | 1 | 1 | 0 | 0 | 1 | 2 |" in md
+    assert "1 missing prerequisites · 1 time limit · 1 unsupported or incomplete" in md
+
+
+def test_a_mixed_verdict_has_no_invented_confidence_or_effect():
+    doc = _variant_doc("blocked-by-control", "not-attempted")
+    head = to_markdown(doc).split('<a id="t-037"></a>')[1].split("##### ")[0]
+    assert "**Undecided** · confidence unavailable" in head
+    assert "1 of 2 variants tested" in head and "What the test showed" not in head
+    assert "does not establish a conclusive result" in head
+
+
+def test_distinct_reviews_on_resume_survive_and_limits_follow_the_checked_form():
+    doc = _variant_doc("inconclusive", "confirmed")
+    for i, row in enumerate(doc["results"]):
+        row.update({"class": "injection", "retained": not i, "evidence_review": {
+            "status": "needs-attention", "rounds": 0, "reviews": 1,
+            "issues": [{"variant": f"v{i + 1}", "detail": f"Question {i}."}]}})
+    doc["results"][0]["proof"] = None
+    doc["results"][1]["proof"]["form"] = "predicate"
+    md = to_markdown(doc)
+    assert md.count("v1: Question 0.") == md.count("v2: Question 1.") == 1
+    assert "2 open evidence issues" in md and "a login bypass require separate proof" in md
+    doc["results"][1]["proof"]["form"] = "auth-resource"
+    assert "a login bypass require separate proof" not in to_markdown(doc)
+
+
+def test_severity_totals_separate_confirmations_from_findings_shown_without_exploit():
+    doc = _variant_doc("inconclusive", "shown-without-exploit")
+    md = to_markdown(doc, {"threats": [_analyzer_threat()]})
+    assert "**Confirmed by assessment severity** none" in md
+    assert "**Shown without exploit by assessment severity** 1 high" in md
+    assert "**Verified without exploit**" not in md
