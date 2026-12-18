@@ -73,3 +73,18 @@ def test_screenshots_are_embedded_and_linked(tmp_path):
     (tmp_path / "evidence" / "T-001-xss.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"x" * 10)
     page = to_html(MD, tmp_path)
     assert '<a href="evidence/T-001-xss.png"><img class="ver-shot" src="data:image/png;base64,' in page
+
+
+def test_table_anchor_only_for_its_own_finding_and_only_at_the_start(tmp_path):
+    from test_report import _report
+
+    page = to_html(_report(), tmp_path)
+    assert '<td><a id="t-038"></a>T-038 · Path | traversal &lt;b&gt;x&lt;/b&gt;</td>' in page
+    assert '&lt;a id=' not in page
+    hostile = """| Finding | Reason |
+| --- | --- |
+| <a id="t-099"></a>T-001 · title | <a id="t-002"></a>T-002 · title |
+| <a id="t-003" onclick="alert(1)"></a>T-003 · title | <script>bad</script> |
+| &lt;a id="t-004"&gt;&lt;/a&gt;T-004 · title | text |"""
+    body = to_html(hostile, tmp_path).split("<tbody>")[1]
+    assert '<a id=' not in body and '<script>' not in body and body.count('&lt;a id=') == 4

@@ -716,6 +716,12 @@ def test_readiness_counts_once_and_explains_session_setup():
     assert "session_checks" in "\n".join(cli._test_cases(cli.Style(False), plans, missing))
     forced = "\n".join(cli._readiness(cli.Style(False), selected, plans, missing, 90, test_all=True))
     assert "22.5s per scheduled finding" in forced and "session_checks" in forced
+    ranks = cli._readiness_ranks(selected, plans, missing)
+    brief = "\n".join(cli._readiness(cli.Style(False), selected, plans, missing, 90, plan_ranks=ranks))
+    assert "T-3" not in brief and "T-4" not in brief
+    plan = cli._test_cases(cli.Style(False), plans, missing, full=False, ranks=ranks)
+    assert any("T-3" in line and "uncertain" in line for line in plan)
+    assert any("T-4" in line and "conditional" in line for line in plan)
 
 
 def test_compact_results_separate_missing_prerequisites_from_unanswered_requests(tmp_path, monkeypatch, capsys):

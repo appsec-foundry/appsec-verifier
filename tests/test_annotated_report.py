@@ -511,3 +511,38 @@ def test_both_copies_are_written_html_first_and_the_originals_stay(tmp_path, mon
     monkeypatch.setattr(annotated_report, "MAX_REPORT_BYTES", 100)
     assert write_annotated_report(src / "a.yaml", _annotated(), DOC, out) == (
         "not written: a.html is larger than 0 MiB")
+
+
+def test_later_confirmation_leads_and_shared_review_names_the_variant_once(tmp_path):
+    from copy import deepcopy
+
+    from appsec_verifier.verify.html_report import to_html
+
+    review = {"status": "needs-attention", "rounds": 1, "reviews": 2,
+              "issues": [{"variant": "T-001-" + "b" * 16, "detail": "Missing excerpt <script>bad</script>."}]}
+    rows = []
+    for i, status in enumerate(["inconclusive", "confirmed"], 1):
+        row = _result(1, status, evidence_review=deepcopy(review))
+        row["result_id"] = f"VF-00{i}"
+        row["finding_ref"].update(variant=f"variant-00{i}", variant_digest="ab"[i-1] * 64, title="Example")
+        row["class"] = "xss"
+        rows.append(row)
+    rows[0].update(proof=None, confidence="low", technical_review={
+        "status": "needs-attention", "reviews": 1, "rounds": 0, "issues": [{"detail": "Why?", "question": "Check"}]})
+    doc = {**DOC, "results": rows}
+    source = {"threats": [THREATS[0]]}
+    annotated = annotate_assessment(source, doc, verification_report="v")
+    before = deepcopy((doc, annotated))
+    md = to_markdown(doc, source)
+    head = md.split('<a id="t-001"></a>')[1].split("##### ")[0]
+    assert "**Verified** · confidence high" in head and "Result based on variant variant-002" in head
+    assert "The injected script ran in the browser" in head and "Technical QA needs attention" in head
+    assert "**Findings requiring review (1)**\n\n- [T-001](#t-001)" in md
+    for report in [md, to_html(md, tmp_path), annotate_report(REPORT, annotated, doc),
+                   annotate_html(HTML_REPORT, annotated, doc, tmp_path)]:
+        assert report.count("variant-002: Missing excerpt") == 1
+        assert "Technical QA needs attention" in report and "1 open evidence issue" in report
+        assert "2 open evidence issues" not in report
+        if "<table" in report:
+            assert "<script>bad" not in report
+    assert before == (doc, annotated)

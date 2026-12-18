@@ -46,7 +46,8 @@ from .progress import RunProgress, duration, short_model, spent_text
 from .scope import ScopeGuard
 from .term_style import Style, columns, logo
 from .verify import build_annotations, run_verification, write_reports
-from .verify.report import annotate_assessment, read_report, write_text_atomically
+from .verify.effort import short_reason
+from .verify.report import annotate_assessment, read_report, review_flags, write_text_atomically
 from .verify.supporting import SUPPORTING, explanation
 from .version_info import resource_root, version_string
 
@@ -1082,8 +1083,11 @@ def _verify(args: argparse.Namespace, invocation: str | None, default_yes: bool,
             )
         )
     )
-    print("\n".join(_readiness(st, sel, probed, needs, limits.max_duration_s, test_all=args.test_all)))
-    print("\n".join(_test_cases(st, probed, blocked, _run_hints(doc, target, browser_missing), full=False)))
+    ranks = _readiness_ranks(sel, probed, needs)
+    print("\n".join(_readiness(st, sel, probed, needs, limits.max_duration_s, test_all=args.test_all,
+                               plan_ranks=ranks)))
+    print("\n".join(_test_cases(st, probed, blocked, _run_hints(doc, target, browser_missing), full=False,
+                                ranks=ranks)))
     for hint in _access_setup_hints(probed, scope, not getattr(args, "declared_access_only", False)):
         print(hint)
     if probed and not contact:
@@ -1235,7 +1239,7 @@ def _verify(args: argparse.Namespace, invocation: str | None, default_yes: bool,
             evidence_dir=out_dir / "evidence",
             progress=progress,
             skipped=skipped,
-            readiness={fid: _READINESS[rank] for fid, rank in _readiness_ranks(sel, probed, needs).items()},
+            readiness={fid: _READINESS[rank] for fid, rank in ranks.items()},
             ask_writes=write_prompt,
             failures=debug_file,
             parallel=parallel,
@@ -2022,17 +2026,17 @@ def _readiness_ranks(selected, probed, needs):
     return ranks
 
 
-def _readiness(st, selected, probed, needs, seconds, *, test_all=False) -> list[str]:
+def _readiness(st, selected, probed, needs, seconds, *, test_all=False, plan_ranks=None) -> list[str]:
     """VER-071. Display the best available variant per finding without reordering or selecting anything."""
     from .planning import evidence_id
 
     labels = _READINESS
-    ranks = _readiness_ranks(selected, probed, needs)
+    ranks = plan_ranks if plan_ranks is not None else _readiness_ranks(selected, probed, needs)
     counts = Counter(ranks.values())
     rows = [("Readiness", [(f"{counts[i]} {label}", "warn" if i in (2, 3) and counts[i] else "muted")
                            for i, label in enumerate(labels)])]
     for i in (1, 2):
-        if counts[i]:
+        if counts[i] and plan_ranks is None:
             rows.append((labels[i].capitalize(), ", ".join(fid for fid, rank in ranks.items() if rank == i)))
     scheduled = len(ranks) - counts[4] - (0 if test_all else counts[3])
     if scheduled:
@@ -2046,7 +2050,7 @@ def _readiness(st, selected, probed, needs, seconds, *, test_all=False) -> list[
 
 
 def _test_cases(st, plans, blocked: dict[str, tuple[str, str]], hints: dict[str, list[str]] | None = None,
-                full: bool = True) -> list[str]:
+                full: bool = True, ranks=None) -> list[str]:
     """The test plan before the confirmation: under a heading for each category (VER-026), one line per finding the
     run tests, with its title and the requests the assessment names, those that prepare a test resource marked
     `(prepares)`. A finding
@@ -2134,6 +2138,8 @@ def _test_cases(st, plans, blocked: dict[str, tuple[str, str]], hints: dict[str,
             "; its file path may name one" if page_candidates(p.instance) else ""))       # VER-056
         if p.repository:        # an assessment of several repositories (VER-007)
             tail = printable(p.repository) + (" · " + tail if tail else "")
+        if ranks and ranks.get(fid) in (1, 2):
+            tail = " · ".join(filter(None, (tail, _READINESS[ranks[fid]])))
         text = title + ((" · " + tail) if tail else "")
         spans = _spans_whole(text, max(columns() - 1 - width, 20)) if st.enabled else [(0, len(text))]
         for n, (a, b) in enumerate(spans):      # the title, then the requests in grey
@@ -2287,42 +2293,6 @@ _VERDICT_ORDER = ("confirmed", "shown-without-exploit", SUPPORTING, "not-reprodu
                   "inconclusive", "not-attempted")
 
 
-def _short_reason(row: dict) -> str:
-    """Fixed labels for VER-073. Never put free-form rationale in the compact list."""
-    from .verify.effort import _reason
-    from .verify.report import _EXPERIMENT_NO_PROOF
-
-    limits = {"attempts": "Step limit", "time": "Time limit", "cost": "Cost limit",
-              "finding-cost": "Finding cost limit", "calls": "Model call limit", "requests": "Request limit",
-              "window": "Test window ended", "stagnation": "Agent stuck"}
-    if limit := row.get("limits_hit"):
-        return limits.get(limit, "Limit reached")
-    rationale = row.get("rationale") or ""
-    if rationale.startswith("probe failed:"):
-        return "Verifier error"
-    if rationale in ("not tested: the run was interrupted", "the run was interrupted while this finding was tested"):
-        return "Interrupted"
-    if rationale.startswith("no answered target request"):
-        return "No answered target request"
-    if rationale.startswith(("not tested: another variant", "not tested: the finding was already confirmed")):
-        return "Covered by another variant"
-    reason = _reason(row)
-    if reason == "insufficient evidence":
-        experiments = [o for o in row.get("observations") or [] if o.startswith(_EXPERIMENT_NO_PROOF)]
-        missing = (row.get("proof") or {}).get("missing") or []
-        if any("access restriction" in m for m in [*missing, *experiments]):
-            return "Missing access rule"
-        if experiments and not missing:
-            if any("was redirected" in o for o in experiments):
-                return "Redirected"
-            if any("got no answer" in o for o in experiments):
-                return "No response"
-            return "Inconclusive controls"
-    if reason == "other":
-        return "No conclusive proof" if row["verdict"] == "inconclusive" else "Other reason (see report)"
-    return reason.capitalize()
-
-
 def _compact_results(st: Style, results, severity, need) -> list[str]:
     """VER-013, VER-073. Use the report's finding verdict even when its variants disagree."""
     from .loader import _SEVERITY_RANK
@@ -2347,7 +2317,7 @@ def _compact_results(st: Style, results, severity, need) -> list[str]:
                 if key := need(row):
                     needs.add(_NEEDS[key][0])
                 else:
-                    reasons.add(_short_reason(row))
+                    reasons.add(short_reason(row))
             # A limit can stop one variant while another lacks a prerequisite.
             bucket = skipped if reasons else missing
             if reasons and needs:
@@ -2375,7 +2345,7 @@ def _compact_results(st: Style, results, severity, need) -> list[str]:
                 details.append(", ".join(f"{counts[v]} {_VERDICT_LABEL[v]}" for v in _VERDICT_ORDER if counts[v]))
             elif len(group) > 1:
                 details.append(_count(len(group), "variant"))
-            reasons = dict.fromkeys(_short_reason(r) for r in group if r["verdict"] == "inconclusive"
+            reasons = dict.fromkeys(short_reason(r) for r in group if r["verdict"] == "inconclusive"
                                     and (r.get("limits_hit") or not r.get("supporting_evidence")))
             if verdict == SUPPORTING:
                 reasons.pop("No conclusive proof", None)
@@ -2388,6 +2358,8 @@ def _compact_results(st: Style, results, severity, need) -> list[str]:
                 title = title[:room - 1].rstrip() + "…"
             lines.append(f"  {st(mark, *roles)} {cells}{title}{st(suffix, 'muted')}".rstrip())
 
+            if flags := review_flags(group):
+                lines.append("    " + st(" · ".join(flags), "warn"))
             for r in group:
                 if _display_group([r]) == SUPPORTING:
                     variant = printable(r["finding_ref"].get("variant") or "")
@@ -2447,6 +2419,9 @@ def _results(st: Style, doc, plans, blocked: dict[str, tuple[str, str]], *, full
     declared: dict[str, list] = {}       # each finding's variants, for a reason that depends on the variant
     for p in plans:
         declared.setdefault(p.id, []).extend((getattr(p, "verification_context", None) or {}).get("variants") or [])
+    grouped = {}
+    for entry in doc["results"]:
+        grouped.setdefault(entry["finding_ref"].get("id"), []).append(entry)
     rows = [r for r in doc["results"] if full or (r.get("eligibility") or {}).get("status") == "dynamic"]
     if not rows:
         return []
@@ -2497,6 +2472,8 @@ def _results(st: Style, doc, plans, blocked: dict[str, tuple[str, str]], *, full
             lines += [head, *(" " * indent + piece for piece in _wrap_whole(title, max(room - indent, 20)))]
         # Under a finding the run could not test, how to provide what it needs, e.g. "run with --allow-intrusive";
         # under an inconclusive or untested one why, as the report says it (VER-024); otherwise the rationale.
+        if flags := review_flags(grouped.pop(fr.get("id"), [])):
+            lines.append(" " * indent + st(" · ".join(flags), "warn"))
         why = None if need(r) else why_not_confirmed(r, variant_of(r, declared.get(r["finding_ref"].get("id"))))
         rationale = str(r.get("rationale") or "")
         rationale = rationale if full else _first_sentence(rationale, len(rationale))
@@ -2558,6 +2535,8 @@ def _verify_summary(st: Style, doc, paths, extra: list[tuple[str, str]]) -> list
     verdicts = (*((n, _VERDICT_LABEL[v], _VERDICT_MARK[v][1]) for v, n in counts),
                 (not_tested, "not tested", "muted"),
                 (code_only, "unsupported or incomplete", "muted"))
+    reviews = [printable(fid) + " (" + ", ".join(flags) + ")"
+               for fid, group in groups.items() if (flags := review_flags(group))]
     evidence = Path(paths["evidence"])
     rows = [
         ("Report", f"{paths['html']} (HTML; Markdown: {Path(paths['md']).name})", "bold"),
@@ -2565,6 +2544,7 @@ def _verify_summary(st: Style, doc, paths, extra: list[tuple[str, str]]) -> list
         *([("Evidence", f"{evidence}/")] if evidence.is_dir() and any(evidence.iterdir()) else []),
         *extra,
         ("Verdicts", [(f"{n} {label}", role) for n, label, role in verdicts if n] or [("none", "muted")]),
+        *([("Review", [(entry, "warn") for entry in reviews])] if reviews else []),
         *([("Model", refused)] if (refused := _refusal_facts(doc)) else []),
     ]
     return ["", st("Done", "bold"), *_facts(st, rows)]

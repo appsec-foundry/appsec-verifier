@@ -1,4 +1,4 @@
-"""Display-only run accounting (VER-072, VER-075). Never changes budgets or saved verdicts."""
+"""Display-only run accounting (VER-072, VER-073, VER-075). Never changes budgets or saved verdicts."""
 
 from __future__ import annotations
 
@@ -109,3 +109,38 @@ def _reason(row: dict) -> str:
     if (row.get("proof") or {}).get("missing") or any(item.startswith(_EXPERIMENT_NO_PROOF) for item in observations):
         return "insufficient evidence"
     return "other"
+
+
+def short_reason(row: dict) -> str:
+    """Fixed labels for VER-073. Never put free-form rationale in the compact list."""
+    from .report import _EXPERIMENT_NO_PROOF
+
+    limits = {"attempts": "Step limit", "time": "Time limit", "cost": "Cost limit",
+              "finding-cost": "Finding cost limit", "calls": "Model call limit", "requests": "Request limit",
+              "window": "Test window ended", "stagnation": "Agent stuck"}
+    if limit := row.get("limits_hit"):
+        return limits.get(limit, "Limit reached")
+    rationale = row.get("rationale") or ""
+    if rationale.startswith("probe failed:"):
+        return "Verifier error"
+    if rationale in ("not tested: the run was interrupted", "the run was interrupted while this finding was tested"):
+        return "Interrupted"
+    if rationale.startswith("no answered target request"):
+        return "No answered target request"
+    if rationale.startswith(("not tested: another variant", "not tested: the finding was already confirmed")):
+        return "Covered by another variant"
+    reason = _reason(row)
+    if reason == "insufficient evidence":
+        experiments = [o for o in row.get("observations") or [] if o.startswith(_EXPERIMENT_NO_PROOF)]
+        missing = (row.get("proof") or {}).get("missing") or []
+        if any("access restriction" in m for m in [*missing, *experiments]):
+            return "Missing access rule"
+        if experiments and not missing:
+            if any("was redirected" in o for o in experiments):
+                return "Redirected"
+            if any("got no answer" in o for o in experiments):
+                return "No response"
+            return "Inconclusive controls"
+    if reason == "other":
+        return "No conclusive proof" if row["verdict"] == "inconclusive" else "Other reason (see report)"
+    return reason.capitalize()

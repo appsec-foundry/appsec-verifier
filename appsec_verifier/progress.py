@@ -1,6 +1,8 @@
 """The progress of a `verify` run on the console, in the look of AppSec Analyzer (VER-005, VER-013, VER-015,
-VER-016, VER-017, VER-024, VER-026, VER-039, VER-042, VER-065, VER-066, VER-072, VER-073, VER-076).
+VER-016, VER-017, VER-024, VER-026, VER-039, VER-042, VER-046, VER-065, VER-066, VER-072, VER-073, VER-076).
 
+Compact progress combines all variants once their shared review is complete. Its duration
+sums the time spent on that finding, including reviews and excluding unrelated work.
 With --verbose each event is one grid entry, ``TIME  FINDING  EVENT  PROGRESS  ELAPSED  ETA  BUDGET  DETAIL``.
 FINDING is the finding under test with its position among the findings that get a probe. EVENT is
 ``start`` and ``done`` for a finding's bounds, ``agent`` when an agent starts or finishes, ``·`` for an
@@ -80,11 +82,11 @@ from collections import Counter
 from contextlib import contextmanager
 
 from .agent.experiments import agent_controls
-from .planning import category, category_name
+from .planning import category, category_name, evidence_id
 from .preflight import printable
 from .term_style import MAX_COLUMNS as _WIDEST
 from .term_style import Style, columns
-from .verify.effort import RunEffort
+from .verify.effort import RunEffort, short_reason
 from .verify.probes import proof_shown
 from .verify.report import (
     _ORDER,
@@ -92,7 +94,9 @@ from .verify.report import (
     VERIFIED_VERDICTS,
     _display_group,
     _first_sentence,
+    _lead,
     not_verified_text,
+    review_flags,
     why_not_confirmed,
 )
 from .verify.supporting import SUPPORTING, explanation
@@ -449,6 +453,10 @@ class RunProgress:
         self.detail = detail
         self.effort = RunEffort()
         self._completed = set()
+        self._finding_seconds = Counter()
+        self._attempts_done = 0
+        self._outlook = []
+        self._variant_names = {}
         self._testing = False
         self._stream = sys.stderr if stream is None else stream
         self._out_dir = out_dir           # where the evidence paths of a result lie
@@ -526,6 +534,10 @@ class RunProgress:
         self.total = total = len(self._order)
         self.effort = RunEffort(total, self.runs)
         self._completed.clear()
+        self._finding_seconds.clear()
+        self._attempts_done = 0
+        self._outlook = []
+        self._variant_names = {evidence_id(p): p.variant_id for p in plans if getattr(p, "variant_id", None)}
         self._warned_time = False
         if not total:
             return
@@ -658,6 +670,8 @@ class RunProgress:
                 # A test agent that made no progress was stopped; it did not reach a budget (limits.py).
                 stop = "stopped" if record.get("stopped") == "stagnation" else "stopped by limit"
                 reason = f"{stop}: {_clip(record.get('reason', ''), 240)}"
+                if self.detail != "verbose" and record.get("stopped") == "stagnation":
+                    reason = "Stopped after repeated failed actions"
                 self._record("⚠", _line(head, note, action, reason, cost))
             elif record.get("refused"):
                 self._record("↻", _line(head, f"refused: {_clip(record['refused'], 160)}", cost))
@@ -781,8 +795,10 @@ class RunProgress:
             self._id = _clip(self._text(finding), 16)
             label = "initial" if stage == "review" and round_ == 0 else f"correction {round_}/2"
             text = self._text(detail)
-            if stage == "issue":        # without the variant key in front; the report names it
-                text = text.partition(": ")[2] or text
+            if stage == "issue":
+                key, _, issue = text.partition(": ")
+                variant = self._variant_names.get(key)
+                text = f"{self._text(variant)} · {issue}" if variant else issue or text
             # The reviewer's words, first sentence each, as the report shows them.
             text = _clip(_first_sentence(text), 160) if stage in ("revise", "issue") else _clip(text, 300)
             self._activity = f"{self._id} · evidence {stage} · {label}" if stage in ("review", "revise") else ""
@@ -799,6 +815,8 @@ class RunProgress:
                 if self._review_from is not None:
                     took = self._clock() - self._review_from
                     self._review_time += took
+                    if self.detail == "compact":
+                        self._finding_seconds[finding] += max(0.0, took)
                     self._review_from = None
                 self._record("agent", _line(("■ evidence reviewer finished", "agent", "bold"), text, duration(took),
                                             cost))
@@ -851,14 +869,30 @@ class RunProgress:
         """The finding's verdict, marked and highlighted; with ``rating`` (VER-039) its change, if any."""
         verdict = printable(result.verdict)
         row = {"verdict": verdict, "supporting_evidence": result.supporting_evidence}
-        group = _display_group([row])
-        label = _VERDICT_LABEL.get(group, verdict)      # as the report and the results at the end name it
-        role = _VERDICT_ROLES.get(group)
-        label += f" ({_clip(result.confidence, 10)})" if result.confidence else ""
-        mark = _VERDICT_MARKS.get(group)
-        parts = [(f"{mark} {label}" if mark else label, *([role] if role else []),
-                  *([] if verdict == "shown-without-exploit" else ["bold"]))]
         with self._lock:
+            if self._testing:
+                self._completed.add(plan.id)
+                self._attempts_done += 1
+            self.runs_done += 1
+            self._group_verdicts.setdefault(plan.id, []).append(row)
+            self._group_end = self._clock()
+            if self._units is None:
+                self._completion = (self.runs_done, self._group_end)
+            self._activity = ""
+            if self.detail != "verbose":
+                # A deferred sibling can be the one that triggers the shared evidence review.
+                if self.detail == "compact" and self._testing:
+                    elapsed = self._group_end - self._finding_at - self._review_time
+                    self._finding_seconds[plan.id] += max(0.0, elapsed)
+                self._run(self._group_end)  # Keep the warning even when this variant gets no row.
+                return
+            group = _display_group([row])
+            label = _VERDICT_LABEL.get(group, verdict)      # as the report and the results at the end name it
+            role = _VERDICT_ROLES.get(group)
+            label += f" ({_clip(result.confidence, 10)})" if result.confidence else ""
+            mark = _VERDICT_MARKS.get(group)
+            parts = [(f"{mark} {label}" if mark else label, *([role] if role else []),
+                      *([] if verdict == "shown-without-exploit" else ["bold"]))]
             # An evidence review of the finding has its own row with its time (evidence_review).
             parts.append(duration(max(0.0, self._clock() - self._finding_at - self._review_time)))
             if self._spent is not None:
@@ -878,30 +912,45 @@ class RunProgress:
                                                           "cwe": getattr(plan, "cwe", None)}})
             if negative:        # VER-013: from the finding and the recorded steps, not the agent's words
                 why = _clip(self._text(negative), 400)
-            if self._testing:
-                self._completed.add(plan.id)
-            self.runs_done += 1
-            self._group_verdicts.setdefault(plan.id, []).append(row)
-            self._group_end = self._clock()
-            if self._units is None:
-                self._completion = (self.runs_done, self._group_end)
-            if self.detail == "quiet":
-                self._run(self._group_end)  # Keep the budget warning even without grid rows.
-            self._activity = ""
-            if self.detail == "verbose" or self._testing:
-                if self.detail == "compact":
-                    parts.insert(0, _clip(self._text(getattr(plan, "variant_id", None) or ""), 24))
-                    why = _clip(why, 200) if verdict in ("inconclusive", "not-attempted") else ""
-                self._record("done", _line(*parts), *([_line(why)] if why else []), role=role)
+            self._record("done", _line(*parts), *([_line(why)] if why else []), role=role)
             if rating and rating.get("changed"):
                 self._rating(rating)
-            if self.detail != "verbose":
-                return
             self._verification_digest(plan, result)
             for entry in result.evidence or []:
                 if isinstance(entry, dict) and entry.get("kind") == "screenshot" and entry.get("path"):
                     path = os.path.join(self._out_dir, entry["path"]) if self._out_dir else entry["path"]
                     self._record("img", _line(f"screenshot {printable(path)}"))
+
+    def finding_result(self, plan, rows: list[dict], rating: dict) -> None:
+        """One compact outcome after the last sibling, including deferred and blocked variants."""
+        with self._lock:
+            seconds = self._finding_seconds.pop(plan.id, 0)
+            if plan.id not in self._completed:
+                return
+            group = _display_group(rows)
+            lead = _lead(rows)
+            role = _VERDICT_ROLES.get(group, "muted")
+            mark = _VERDICT_MARKS.get(group, "–")
+            severity = _clip(self._text(plan.severity or "unknown"), 20).lower()
+            confidence = _clip(lead.get("confidence") or "unavailable", 12)
+            roles = (role,) if group == "shown-without-exploit" else (role, "bold")
+            parts = [(severity, severity if severity in _SEVERITIES else "muted"),
+                     (f"{mark} {_VERDICT_LABEL[group]}", *roles), f"confidence {confidence}", duration(seconds)]
+            if self._spent is not None:
+                parts.append([("run" + _NBSP,), *self._spend()])
+            if len(rows) > 1:
+                parts.append(f"{sum(r['verdict'] != 'not-attempted' for r in rows)}/{len(rows)} variants tested")
+            if group in ("inconclusive", "not-attempted"):
+                parts.append(short_reason(lead) if lead else "Mixed variant results")
+            elif group in VERIFIED_VERDICTS and (lead.get("proof") or {}).get("checked"):
+                if shown := proof_shown(lead["proof"], lead.get("class")):
+                    parts.append(shown[0])
+            parts.extend((flag, "warn") for flag in review_flags(rows))
+            # The last sibling may have been blocked and had no start event of its own.
+            self._id, self.number = _clip(plan.id, 16), self._numbers[plan.id]
+            self._record("done", _line(*parts), role=role)
+            if rating.get("changed"):
+                self._rating(rating)
 
     def _verification_digest(self, plan, result) -> None:
         """A short account of how the finding was verified, under its done line: the Idea, the
@@ -1059,10 +1108,13 @@ class RunProgress:
                 activity, age, where = f"{len(units)} running · {done} of {self.runs} done", "", ""
             if self.live:
                 self._frame += 1
-                self._status(self._row(SPINNER[self._frame % len(SPINNER)],
-                                       [_line(where, spend, activity, age)], now, live=True, named=not units),
-                             [self._unit_row(unit, now, max(len(u["name"]) for u in units), first=i == 0)
-                              for i, unit in enumerate(units)])
+                line = self._row(SPINNER[self._frame % len(SPINNER)],
+                                 [_line(where, spend, activity, age)], now, live=True, named=not units)
+                above = [self._unit_row(unit, now, max(len(u["name"]) for u in units), first=i == 0)
+                         for i, unit in enumerate(units)]
+                if self._outlook:
+                    above.append(self._paint(self._outlook, 0, self.MAX_COLUMNS))
+                self._status(line, above)
             elif now - self.last >= self.HEARTBEAT_SECONDS:
                 names = ", ".join(f"{unit['name'].partition(' ')[0]} step {unit['step']}/{unit['of']}"
                                   for unit in units if unit["of"])
@@ -1119,17 +1171,30 @@ class RunProgress:
         budget = duration(remaining) if remaining is not None else ("-" if self._timing else "")
         share = f"{100 * len(self._completed) // self.total}%" if self.total else ""
         done, finished_at = self._completion
+        complete = len(self._completed)
+        coverage = []
+        if self.runs != self.total:
+            coverage += [f"{complete}/{self.total} findings", f"{self._attempts_done}/{self.runs} variants attempted"]
         eta = ""
         if 0 < done < self.runs and self._testing:
             mean = max(0.0, finished_at - self.started) / done
             since = max(0.0, now - finished_at)
             estimate = mean * (self.runs - done - 1) + max(0.0, mean - since)
             eta = _minutes(estimate) if estimate < 60 else "~" + _minutes(estimate)
+            if remaining is not None and estimate > 0 and self._attempts_done >= 3 and complete < self.total:
+                # The remaining variants are the ETA's work units. Translate the time fraction that fits
+                # back to distinct findings, without counting skipped variants as attempted.
+                fraction = min(1.0, max(0.0, remaining) / estimate)
+                forecast = complete + int((self.total - complete) * fraction)
+                coverage.append(f"projected coverage ~{forecast}/{self.total} findings")
+            if remaining is not None and remaining < estimate:
+                coverage.append((f"short by {duration(estimate - remaining)}", "warn"))
             if remaining is not None and 0 < remaining < estimate and not self._warned_time:
                 self._warned_time = True
                 self._write(self._fit([(
                     f"Estimated time to finish ({duration(estimate)}) exceeds the remaining time budget ({budget}). "
                     "Some findings may go untested.", "warn")]))
+        self._outlook = _line(*coverage)
         return share, duration(elapsed), eta, budget
 
     def _row(self, event: str, lines: list[list[tuple]], now: float, *, live: bool = False,
@@ -1194,11 +1259,13 @@ class RunProgress:
         return self.st("━" * filled, "accent") + self.st("─" * (self.BAR_WIDTH - filled), "muted")
 
     def _record(self, event: str, *lines: list[tuple], role: str | None = None, hang: int = 0) -> None:
-        if self.detail != "verbose" and event not in ("!", "⚠", "issue", "qa"):
+        if self.detail != "verbose" and event not in ("!", "⚠"):
             if self.detail == "quiet" or event not in ("done", "rating", "heartbeat"):
                 return
         now = self._clock()
         self._write(self._row("·" if event == "heartbeat" else event, list(lines), now, role=role, hang=hang))
+        if self._outlook and event in ("done", "heartbeat") and self.detail == "compact":
+            self._write(self._fit([("  ",), *self._outlook], hang=2))
         self.last = now
 
     def _write(self, line: str) -> None:
@@ -1341,3 +1408,6 @@ class ParallelProgress:
             # A later finding may wait in the output queue. Measure throughput when it finishes.
             self._inner._completion = (self._done, self._inner._clock())
         self._event("finished", plan, result, rating=rating)
+
+    def finding_result(self, plan, rows: list[dict], rating: dict) -> None:
+        self._event("finding_result", plan, rows, rating)

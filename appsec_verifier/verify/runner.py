@@ -1,6 +1,6 @@
 """Orchestrate a verification run over already-selected findings (VER-008,
-VER-020, VER-037, VER-046, VER-051, VER-065, VER-068, VER-075, VER-076). Pure, injectable logic: the probe registry,
-HTTP client, budget, and clock are all passed in, so the whole flow is tested offline. An optional
+VER-020, VER-037, VER-046, VER-051, VER-065, VER-068, VER-073, VER-075, VER-076). Pure, injectable logic:
+the probe registry, HTTP client, budget and clock are injected for offline testing. An optional
 `progress` (progress.RunProgress) shows each finding with a probe, its
 steps, its proof and, once its last variant is done, a changed rating
 (VER-039) on the console. Returns the
@@ -305,8 +305,13 @@ def run_verification(
         contexts[evidence_id(plan)] = ctx
         return ctx
 
+    compact_ids = set()
     if progress is not None:
-        progress.begin([plan for plan, shown in zip(plans, probed, strict=True) if shown])
+        scheduled = [plan for plan, shown in zip(plans, probed, strict=True) if shown]
+        progress.begin(scheduled)
+        if getattr(progress, "detail", None) == "compact":
+            compact_ids = {plan.id for plan in scheduled}
+
     def _variant_signature(plan):
         """Only fully described equivalent variants share a result (VER-039).
 
@@ -512,14 +517,19 @@ def run_verification(
                     if hint is not None:
                         entry_results[idx]["earlier_confirmation"] = hint
                     contexts.pop(evidence_id(reviewed_plan), None)
-        if shown and progress is not None and not state["interrupted"]:
+        # Include unscheduled siblings in the compact verdict, just as the report does (VER-073).
+        compact = plan.id in compact_ids
+        if progress is not None and not state["interrupted"] and (shown or (compact and last_variant)):
             rating = None
             if last_variant:      # the rating rests on all variants of the finding (VER-039)
                 from .report import rating_after_verification
 
-                rating = rating_after_verification(plan.rating, [r for r in tested()
-                                                                 if r["finding_ref"]["id"] == plan.id])
-            progress.finished(plan, res, rating=rating)
+                rows = [r for r in tested() if r["finding_ref"]["id"] == plan.id]
+                rating = rating_after_verification(plan.rating, rows)
+            if shown:
+                progress.finished(plan, res, rating=rating)
+            if compact and last_variant:
+                progress.finding_result(plan, rows, rating)
 
     def work() -> None:
         """Test entries until none is left: the whole run in a run that tests one finding at a time, one of

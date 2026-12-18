@@ -46,11 +46,16 @@ from .report import (
     VERIFIED_VERDICTS,
     _display_group,
     _display_id,
+    _evidence_markdown,
     _fenced,
+    _lead,
     _poc_markdown,
-    _review_markdown,
+    _proof_limits,
+    _shown,
     _supporting_lines,
+    _technical_review_markdown,
     _when,
+    review_flags,
     write_text_atomically,
 )
 from .report import _anchor as _slug
@@ -113,8 +118,9 @@ def _tested(annotated: dict, doc: dict) -> tuple[dict, list[dict], list[dict]]:
             continue
         rows = [results[v["result_ref"]] for v in block.get("variants") or [block] if v.get("result_ref") in results]
         if block["verdict"] == "inconclusive" and rows and _display_group(rows) == SUPPORTING:
-            t = {**t, "dynamic_verification": {**block, "verdict": SUPPORTING}}
-        tested.append(t)
+            block = {**block, "verdict": SUPPORTING}
+        # Only the readable copies carry these labels. Keep the saved annotation and its schema intact.
+        tested.append({**t, "dynamic_verification": {**block, "review_flags": review_flags(rows)}})
     return results, blocks, tested
 
 
@@ -311,7 +317,8 @@ def _cell(value) -> str:
 def _verdict(block: dict) -> str:
     group = _display_group([block])
     label = _VERDICT_LABEL.get(group, group)
-    return f"{label} ({block['confidence']})" if block.get("confidence") else str(label)
+    result = f"{label} ({block['confidence']})" if block.get("confidence") else str(label)
+    return " · ".join([result, *block.get("review_flags", [])])
 
 
 def _rating_line(rating: dict) -> str:
@@ -344,10 +351,15 @@ def _section(t: dict, results: dict, *, head: bool = True) -> list[str]:
     if block.get("coverage") == "partial":
         out += ["", "Not every declared variant has a checked result; the verdict covers the tested variants only."]
     refs = [v.get("result_ref") for v in block.get("variants") or []] or [block.get("result_ref")]
-    for ref in refs:
-        r = results.get(ref)
-        if not r:
-            continue
+    rows = [results[ref] for ref in refs if ref in results]
+    if rows:
+        lead = _lead(rows)
+        if lead and (shown := _shown(lead, detail=False)):
+            out += ["", "**What the test showed:** " + shown]
+        if limits := _proof_limits(rows):
+            out += ["", "**Limits:** " + limits]
+    for r in rows:
+        ref = r["result_id"]
         if block.get("variants"):
             out += ["", f"**Variant {_one_line(r['finding_ref'].get('variant'))}:** {_verdict(r)}"]
         out += _supporting_lines(r)
@@ -357,8 +369,9 @@ def _section(t: dict, results: dict, *, head: bool = True) -> list[str]:
                     + _one_line(build.get("detected_build") or build.get("build_match") or "unknown") + "."]
         if r.get("rationale"):            # the model's words as text, as in verification.md: no section, no markup
             out += ["", "**Test agent's explanation** (not proof)", "", _fenced(str(r["rationale"]), "text")]
-        out += _poc_markdown(r, level=6, links=f"{_slug(t.get('id'))}-{_slug(ref)}") + _review_markdown(r, 6)
-    return out
+        out += _poc_markdown(r, level=6, links=f"{_slug(t.get('id'))}-{_slug(ref)}")
+        out += _technical_review_markdown(r, 6)
+    return out + _evidence_markdown(rows, 6)
 
 
 def _counts(tested: list[dict]) -> str:
@@ -582,8 +595,9 @@ def _kind(verdict: str) -> str:
 
 def _html_badge(block: dict) -> str:
     verdict = block["verdict"]
-    return (f'<span class="ver-badge {_kind(verdict)}">Runtime · '
-            f'{html.escape(_BADGE_TEXT.get(verdict, _one_line(verdict)))}</span>')
+    label = _BADGE_TEXT.get(verdict, _one_line(verdict))
+    text = " · ".join([label, *block.get("review_flags", [])])
+    return f'<span class="ver-badge {_kind(verdict)}">Runtime · {html.escape(text)}</span>'
 
 
 def _html_mark(t: dict) -> str:
@@ -692,7 +706,7 @@ def _md_html(lines: list[str], out_dir: Path, hrefs: frozenset = frozenset()) ->
                 rows.append(_md_cells(lines[i]))
                 i += 1
             head = "".join(f"<th>{_md_inline(c, hrefs)}</th>" for c in rows[0])
-            body = "".join("<tr>" + "".join(f"<td>{_md_inline(c, hrefs)}</td>" for c in row) + "</tr>"
+            body = "".join("<tr>" + "".join(_md_cell(c, n, hrefs) for n, c in enumerate(row)) + "</tr>"
                            for row in rows[1:])
             out.append(f"<table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>")
             continue
@@ -714,6 +728,16 @@ def _md_html(lines: list[str], out_dir: Path, hrefs: frozenset = frozenset()) ->
         i += 1
     flush()
     return "\n".join(out)
+
+
+def _md_cell(text: str, column: int, hrefs: frozenset) -> str:
+    """Only the generated anchor immediately before its own finding id can be markup in a table."""
+    anchor = ""
+    if column == 0 and (match := _MD_ANCHOR.match(text)):
+        name, sep, _ = text[match.end():].partition(" · ")
+        if sep and match.group() == f'<a id="{_slug(name)}"></a>':
+            anchor, text = match.group(), text[match.end():]
+    return f"<td>{anchor}{_md_inline(text, hrefs)}</td>"
 
 
 def _md_cells(row: str) -> list[str]:

@@ -1489,3 +1489,119 @@ def test_a_limit_never_fills_the_grid_with_untested_findings():
     assert "100%" not in out.getvalue()
     assert [row.split()[4] for row in _rows(out) if " done " in row] == ["50%", "50%"]
     assert progress.effort.started == {"T-1"}
+
+
+def test_compact_groups_variants_includes_review_time_and_shows_only_final_objections(monkeypatch):
+    from dataclasses import replace
+
+    from appsec_verifier.verify import evidence_review
+
+    out, clock = io.StringIO(), Clock()
+    progress = RunProgress(out, clock=clock, env={}, detail="compact")
+    plans = [replace(_plan(), variant_id=v, variant_digest=v * 8) for v in ("v1", "v2")]
+
+    class Probe:
+        def run(self, ctx):
+            clock.now += 12
+            if ctx.plan.variant_id == "v1":
+                ctx.progress.step({"tool": "technical_review", "result": {"status": "needs-attention",
+                                   "issues": [{"detail": "Temporary objection"}]}})
+                return ProbeResult("inconclusive", confidence="low", technical_review={"status": "needs-attention"})
+            return ProbeResult("confirmed", confidence="medium", proof={"checked": True, "variant": "v2"})
+
+    def review(group, *, stop):
+        assert len(group) == 2 and not stop
+        progress.evidence_review("T-1", "review", 0, "Review started")
+        clock.now += 9
+        progress.evidence_review("T-1", "quality", 1, "needs-attention")
+        progress.evidence_review("T-1", "issue", 1, "v2: " + HOSTILE + "Long review text")
+        for _, result in group:
+            result.evidence_review = {"status": "needs-attention", "issues": [{"detail": "Long review text"}]}
+
+    monkeypatch.setattr(evidence_review, "review_finding", review)
+    scope = {"base_url": "https://app.example.com", "hosts": ["app.example.com"]}
+    run_verification(assessment_path="a.yaml", scope=scope, scope_path="s.yaml", plans=plans, limits=Limits(),
+                     identities=[], registry=ProbeRegistry({"access-control": Probe()}), verifier_version="t",
+                     target_base=scope["base_url"], authorization={}, progress=progress)
+    progress.close()
+    done = [row for row in _rows(out) if " done " in row]
+    assert len(done) == 1 and "high · ! verified · confidence medium · 33s" in done[0]
+    assert "Technical QA needs attention · 1 open evidence issue" in done[0]
+    assert "2/2 variants tested" in done[0]
+    assert not any(t in out.getvalue() for t in (HOSTILE, "Long review text", "Temporary objection"))
+
+
+def test_compact_deferred_sibling_keeps_the_confirmation_and_skips_do_not_count_as_attempts():
+    from dataclasses import replace
+
+    plans = [replace(_plan(), variant_id=v, variant_digest=v * 8) for v in ("v1", "v2")] + [_plan("T-2")]
+    out = io.StringIO()
+    progress = RunProgress(out, clock=Clock(), env={}, detail="compact")
+    _variant_run(plans, {"v1": "confirmed"}, progress)
+    progress.close()
+    done = [row for row in _rows(out) if " done " in row]
+    assert len(done) == 2
+    assert sum("T-1" in row and "! verified" in row and "1/2 variants tested" in row for row in done) == 1
+    assert "2/2 findings · 2/3 variants attempted" in out.getvalue()
+
+
+def test_compact_forecast_waits_for_three_attempts_and_updates_after_budget_recovers():
+    clock, out = Clock(), io.StringIO()
+    start = clock()
+    remaining = 20
+    progress = RunProgress(out, clock=clock, detail="compact", env={}, timing=lambda: (clock() - start, remaining))
+    plans = [_plan(f"T-{n}") for n in range(10)]
+    progress.begin(plans)
+    for i, plan in enumerate(plans[:4]):
+        progress.finding(plan)
+        clock.now += 10
+        if i == 3:
+            remaining = 90
+        progress.finished(plan, ProbeResult("inconclusive"))
+        progress.finding_result(plan, [{"verdict": "inconclusive"}], {})
+        if i == 1:
+            assert "projected coverage" not in out.getvalue()
+    progress.close()
+    assert out.getvalue().count("exceeds the remaining time budget") == 1
+    assert "projected coverage ~5/10 findings · short by 50s" in out.getvalue()
+    assert _rows(out)[-1].endswith("projected coverage ~10/10 findings")
+
+
+def test_verbose_review_uses_the_declared_variant_instead_of_the_digest():
+    from dataclasses import replace
+
+    out = io.StringIO()
+    progress = RunProgress(out, clock=Clock(), env={})
+    plan = replace(_plan(), variant_id="v2", variant_digest="a" * 64)
+    progress.begin([plan])
+    progress.finding(plan)
+    progress.evidence_review("T-1", "issue", 0, f"T-1-{'a' * 16}: Missing evidence.")
+    progress.close()
+    assert "v2 · Missing evidence." in out.getvalue()
+
+
+@pytest.mark.parametrize("parallel", [1, 2])
+def test_compact_includes_a_blocked_last_sibling_in_the_report_verdict(parallel):
+    from dataclasses import replace
+
+    from appsec_verifier.planning import evidence_id
+
+    plans = [replace(_plan(), variant_id=v, variant_digest=v * 8) for v in ("v1", "v2")] + [_plan("T-2")]
+    out = io.StringIO()
+    progress = RunProgress(out, clock=Clock(), env={}, detail="compact")
+
+    class Probe:
+        def run(self, ctx):
+            assert ctx.plan.variant_id != "v2"
+            return ProbeResult("not-reproducible", confidence="medium", proof={"checked": True})
+
+    scope = {"base_url": "https://app.example.com", "hosts": ["app.example.com"]}
+    run_verification(assessment_path="a.yaml", scope=scope, scope_path="s.yaml", plans=plans, limits=Limits(),
+                     identities=[], registry=ProbeRegistry({"access-control": Probe()}), verifier_version="t",
+                     target_base=scope["base_url"], authorization={}, progress=progress, parallel=parallel,
+                     skipped={evidence_id(plans[1]): "no test identity"})
+    progress.close()
+    done = [row for row in _rows(out) if " done " in row]
+    assert len(done) == 2 and "T-1" in done[0] and "T-2" in done[1]
+    assert "undecided · confidence unavailable" in done[0] and "1/2 variants tested" in done[0]
+    assert "not reproduced · confidence medium" in done[1]

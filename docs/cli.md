@@ -144,7 +144,7 @@ The report shows a rating after verification next to the Analyzer's. A confirmed
 
 Before testing, check `Readiness` and `Time share`. A conditional finding needs preparation. An uncertain finding lacks a clear request or has an input the tools cannot send. For blocked findings, the plan says what is missing. The time share is the average available per scheduled finding. The limit applies to the whole run.
 
-By default, `verify` shows compact progress and the outcome of each attempt. ELAPSED includes pre-flight checks. ETA estimates how long the remaining work will take after the first attempt finishes. BUDGET counts down to the time limit. If ETA exceeds BUDGET, you see one warning that some findings may go untested. Use `--quiet` to omit routine progress and the results list. You still see the settings, test plan, confirmations, warnings and summary. Use `--verbose` for the event grid below. The two options are mutually exclusive.
+By default, `verify` shows one result per attempted finding after its variants and reviews. The row gives the assessment severity, verdict, confidence and time spent on that finding including reviews. A review flag points to an open question about the technical test or the evidence presentation. ELAPSED includes pre-flight checks. ETA estimates how long the remaining work will take after the first attempt finishes. BUDGET counts down to the time limit. When ETA exceeds BUDGET, a warning appears once and compact progress shows the time shortfall. After three completed attempts, the projected coverage estimates how many findings the time budget allows at that pace. Later tests can take more or less time. Use `--quiet` to omit routine progress and the results list. You still see the settings, test plan, confirmations, warnings and summary. Use `--verbose` for the event grid below. The two options are mutually exclusive.
 
 | Event | Shows |
 | --- | --- |
@@ -176,8 +176,8 @@ In colour, long lines wrap at spaces under their own column, at most 140 columns
 
 | File | Content |
 | --- | --- |
-| `verification.html` | The report for reading: the content of `verification.md` as a page in the style of the Analyzer's HTML report, screenshots embedded. |
-| `verification.md` | The report as Markdown: a summary table, then per finding the verdict, what the proof showed or why the finding is not confirmed, the requests, for a verified finding its evidence images, and a proof of concept. |
+| `verification.html` | The report for reading, with embedded screenshots. The summary shows verified findings by severity, category coverage, reasons for gaps and links to findings requiring review. |
+| `verification.md` | The same report as Markdown. Each finding opens with the overall result and the limits of the proof. The variants, requests and proof of concept follow. |
 | `verification.yaml` | The same results as data, read by `--resume` and `export`. |
 | `agent-log.jsonl` | Every step of the test agent, refused steps included, without response bodies. |
 | `evidence/` | Per finding the recorded requests and responses as an HTTP archive (`<finding>-poc.har`) that Burp, ZAP or a browser's developer tools can import, and the screenshots and evidence images. |
