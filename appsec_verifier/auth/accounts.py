@@ -22,7 +22,6 @@ for the run, and the pre-flight check stops the run (VER-032). A privileged acco
 
 from __future__ import annotations
 
-import json
 import re
 from urllib.parse import urlsplit
 
@@ -179,9 +178,9 @@ def choose_fields(host, budget, *, endpoint: str, handler: str | None = None, ex
     from ..agent.hosts import HostReply
     from ..agent.steps import parse_step
     from ..limits import LimitExceeded, execution_deadline
-    from .model_data import model_data
+    from .model_data import model_data, prompt_json
 
-    prompt = json.dumps(model_data({"endpoint": endpoint, "handler": handler, "handler_source": excerpt}, sessions))
+    prompt = prompt_json(model_data({"endpoint": endpoint, "handler": handler, "handler_source": excerpt}, sessions))
     try:
         budget.check_cost()
         budget.note_call()

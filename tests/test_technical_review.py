@@ -68,6 +68,8 @@ def test_qa_selects_only_recorded_redacted_evidence_without_network(tmp_path):
     assert "fixture-credential-value" not in serialized and "fixture-marker-file" not in serialized
     assert "[customer-a token]" in serialized and "[marker-file]" in serialized
     assert ctx.budget.requests == 0 and ctx.budget.calls == 2
+    assert [c["prompt"] for c in ctx.model_exchanges] == [
+        json.dumps(data, separators=(",", ":")) for _, data, _ in host.calls]
 
 
 def test_qa_redacts_before_truncating_context_and_history(tmp_path):

@@ -26,7 +26,7 @@ from jsonschema import Draft202012Validator
 
 from ..agent.hosts import HostCallError
 from ..agent.steps import strict_json
-from ..auth.model_data import model_data
+from ..auth.model_data import model_data, prompt_json
 from ..limits import LimitExceeded, execution_deadline
 from ..planning import evidence_id, evidence_name
 from .poc import WITHHELD_BODY
@@ -167,7 +167,7 @@ def _call(planner, ctx, system, payload, schema, state, counter, images=()):
     before = ctx.budget.calls
     try:
         ctx.budget.check_finding_cost()
-        return planner.structured(ctx, system, json.dumps(payload), schema,
+        return planner.structured(ctx, system, prompt_json(payload), schema,
                                   **({"images": images} if images else {}))
     finally:
         # A call refused by the budget is not a completed review/correction round.
@@ -432,6 +432,7 @@ def review_finding(group, *, stop=None):
             variants = [_variant(c, r, presentations.get(evidence_id(c.plan))) for c, r in group]
             can_see = bool(getattr(reviewer, "supports_images", False))
             attached = _attach(group, variants, can_see)
+            # Keep the original context limit independent of the compact prompt encoding.
             if len(json.dumps(variants)) > 192_000:
                 state.update(status="not-reviewed", reason="Evidence exceeds the bounded review context.")
                 return None

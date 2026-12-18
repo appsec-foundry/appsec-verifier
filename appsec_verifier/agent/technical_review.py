@@ -17,7 +17,7 @@ import json
 
 from jsonschema import Draft202012Validator
 
-from ..auth.model_data import model_data
+from ..auth.model_data import model_data, prompt_json
 from ..limits import LimitExceeded
 from ..planning import evidence_id
 from ..verification_context import bounded
@@ -194,6 +194,7 @@ class TechnicalReview:
                 "available_responses": sorted(ctx.responses), "selected_responses": [],
                 "previous_issues": self.state["issues"],
             }
+            # Keep the original context limit independent of the compact prompt encoding.
             if len(json.dumps(payload)) > 192_000:
                 self.state["reason"] = "Recorded context exceeds the technical QA context limit."
                 return None
@@ -206,7 +207,7 @@ class TechnicalReview:
                 payload["remaining_evidence_selections"] = 2 - self.shared.get("reads", 0)
                 self.shared["calls"] = self.shared.get("calls", 0) + 1
                 reply = controller.run(lambda: self.reviewer.structured(
-                    ctx, QA_SYSTEM + (QA_INTENT if intent else ""), json.dumps(clean(ctx, payload)), QA_SCHEMA))
+                    ctx, QA_SYSTEM + (QA_INTENT if intent else ""), prompt_json(clean(ctx, payload)), QA_SCHEMA))
                 reply = strict_json(reply) if isinstance(reply, str) else reply
                 if not Draft202012Validator(QA_SCHEMA).is_valid(reply):
                     raise ValueError("invalid technical QA response")

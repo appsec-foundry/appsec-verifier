@@ -120,6 +120,7 @@ def test_the_model_answers_with_up_to_two_field_pairs_counted_against_the_run():
     assert choose_fields(host, budget, endpoint="POST /rest/user/login") == [("username", "password"),
                                                                             ("email", "password")]
     assert budget.calls == 1 and "/rest/user/login" in host.prompts[0]
+    assert host.prompts[0].endswith('{"endpoint":"POST /rest/user/login","handler":null,"handler_source":null}')
 
 
 @pytest.mark.parametrize("host, expected", [

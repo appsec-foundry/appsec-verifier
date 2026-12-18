@@ -13,13 +13,13 @@ is bounded by calls and time.
 
 from __future__ import annotations
 
-import json
 import os
 import shutil
 import subprocess
 import tempfile
 from pathlib import Path
 
+from ..auth.model_data import prompt_json
 from .hosts import (
     HostReply,
     HostUnavailable,
@@ -95,7 +95,7 @@ class CopilotCliHost:
     def call(self, system: str, prompt: str, timeout: float, budget, *, schema=None, images=()) -> HostReply:
         instructions = (system + "\nReturn exactly one JSON value matching this JSON Schema. "
                         "Do not use Markdown fences or add prose.\n"
-                        + json.dumps(schema if schema is not None else STEP_SCHEMA))
+                        + prompt_json(schema if schema is not None else STEP_SCHEMA))
         with tempfile.TemporaryDirectory(prefix="appsec-verifier-copilot-") as cwd:
             result = call_process(self, self.command(Path(cwd), write_images(cwd, images)),
                                   input=instructions + "\n\n" + prompt,
