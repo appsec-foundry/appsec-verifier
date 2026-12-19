@@ -19,6 +19,11 @@ AppSec Verifier checks which findings of an [AppSec Analyzer](https://github.com
 
 Verification has two stages: [AppSec Analyzer](https://github.com/appsec-foundry/appsec-analyzer) first assesses the source code statically and writes its findings to `appsec-assessment.yaml`, then the Verifier tests these findings in the running application. This example does both for [OWASP Juice Shop](https://github.com/juice-shop/juice-shop) on your machine. You need Python 3.12+, [pipx](https://pipx.pypa.io/stable/), Docker, and a signed-in Claude CLI (`claude`).
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/analyzer-verifier-dark.svg">
+  <img src="docs/images/analyzer-verifier.svg" alt="Diagram of the two stages: AppSec Analyzer reads the source code and writes appsec-assessment.yaml; AppSec Verifier reads that file, sends requests within scope to the running application and writes the verification report; with --annotate it adds its results to the Analyzer's report" width="100%">
+</picture>
+
 1. **Create the assessment** with the [AppSec Analyzer quick start](https://github.com/appsec-foundry/appsec-analyzer#quick-start). It writes `~/assessments/juice-shop/appsec-assessment.yaml`.
 
 2. **Install the Verifier** from GitHub (preview). XSS findings also need the [proof browser](#install).
