@@ -14,7 +14,9 @@ assessment names no route, a route another file registers for a handler of the
 finding's file can anchor one (`registration_routes`), but only through a literal
 import of that file and a handler name the agent read in it; a mount (`use`, `all`)
 only for the function that holds the evidenced line, since middleware is mounted
-the same way. With a source
+the same way. A client-side router registers a page for a component of the
+finding's file in the same sense (`_page_routes`): a route object or JSX route
+that names the component, giving the browser route of that page. With a source
 checkout the Verifier resolves such routes itself before the agent starts, by the
 same rule applied to whole files (`source_registrations`). For a page script
 without either, a page its file path names can supply it: the file itself, or a
@@ -322,7 +324,7 @@ def _page_routes(reg_file, text, start_line, finding_file, named) -> list[dict]:
         begin = m.start() + key.end()
         loads = any(begin <= a and b <= begin + len(value) for a, b in spans)
         if loads or any(name in named or name in lazy for name in _IDENT.findall(value)):
-            found.append((m.start(), path.group(2)))
+            found.append((m.start() + path.start(), path.group(2)))     # the line that names the path
     for m in list(_JSX_ROUTE.finditer(text))[:_ROUTES_PER_TEXT]:
         following = _JSX_ROUTE.search(text, m.end())
         tag = text[m.start():min(m.start() + 600, following.start() if following else len(text))]
@@ -436,7 +438,8 @@ def _registered(reg_file, text, start_line, finding_file, finding_text, enclosin
     route's own path string is not searched for names. `own` marks a route whose handler holds the evidence line."""
     aliases = _imports_finding_file(reg_file, text, finding_file)
     named = _named_handlers(reg_file, text, finding_file, finding_text)
-    routes = _page_routes(reg_file, text, start_line, finding_file, named)
+    # A default import binds the component itself (`import Search from './Search.vue'`).
+    routes = _page_routes(reg_file, text, start_line, finding_file, {*named, *aliases})
     if not aliases and not named:
         return routes
     for m in list(_ROUTE.finditer(text))[:_ROUTES_PER_TEXT]:
