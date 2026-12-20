@@ -1,6 +1,6 @@
 """The exact, narrow tool surface the verification agent is confined to
-(VER-017, VER-049, VER-061, VER-062, VER-066, VER-067). The agent never gets a shell or raw network: it can issue
-an HTTP request to the target as one of the configured identities (scope-guarded),
+(VER-017, VER-049, VER-061, VER-062, VER-066, VER-067, VER-078). The agent never gets a shell or raw network: it can
+issue an HTTP request to the target as one of the configured identities (scope-guarded),
 read the evidenced source (repository-confined), and, for XSS findings, load a
 page in the proof browser whose requests go through the same guard (VER-009,
 VER-018). Request derivation checks recorded evidence without contacting the
@@ -85,7 +85,11 @@ from .experiments import (
     agent_controls,
     bracket_params,
     brackets,
+    compare_forms,
+    compare_requests,
+    compare_roles,
     comparison_path,
+    comparison_plan,
     control_values,
     engine_error_signature,
     finding_language,
@@ -97,6 +101,7 @@ from .experiments import (
     pointer_value,
     privileged_roles,
     probe_first,
+    record_requests,
     token,
 )
 from .source_reader import SourceAccessError
@@ -706,6 +711,17 @@ class AgentTools:
                     raise ToolError("comparing a record an account already has needs two normal accounts (VER-067)")
                 if plan["existing"] not in normal_roles(self.ctx.identities):
                     raise ToolError("existing must be a normal account; a privileged account only reads (VER-041)")
+                if plan.get("records") is not None:
+                    # VER-078: with every account's record named, the Verifier sends the comparison's reads.
+                    records, normal = plan["records"], normal_roles(self.ctx.identities)
+                    if plan["existing"] not in records or any(role not in normal for role in records):
+                        raise ToolError("records names the record of existing and of each other normal account, "
+                                        "by role")
+                    if len(set(records.values())) != len(records) or any(
+                            not p.startswith("/") or "?" in p or "#" in p or not planned_route(plan["path"], p)
+                            or any(_PLACEHOLDER.fullmatch(s) for s in p.split("/")) for p in records.values()):
+                        raise ToolError("each record is one concrete path of the planned route, a different one "
+                                        "per account, such as /api/items/7")
             elif plan.get("signed_in"):
                 # VER-057: the Verifier sends the comparison itself once the plan is accepted.
                 if "signed_in" not in methods:
@@ -735,6 +751,17 @@ class AgentTools:
                     raise ToolError("a privileged comparison needs a privileged and a normal account (VER-041)")
                 if plan["reference"] not in privileged_roles(self.ctx.identities):
                     raise ToolError("the reference must be a privileged account")
+            forms, path = compare_forms(methods), plan["path"]
+            if (forms and not plan.get("owner") and not plan.get("records") and path.startswith("/")
+                    and "?" not in path and "#" not in path
+                    and not any(_PLACEHOLDER.fullmatch(s) for s in path.split("/"))):
+                # VER-078: a function's read on one concrete path, whichever comparison the plan named. The
+                # Verifier sends it as each identity and the answers decide between the comparisons; an existing
+                # record on a concrete path has no second record to contrast and could never hold.
+                part = (getattr(self.ctx, "marker", None) or ("",))[0] or "verifier-"
+                plan = {**{k: v for k, v in plan.items() if k not in ("signed_in", "reference", "existing")},
+                        "compare": forms,
+                        "control_path": plan.get("control_path") or comparison_path(path, part + secrets.token_hex(4))}
         elif plan["kind"] == "access-control":
             resource = next(
                 (
@@ -838,6 +865,12 @@ class AgentTools:
             base = {"method": "GET", "comparison": True, "params": resource.get("params", {})}
             return [{**base, "path": plan["path"]}, {**base, "path": plan["path"]},
                     {**base, "path": plan["control_path"]}]
+        if plan.get("kind") == "access-control" and (plan.get("compare") or plan.get("records")):
+            # VER-078: the read as each identity of the run, or each account's record as every account.
+            if write:
+                raise ToolError("the comparison already ran when the plan was accepted")
+            return (compare_requests(plan, self.ctx.identities) if plan.get("compare")
+                    else record_requests(plan))
         if plan.get("kind") == "access-control" and plan.get("signed_in"):
             # VER-057: the account's GET, the same GET without credentials, and the random path next to it.
             if write:
@@ -891,6 +924,11 @@ class AgentTools:
         plan = getattr(self, "_experiment", {})
         if plan.get("exposure"):
             return ["anonymous #1", "anonymous #2", "neighbouring path"]
+        if plan.get("kind") == "access-control" and plan.get("compare"):
+            return [*(f"as {role}" for role in compare_roles(self.ctx.identities)),
+                    "without credentials", "random path"]
+        if plan.get("kind") == "access-control" and plan.get("records"):
+            return [f"{r.get('role') or 'without credentials'}: {r['path']}" for r in record_requests(plan)]
         if plan.get("kind") == "access-control" and plan.get("signed_in"):
             return ["as the account", "without credentials", "random path"]
         positive = "delayed" if plan.get("kind") == "timing" else "true"
@@ -1259,10 +1297,11 @@ class AgentTools:
         m = (method or "GET").upper()
         if comparison:
             plan = getattr(self, "_experiment", None) or {}
-            if not (plan.get("kind") == "access-control" and (plan.get("signed_in") or plan.get("exposure"))
+            roles = compare_roles(self.ctx.identities) if plan.get("compare") else [plan.get("signed_in")]
+            if not (plan.get("kind") == "access-control" and comparison_plan(plan)
                     and m == "GET"
                     and json is None and form is None and path_inputs is None
-                    and (path, role or None) in ((plan["path"], plan.get("signed_in")), (plan["path"], None),
+                    and (path, role or None) in (*((plan["path"], r) for r in roles), (plan["path"], None),
                                                  (plan.get("control_path"), None))):
                 raise ToolError("a comparison request must be one the accepted comparison sends (VER-057)")
         # VER-057: what anyone can read, the answer without credentials to the finding's path, is kept and shown.

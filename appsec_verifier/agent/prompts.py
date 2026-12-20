@@ -1,5 +1,6 @@
 """The action schemas and prompts every model host shares (VER-010, VER-011, VER-017, VER-019, VER-035, VER-043,
-VER-046, VER-047, VER-050, VER-055, VER-056, VER-057, VER-059, VER-060, VER-062, VER-066, VER-067, VER-068).
+VER-046, VER-047, VER-050, VER-055, VER-056, VER-057, VER-059, VER-060, VER-062, VER-066, VER-067, VER-068,
+VER-078).
 
 `_tool_defs()` lists the only actions a planner may propose — the confined
 tools (http_request, read_source, find_source, search_source, browser_check,
@@ -25,7 +26,7 @@ from ..verification_context import missing_capabilities, proof_limitations, reco
 from ..verify.presentation import PRESENTATION_HELP
 from .access_policy import ACCESS_RULES, access_rule, rule_requests
 from .derivation import page_candidates, page_source
-from .experiments import EXPOSURE_CWES, OBSERVATION_SCHEMA, PLAN_SCHEMA, access_methods
+from .experiments import EXPOSURE_CWES, OBSERVATION_SCHEMA, PLAN_SCHEMA, access_methods, compare_forms
 from .prerequisites import SCHEMA as PREREQUISITE_SCHEMA
 from .proof import redirect_host
 
@@ -589,6 +590,9 @@ def _access_hint(ctx) -> str:
             "owner's record gives blocked-by-control, and so does another client error except 401, 407, 408 and 429 "
             "when that account's own record is answered; a complete different answer gives not-reproducible. A "
             "record that names every account, or a list both accounts get alike, proves nothing. Cite the reads."
+            "\nOnce you know a record of each normal account, declare the plan again with records, an object from "
+            "each normal account's role to its record's concrete path. The Verifier then sends every read of this "
+            "comparison itself and reports whether it holds and the steps to cite; send none of them yourself."
         )
     if "owner" in methods and not _creates(ctx):
         # Run 144: without a creating request the agent spent its steps searching the source for one.
@@ -598,7 +602,21 @@ def _access_hint(ctx) -> str:
                  + ("The existing-record proof needs none; prefer it to searching for a creation route."
                     if "existing" in methods else
                     "If a short look at the source evidences none, report that missing prerequisite."))
-    if "reference" in methods:
+    if compare_forms(methods):
+        hint += (
+            "\nFunction-read proof (VER-078), for a finding about a function a request without credentials or a "
+            "normal account reaches: call plan_test with kind access-control, signed_in set to an account of this "
+            "run and path the finding's GET as one concrete path (every placeholder filled in, query inputs in "
+            "fixed.params). When the plan is accepted the Verifier sends that GET as the privileged account, as the "
+            "normal accounts, without credentials, and without credentials to a random path next to it, decides in "
+            "code which comparison the answers meet and reports it with the steps to cite; send none of these "
+            "requests yourself. Of the answers you see only the one without credentials. It confirms when the "
+            "request without credentials gets an account's identical answer and the random path does not, or when "
+            "the request without credentials is refused with 401 or 403 and a normal account gets the privileged "
+            "account's identical answer; an answer that changes between requests or names the signed-in user is "
+            "never identical. 403 or 404 for the normal account gives blocked-by-control."
+        )
+    elif "reference" in methods:
         hint += (
             "\nPrivileged-function proof: call plan_test with kind access-control, reference set to a privileged "
             "role and path the GET of the function the finding identifies as privileged. The intended restriction "
@@ -612,11 +630,11 @@ def _access_hint(ctx) -> str:
             "A tool result then reports proof_unavailable with the next step; follow it rather than repeating the "
             "plan."
         )
-        if "owner" not in methods and "existing" not in methods:
-            hint += ("\nA finding about another account's record, not a privileged function, cannot be confirmed in "
-                     "this run: it needs a configured test_resource or two normal accounts. Report that missing "
-                     "prerequisite instead of trying other plans.")
-    if "signed_in" in methods:
+    if "reference" in methods and "owner" not in methods and "existing" not in methods:
+        hint += ("\nA finding about another account's record, not a privileged function, cannot be confirmed in "
+                 "this run: it needs a configured test_resource or two normal accounts. Report that missing "
+                 "prerequisite instead of trying other plans.")
+    if "signed_in" in methods and not compare_forms(methods):
         hint += (
             "\nComparison without credentials, for a finding whose function a request without credentials reaches: "
             "call plan_test with kind access-control, signed_in set to an account of this run and path the "

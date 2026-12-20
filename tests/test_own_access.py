@@ -795,7 +795,7 @@ def test_an_access_finding_without_a_request_its_proof_can_use_is_not_tested():
 
 @pytest.mark.parametrize("identities, safe, scope, cwe, expected", [
     (ROLES[:2], False, {}, "CWE-639", "Own-resource proof"),
-    (ROLES, True, {}, "CWE-862", "Privileged-function proof"),
+    (ROLES, True, {}, "CWE-862", "Function-read proof (VER-078)"),            # the code decides the comparison
     (ROLES, False, {"test_resources": [RESOURCE]}, "CWE-639", "use the configured test_resource"),
     (ROLES[:2], True, {}, "CWE-639", "Existing-record proof (VER-067)"),    # two accounts, without writes
     (ROLES[:1] + ROLES[2:], True, {}, "CWE-639", "cannot be confirmed in this run"),   # no privileged comparison
@@ -806,7 +806,8 @@ def test_the_prompt_names_only_the_proofs_the_run_allows(identities, safe, scope
     prompt = _system(ctx)
     assert expected in prompt and M not in prompt
     assert ("Own-resource proof" in prompt) == (expected == "Own-resource proof")
-    assert ("Privileged-function proof" in prompt) == (expected == "Privileged-function proof")
+    assert ("Function-read proof" in prompt) == (expected == "Function-read proof (VER-078)")
+    assert "Privileged-function proof" not in prompt
 
 
 @pytest.mark.parametrize("extra, named", [

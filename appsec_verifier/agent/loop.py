@@ -1,5 +1,5 @@
 """The agent loop that drives a probe (VER-001, VER-008, VER-011, VER-013, VER-015, VER-017, VER-019, VER-024, VER-036,
-VER-043, VER-046, VER-047, VER-052, VER-053, VER-055, VER-057, VER-059).
+VER-043, VER-046, VER-047, VER-052, VER-053, VER-055, VER-057, VER-059, VER-078).
 
 An accepted read injection plan runs its generated controls at once, trying the plan's next template candidate
 when a control meets a server error or an answer shows an engine error; a write plan's controls run only when the
@@ -362,11 +362,11 @@ class AgentProbe:
 
         def report_experiment(sent_steps):
             """Append the experiment's own feedback step and return it (VER-011, VER-043, VER-057)."""
-            from .experiments import comparison_ready, injection_ready, latest_plan, plan_view
+            from .experiments import comparison_ready, injection_ready, latest_plan, plan_view, sent_in_code
 
             view = plan_view(history, sent_steps)
             start, plan = latest_plan(view)
-            comparison = plan.get("signed_in") or plan.get("exposure")
+            comparison = sent_in_code(plan)
             feedback = (comparison_ready if comparison else injection_ready)(ctx, view, sent_steps)
             feedback["plan_step"] = start
             _log(ctx, len(history) + 1, tool="experiment", result=feedback)
