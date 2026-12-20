@@ -24,7 +24,8 @@ form or link there that carries an input the file names (VER-056). Unknown
 framework syntax or relationships stay unresolved. One request per finding may come
 from a source file outside these relations: the POST that creates the test's own
 record, for a finding whose weakness shows where stored data is rendered or
-evaluated (`own_record_request`). It anchors nothing and backs no test plan. No
+evaluated (`own_record_request`); it may name body fields its declaration does not show, such as
+the record model's. It anchors nothing and backs no test plan. No
 request is sent here.
 """
 
@@ -615,6 +616,14 @@ def _offers(candidate, item) -> bool:
     return item.get("name") in candidate.get("names", ())
 
 
+def _own_body_field(candidate, item) -> bool:
+    """VER-008: the request that creates the test's own record may name body fields its declaration does not show.
+    They are usually declared by the record's model, not by the route, and a derived input only obliges the request
+    to carry it (extra fields are allowed anyway), so naming one grants nothing. Query and path inputs still need
+    evidence: they may steer the handler rather than fill the record."""
+    return bool(candidate.get("own_record")) and item.get("location") in ("json", "form")
+
+
 def page_candidates(instance) -> list[str]:
     """VER-056: for a finding in a directly served script or page, the URL paths its file path gives below the web
     root: the file itself and up to two directories above it, never the bare root. [] for any other file."""
@@ -860,14 +869,15 @@ def derive(ctx, *, evidence_step, method, path, inputs, reason):
     # The relationship is the recorded source function/include, not an expanding URL prefix.
     matching = [r for r in candidates if r["method"] in (method, "ALL")
                 and planned_route(resolve(ctx, r["path"]), url)
-                and all(_offers(r, i) for i in inputs)]
+                and all(_offers(r, i) or _own_body_field(r, i) for i in inputs)]
     own = bool(matching) and all(r.get("own_record") for r in matching)
     if not matching or not (own or any(related(resolve(ctx, r["path"]), url) for r in roots)
                             or any(r in workflow for r in matching)):
         # Say what the cited step does not show, so the next proposal can drop or evidence it.
         routed = [r for r in candidates if r["method"] in (method, "ALL")
                   and planned_route(resolve(ctx, r["path"]), url)]
-        unshown = [str(i.get("name"))[:40] for i in inputs if not any(_offers(r, i) for r in routed)]
+        unshown = [str(i.get("name"))[:40] for i in inputs
+                   if not any(_offers(r, i) or _own_body_field(r, i) for r in routed)]
         # Without those inputs the request itself would be accepted: say so, since it may carry them anyway.
         droppable = bool(routed) and (all(r.get("own_record") for r in routed)
                                       or any(related(resolve(ctx, r["path"]), url) for r in roots)
