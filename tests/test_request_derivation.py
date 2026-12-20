@@ -1063,6 +1063,43 @@ def test_a_stored_value_another_framework_evaluates_gets_its_creating_post_too(t
     c.before("http_request", {"method": "POST", "path": "/comments", "form": {"body": "harmless {{7*7}}"}})
 
 
+def test_the_own_record_post_may_name_body_fields_its_declaration_does_not_show(tmp_path):
+    """VER-008, as in T-068 of run 50670982639: the route declaration shows the POST that creates the product, its
+    fields stand in the model. Body fields the declaration does not show are accepted for that request; the request
+    must then carry them, and nothing else is widened: a query input still needs evidence, and so does the second
+    POST of the finding."""
+    fields = [{"location": "json", "name": n} for n in ("name", "description", "price")]
+    ctx = stored(tmp_path)
+    source(ctx, "app.post('/api/Products', security.isAuthorized())", path="server.ts")
+    request = derive(ctx, "/api/Products", method="POST", inputs=fields)["request"]
+    assert request["own_record"] and request["inputs"] == fields
+    c = Controller(ctx)
+    with pytest.raises(ToolError, match="must carry"):
+        c.before("http_request", {"method": "POST", "path": "/api/Products", "json": {"name": "harmless <b>x</b>"}})
+    c.before("http_request", {"method": "POST", "path": "/api/Products",
+                              "json": {"name": "harmless", "description": "harmless <b>x</b>", "price": 1}})
+    for item in ({"location": "query", "name": "redirect"}, {"location": "path", "name": "id"}):
+        ctx = stored(tmp_path)
+        source(ctx, "app.post('/api/Products', security.isAuthorized())", path="server.ts")
+        with pytest.raises(ToolError, match=f"shows no input named '{item['name']}'"):
+            derive(ctx, "/api/Products", method="POST", inputs=[*fields, item])
+        assert not getattr(ctx, "derived_requests", [])
+
+
+def test_a_request_that_creates_no_own_record_still_needs_evidence_for_its_body_fields(tmp_path):
+    """The allowance is the own-record POST's alone: a write the finding's own route family declares, or a POST of
+    a class that shows no stored data, is refused for a body field its declaration does not show."""
+    ctx = context(tmp_path, safe=False)
+    source(ctx, "app.post('/go/next', handler)")
+    with pytest.raises(ToolError, match="shows no input named 'description'"):
+        derive(ctx, method="POST", inputs=[{"location": "json", "name": "description"}])
+    assert derive(ctx, method="POST")["accepted"]
+    ctx = stored(tmp_path, cls="open-redirect", cwe="CWE-601")
+    source(ctx, "app.post('/api/Products', security.isAuthorized())", path="server.ts")
+    with pytest.raises(ToolError, match="not the finding's evidence"):
+        derive(ctx, "/api/Products", method="POST", inputs=[{"location": "json", "name": "description"}])
+
+
 def test_the_report_names_the_request_that_created_the_tests_own_record(tmp_path):
     """VER-008: the plan could not show this write before the run, so the result does; the record's id, which its
     answer returned, may then be read back without the agent declaring the read (VER-047)."""
