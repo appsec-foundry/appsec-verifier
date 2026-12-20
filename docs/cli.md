@@ -183,7 +183,7 @@ In colour, long lines wrap at spaces under their own column, at most 140 columns
 | `evidence/` | Per finding the recorded requests and responses as an HTTP archive (`<finding>-poc.har`) that Burp, ZAP or a browser's developer tools can import, and the screenshots and evidence images. |
 | `failed-findings.json` | Only when a finding's test failed because of an error: its model calls and the error, to find the cause. |
 | `console.log` | With `--console-log`: what the run printed. |
-| `appsec-assessment.annotated.yaml`, `.html` and `.md` | With `--annotate`: copies of the assessment and of the Analyzer's HTML and Markdown reports with the results added to each tested finding. The originals stay unchanged. |
+| `appsec-assessment.annotated.yaml`, `.html` and `.md` | With `--annotate`, read the runtime status above each static finding. In HTML, filter the summary by result, changed rating or recorded application screenshot. Choose which severity to show and expand the evidence for details. Keep the run folder for the HAR files. The originals stay unchanged. |
 
 Only you can read these files. Passwords and tokens are masked, but recorded responses and screenshots can show data of the tested application, and `failed-findings.json` contains what the model received. Check them before you share them. `--screenshots` limits screenshots to the classes you name, or turns them off with `none`; the proof does not depend on them.
 

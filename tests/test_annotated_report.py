@@ -139,7 +139,8 @@ def test_the_section_shows_verdict_rating_rationale_and_proof():
     assert "###### Proof of concept" in first
     # Request and response share one fence, longer than the target's backticks, so its content stays fenced.
     assert "````http\nGET /about?q=x HTTP/1.1\n\nHTTP/1.1 200 OK\n\n```<b>x</b>\n````" in first
-    assert "![Application screenshot evidence/T-001-xss-1.png](evidence/T-001-xss-1.png)" in first
+    assert "Run file · Application screenshot evidence/T-001-xss-1.png" in first
+    assert "](evidence/" not in first
     # The model's words stay text, as in verification.md.
     assert "**Test agent's explanation** (not proof)\n\n```text\nthe marker ran\n## not a section\n```" in first
 
@@ -275,10 +276,11 @@ def test_only_plain_figure_names_next_to_the_report_are_copied(tmp_path):
 
 def test_a_tested_finding_is_marked_under_its_heading():
     copy = _copy()
-    assert ("#### F-001 · Stored XSS\n\n🟥 **Runtime test: verified (high)** · [result below](#t-001-verification)\n\n"
-            "**Severity:**") in copy
+    assert ("#### F-001 · Stored XSS\n\n🟥 **Runtime test: verified (high)** · "
+            "**Severity High → Critical · Likelihood Medium → High** · Application screenshot recorded · "
+            "[result below](#t-001-verification)\n\n**Static assessment**\n\n**Severity:**") in copy
     assert '<a id="t-001-verification"></a>\n##### Dynamic verification' in copy
-    assert "Runtime test" not in _between(copy, '<a id="t-003">', "## 9. Abuse Cases")      # not tested
+    assert "**Runtime test: not tested**" in _between(copy, '<a id="t-003">', "## 9. Abuse Cases")
 
 
 def test_the_summary_heads_the_table_of_contents():
@@ -293,13 +295,14 @@ TABLE_RESULT = _result(1, "confirmed", poc={
     "shown": [{"step": 1, "request": "GET /about?q=x HTTP/1.1", "response": "HTTP/1.1 200 OK"}]})
 
 
-def test_the_proof_of_concept_links_its_shown_steps_and_its_har_file():
+def test_the_proof_of_concept_links_its_shown_steps_and_names_the_private_har_file():
     doc = {**DOC, "results": [TABLE_RESULT]}
     copy = annotate_report(REPORT, annotate_assessment({"threats": THREATS[:1]}, doc, verification_report="v"), doc)
     assert "| [**1**](#t-001-vf-001-step-1) | `GET /about?q=x` | anonymous | 200, 30 bytes |" in copy
     assert "| 2 | `GET /` | anonymous | 200, 9 bytes |" in copy                         # not shown, no link
     assert '<a id="t-001-vf-001-step-1"></a>\n**Step 1**' in copy
-    assert "All requests and responses: [evidence/T-001-poc.har](evidence/T-001-poc.har)." in copy
+    assert "All requests and responses: `evidence/T-001-poc.har`." in copy
+    assert "](evidence/T-001-poc.har)" not in copy
 
 
 def test_verification_md_keeps_its_proof_of_concept_without_these_links():
@@ -385,7 +388,8 @@ def test_html_a_tested_folded_card_opens_with_its_result_inside(tmp_path):
 def test_html_marks_labels_and_summarises_the_run(tmp_path):
     page = _html(tmp_path)
     assert ('#</a></h4>\n<p class="ver-mark"><span class="ver-badge is-verified">Runtime · verified</span> high '
-            'confidence · <a href="#t-001-verification">result of the runtime test below</a></p>') in page
+            'confidence · <strong class="ver-rating">Severity High → Critical · Likelihood Medium → High</strong> · '
+            'Application screenshot recorded · <a href="#t-001-verification">Runtime details</a></p>') in page
     assert ("<p><code>2026-11-03 12:42 CET</code> · <code>standard depth</code> · "
             "<code>runtime-tested 2026-11-08 07:48 UTC: 2 of 3 verified</code></p>") in page
     assert "not tested at runtime" not in page
@@ -395,7 +399,7 @@ def test_html_marks_labels_and_summarises_the_run(tmp_path):
     summary = _between(page, '<h2 id="dynamic-verification">', '<h2 id="management-summary">')
     assert "may show target data; review before sharing" in summary and "2 of 3 ratings changed." in summary
     assert ('<td><a href="#t-001">F-001</a> Stored XSS</td><td><a href="#t-001-verification"><span class="ver-badge '
-            'is-verified">Runtime · verified</span></a> high</td>') in summary
+            'is-verified">Runtime · verified</span></a> · high confidence</td>') in summary
     assert "<td>F-004 Not in the report</td>" in summary                            # not placed: no link to it
     tail = page[page.index('<h2 id="dynamic-verification-findings-not-placed">'):]
     assert tail.index('id="t-004-verification"') < tail.index("</body>")
@@ -422,7 +426,9 @@ def test_html_embeds_only_the_runs_own_screenshots(tmp_path):
     evidence.mkdir()
     shot = evidence / "T-001-xss-1.png"
     shot.write_bytes(b"\x89PNG\r\n\x1a\n" + b"x" * 10)
-    assert '<a href="evidence/T-001-xss-1.png"><img class="ver-shot" src="data:image/png;base64,' in _html(tmp_path)
+    page = _html(tmp_path)
+    assert '<img class="ver-shot" src="data:image/png;base64,' in page
+    assert 'href="evidence/' not in page
     shot.write_bytes(b"<svg onload=alert(1)>")
     assert "Screenshot not embedded: <code>evidence/T-001-xss-1.png</code>" in _html(tmp_path)
     shot.unlink()
@@ -476,7 +482,7 @@ def test_html_embeds_the_images_of_a_verified_result_only(tmp_path):
     doc = {**DOC, "results": [_result(1, "confirmed", evidence=IMAGES[1:]), _result(2, "inconclusive", evidence=other),
                               *DOC["results"][2:]]}
     page = _html(tmp_path, doc=doc)
-    assert ('<a href="evidence/T-001-xss-http-1.png"><img class="ver-shot" src="data:image/png;base64,' in page
+    assert ('<img class="ver-shot" src="data:image/png;base64,' in page and 'href="evidence/' not in page
             and 'alt="Evidence image evidence/T-001-xss-http-1.png"' in page)
     assert "Screenshot not embedded: <code>evidence/T-001-xss-explanation-1.png</code>" in page    # not an image
     assert "T-002-xss-http-1.png" not in page
@@ -546,3 +552,92 @@ def test_later_confirmation_leads_and_shared_review_names_the_variant_once(tmp_p
         if "<table" in report:
             assert "<script>bad" not in report
     assert before == (doc, annotated)
+
+
+def test_annotation_counts_findings_not_variants_and_reports_build_and_gaps(tmp_path):
+    """VER-038: partial coverage must not be hidden by a positive result on one variant."""
+    rows = [_result(1, "confirmed"), _result(1, "not-attempted", limits_hit="time", proof=None),
+            _result(2, "not-attempted", eligibility={"status": "unsupported"}, proof=None)]
+    for i, row in enumerate(rows[:2], 1):
+        row["finding_ref"]["variant"] = f"v{i}"
+        row["result_id"] = f"VF-01{i}"
+    rows[0]["proof"]["variant"] = "v1"
+    threats = [{**THREATS[0], "verification_context": {"variants": [{"id": "v1"}, {"id": "v2"}]}}, *THREATS[1:3]]
+    doc = {"meta": {**DOC["meta"], "target": {"build_match": "mismatch"}}, "results": rows}
+    ann = annotate_assessment({"threats": threats}, doc, verification_report="v")
+    page = annotate_html(HTML_REPORT, ann, doc, tmp_path)
+    for copy in [annotate_report(REPORT, ann, doc), page]:
+        assert "Coverage: 1 of 3 assessment findings tested · 3 result records" in copy
+        assert "Partial · time limit reached · Build comparison: mismatch" in copy
+        assert "partially verified (variants)" in copy and "1 of 2 variants tested" in copy
+        assert "unsupported or incomplete" in copy and "outside this run" in copy
+        assert "Confirmed findings with partial variant coverage: 1" in copy
+    assert "ver-partial" in page and "ver-unsupported" in page
+    assert "t-002-verification" not in page and "t-003-verification" not in page
+    assert ann["threats"][0]["dynamic_verification"]["verdict"] == "confirmed"
+    assert "dynamic_verification" not in ann["threats"][2]
+
+
+@pytest.mark.parametrize("title", ["Login grants access", "Update without ownership check"])
+def test_scoped_proof_and_static_text_remain_distinct(tmp_path, title):
+    row = _result(1, "confirmed", proof={"checked": True, "form": "engine-error"})
+    row["class"] = "injection"
+    doc = {**DOC, "results": [row]}
+    source = {"threats": [{**THREATS[0], "title": title}]}
+    ann = annotate_assessment(source, doc, verification_report="/private/runner/verification.yaml")
+    register = ('<tr><td><a href="#f-001">F-001</a></td><td><code>Example</code><br>Exploitation confirmed</td></tr>')
+    for copy in (annotate_report(REPORT.replace("Text.", register), ann, doc),
+                 annotate_html(HTML_REPORT.replace("Text.", register), ann, doc, tmp_path)):
+        assert "Static · Exploitation confirmed<br>Runtime · verified injection only" in copy
+        assert "Further impact remains unverified" in copy
+        assert "Injection mechanism confirmed without further impact evidence: 1" in copy
+        assert "Static assessment" in copy and "/private/runner" not in copy
+        assert "Build comparison: unknown" in copy
+        assert "<details>\n<summary>Evidence, test steps and review</summary>" in copy
+    row["proof"]["form"] = "auth-resource"
+    assert "verified injection only" not in annotate_report(REPORT, ann, doc)
+
+
+def test_filters_are_script_free_and_distinguish_recorded_images(tmp_path):
+    rendered = {"kind": "screenshot", "presentation": "application", "source": "recorded-html",
+                "path": "evidence/response.png"}
+    doc = {**DOC, "results": [_result(1, "confirmed", evidence=IMAGES),
+                              _result(2, "inconclusive", evidence=[rendered], limits_hit="time")]}
+    page = _html(tmp_path, doc=doc, threats=THREATS[:2])
+    assert "Application screenshots 1 · Rendered responses 1 · HTTP 1 · Explanations 1" in page
+    assert page.count('class="ver-mark"') == 2 and "Time limit" in page
+    assert '<tr class="is-verified ver-tested ver-changed ver-has-shot">' in page
+    assert '<tr class="is-undecided ver-tested">' in page
+    assert '<script' not in page and 'href="evidence/' not in page
+    for name in ("tested", "all", "partial", "negative", "open", "skipped", "unsupported",
+                 "shot", "changed", "before", "after", "both", "verified", "supporting"):
+        assert page.count(f'id="ver-{name}"') == 1
+        if name not in ("all", "both"):
+            assert f"#ver-{name}:checked" in page
+    assert "Screenshot not embedded" in page
+
+
+def test_browser_refusal_is_an_attributed_limitation_never_execution(tmp_path):
+    row = _result(1, "inconclusive", proof=None, observations=[
+        "A browser_check was refused for a missing route. <script>untrusted</script>"])
+    row["class"] = "xss"
+    doc = {**DOC, "results": [row]}
+    source = {"threats": [{**THREATS[0], "title": "Untrusted <img> ![x](https://example.test/)"}]}
+    ann = annotate_assessment(source, doc, verification_report="v")
+    for copy in (annotate_report(REPORT, ann, doc), annotate_html(HTML_REPORT, ann, doc, tmp_path)):
+        assert "Agent reports a route restriction on the browser check" in copy
+        assert "No application screenshot recorded" in copy
+        assert "Runtime · verified" not in copy and "<script>untrusted" not in copy
+        assert "<img>" not in copy
+        if not copy.startswith("<!DOCTYPE"):
+            assert "![x](" not in copy
+
+
+def test_legacy_image_without_provenance_and_skipped_browser_are_not_counted_as_proof(tmp_path):
+    row = _result(1, "inconclusive", proof=None, observations=["A request was refused as outside scope."],
+                  evidence=[{"kind": "screenshot", "path": "evidence/legacy.png"}])
+    row["class"] = "xss"
+    page = _html(tmp_path, doc={**DOC, "results": [row]}, threats=THREATS[:1])
+    assert "Agent reports a scope restriction before browser verification" in page
+    assert "Application screenshots 0 · Rendered responses 0 · HTTP 0 · Explanations 0 · Other 1" in page
+    assert 'class="ver-shot"' not in page

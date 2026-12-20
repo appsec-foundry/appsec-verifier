@@ -7,7 +7,7 @@ description: |
   next to the report (VER-027).
   The copy is the Analyzer's document with two additions and nothing else
   changed: a top-level `dynamic_verification` record of the run, and a
-  `dynamic_verification` block on each finding the run tested. Both are allowed
+  `dynamic_verification` block on each finding with a result, including skipped findings. Both are allowed
   by AppSec Analyzer's assessment schema, which accepts additional fields at the
   root and on threats, so the copy stays valid against it. The Analyzer's own
   `threats[].verification` (its static verification findings) is left unchanged.
@@ -68,7 +68,9 @@ $defs:
       confidence: { enum: [high, medium, low, null] }
       retained: { type: boolean }
       tested_build: { type: object }
-      verified_at: { type: [string, "null"] }
+      verified_at:
+        type: [string, "null"]
+        description: Time of the attempt behind the verdict, null for unattempted findings or no single lead result.
       verifier_version: { type: [string, "null"] }
       result_ref:
         type: [string, "null"]

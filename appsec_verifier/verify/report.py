@@ -1369,12 +1369,12 @@ def _technical_review_markdown(r: dict, level: int) -> list[str]:
 
 
 def _poc_markdown(r: dict, level: int = 4, *, steps: bool = True, limitations: bool = True,
-                 links: str | None = None) -> list[str]:
+                 links: str | None = None, portable: bool = False) -> list[str]:
     """The proof of concept (VER-034, VER-035): the application screenshots with the test agent's explanation,
     with `limitations` why there is none, for a verified result its other images, with `steps` the requests as a
     table, then each step the verdict rests on as one HTTP excerpt of request and response, ⟦…⟧ around what the
     proof rests on. With `links`, a prefix for anchors unique in the document (VER-038), the table links each shown
-    step to its excerpt, which gets the anchor `<links>-step-<n>`, and the HAR file is a link."""
+    step to its excerpt. Portable copies name private HAR files without linking to absent sidecars."""
     poc = r.get("poc") or {}
     application = _application(r)
     out = []
@@ -1416,7 +1416,7 @@ def _poc_markdown(r: dict, level: int = 4, *, steps: bool = True, limitations: b
     if poc.get("file"):
         har = str(poc["file"])
         note += (f"All requests and responses: [{har}]({quote(har)})."
-                 if links and _PLAIN_PATH.fullmatch(har) and ".." not in har.split("/")
+                 if links and not portable and _PLAIN_PATH.fullmatch(har) and ".." not in har.split("/")
                  else f"All requests and responses: {_code(poc['file'])}.")
     out += [note.strip()] if note.strip() else []
     # VER-059: the test agent's presentation, its words fenced as model text, or why the Verifier composed it.
@@ -1456,6 +1456,13 @@ def _poc_markdown(r: dict, level: int = 4, *, steps: bool = True, limitations: b
     return out
 
 
+def _annotation_time(row: dict, meta: dict) -> str | None:
+    """A skipped result has a record time, but no test time (VER-021, VER-027, VER-037)."""
+    if not row or row.get("verdict") == "not-attempted":
+        return None
+    return (row.get("timing") or {}).get("finished") or row.get("source_generated") or meta.get("generated")
+
+
 def build_annotations(doc: dict, *, verification_report: str) -> dict:
     """Produce the AppSec Analyzer re-ingest document (VER-021)."""
     meta = doc["meta"]
@@ -1474,8 +1481,7 @@ def build_annotations(doc: dict, *, verification_report: str) -> dict:
             "tested_scope": {k: (r.get("proof") or {})[k]
                              for k in ("checked", "contract", "variant", "tested_path", "scope")
                              if k in (r.get("proof") or {})},
-            "verified_at": ((r.get("timing") or {}).get("finished")
-                            or r.get("source_generated") or meta.get("generated")),
+            "verified_at": _annotation_time(r, meta),
             "result_ref": r.get("result_id"),
             # Screenshots and recorded responses can show target data and stay out of the export (VER-022).
             "evidence_ref": next((e.get("path") for e in r.get("evidence") or []
@@ -1604,8 +1610,7 @@ def annotate_assessment(assessment: dict, doc: dict, *, verification_report: str
             "verdict": verdict,
             "confidence": lead.get("confidence"),
             # When the result was tested, also for one kept from an earlier run (VER-037).
-            "verified_at": ((lead.get("timing") or {}).get("finished") or lead.get("source_generated")
-                            or doc["meta"].get("generated")),
+            "verified_at": _annotation_time(lead, doc["meta"]),
             "verifier_version": doc["meta"].get("verifier_version"),
             "result_ref": lead.get("result_id"),
             "tested_scope": _tested_scope(lead),
