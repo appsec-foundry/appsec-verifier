@@ -8,6 +8,7 @@ The maintainer wants the test agent to get the test and decision room it needs, 
 
 ## State
 
+- 2026-12-20, second update: reference run classified (51 inconclusive results, see below). Result: reads and pages are not the bottleneck; writes are (23 of 51), then proof rules for reads (12). Next: show the maintainer the numbers and decide which block to open a requirement for; the readback page draft is a small part of the stored-XSS block.
 - 2026-12-20: Analysis started. Data source decided (see Sources). First run evaluated: the stopped run with the reasoning log (workflow run 50658628521, 16 findings). Next: classify its refusals (below, done), then read the rationales of the reference run (55 tested findings) for the stop reasons, since its console shows no refusals.
 - Done before: own-record POST may name body fields (appsec-verifier pull request 39, merged); its measuring run (workflow run 50671984111) showed the next block, no page to render the stored record (improvement log, Findings). A draft for that page as a sentence in VER-008 was shown to the maintainer and put on hold in favour of this analysis; it is in "Drafts" below.
 - Selective runs and the `verifier` input of `scan-suite.yml`: appsec-analyzer-test pull request 13 and appsec-verifier pull request 40, both merged; procedure in [experiments.md](../experiments.md).
@@ -38,11 +39,27 @@ Verdicts from the progress lines: 5 verified (T-006, T-035, T-043, T-045, T-049)
 
 Reading (assumed, to check against more runs): plan-form and plan-order refusals cost steps but rarely stop a finding; the agent corrects them. Every stop after a refusal concerns either a write in another file (stored payloads; addressed for one creating POST by VER-008 and pull request 39), a page the finding does not name (the readback page), or a single rule (OR predicate, `auth_checks`, encoded separator). No stop came from a refused plain read of an API route.
 
+### Reference run `20261220-120639_dev_125e6e13` (workflow run 50622791143, 100 minutes)
+
+123 results: 13 confirmed, 51 inconclusive, 59 not attempted. Its console prints no refusals, so the 51 inconclusive results are classified by hand from `rationale`, `observations` and `limits_hit` in `verification-juice-shop-standard.yaml` (one result per variant; T-003 has eight, T-033 two). The grouping is a reading of those texts, not a count of logged refusals.
+
+| Group | Results | Findings | What stopped it |
+| --- | --- | --- | --- |
+| Write to store a payload, declared in another file | 5 | T-026, T-035, T-068, T-069, T-071 | the storing POST or PUT was no route of the finding; T-068 is fixed by pull request 39 up to the readback page |
+| Access-control and other write proofs | 18 | T-003 (5), T-004, T-008, T-031, T-043, T-051, T-053, T-057, T-060, T-091, T-100, T-110, T-111, T-112 | plan refused for a write the finding names, no creating route for the owner's record, a cross-account write to a record in the path (VER-014), marker cannot be stored in the record, a login POST that cannot carry the marker |
+| Proof rule for a read refused the claim | 12 | T-003 (2), T-013, T-040, T-041, T-046, T-054, T-058, T-059, T-114, T-115, T-116 | an existing-record or list comparison the answers did not meet, the expected restriction left unresolved by QA (5 results), no indirect proof for the class |
+| No usable signal at the target | 8 | T-033 (2), T-034, T-049, T-050, T-072, T-081, T-109 | true and false controls answered alike, no record to match (the OR predicate idea), feature flag off, no own orders, SPA did not finish loading |
+| Capability the Verifier lacks | 4 | T-029, T-052, T-070, T-088 | multipart file upload, WebAuthn, a custom request header, WebSocket |
+| Scope rule | 1 | T-095 | encoded separator (`%00`, `%2500`) in the path |
+| Unclear | 3 | T-003, T-048, T-107 | tools unavailable mid-run, repetition allowance without a logged cause |
+
+Reading: no result of the reference run stopped on a refused read of an API route, and only one on a page (T-072, which loaded but did not render in time). Writes stop 23 of 51, the larger part access-control write proofs. Together with the stopped run (T-005 and T-090 refused a page the finding does not name) pages and reads explain about 3 of 61 undecided results across both runs; the readback page for stored XSS adds the five findings of the first group once their write passes. A principle that frees reads alone would change little; the room the agent lacks is mostly in writes and in the proof forms for them.
+
 ## Drafts (not approved)
 
 - Readback page, as a sentence in VER-008: "Where a finding's test created its own record and its weakness shows where stored data is rendered, the browser may also open pages of the application that display such records, also where a file other than the finding's declares them, to observe whether the stored marker executes (VER-009). Such a page is a browser route the source declares, opened with GET only, at most three per finding; scripts on it send no write, whatever the mode." Risk found: in intrusive mode the proof browser lets page scripts send writes through the guarded client (`tools/browser.py` `answer()` aborts them only in safe or read-only mode), so such a page would need read-only.
 
 ## Open questions
 
-- Is the pattern above the same in the reference run's 42 inconclusive results? Read their `rationale` and `limits_hit`.
-- How many access-control findings stop on a write to a record the Verifier did not create (improvement log: about 13 of 32)? That is the other large block and is not about reads.
+- Which block to open first: stored-payload writes with their readback page (5 findings, partly built), or access-control write proofs (18 results, the largest block; needs a decision on writes to records the Verifier did not create, see improvement log, Decided or rejected and Open problems).
+- The 18 access-control write results mix several causes (plan form, missing creating route, VER-014 on a record in the path, marker cannot be stored). Split them by cause from the agent logs before proposing a requirement; the logs need a session that can download artifacts (`gh run download 50622791143`).
