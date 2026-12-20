@@ -2,11 +2,8 @@
 
 `verify --annotate` also writes `<assessment>.annotated.md` and `<assessment>.annotated.html`: copies of the
 Markdown and the HTML report that AppSec Analyzer saved next to the assessment, each written when its report is
-there. In both, each tested finding is marked with its result where its entry begins and gets a verification section
-at its end (verdict, rationale, rating after verification of VER-039, proof of concept and screenshots, the steps of
-the proof of concept linked to their requests and the HAR file linked); a summary of the verification, linked to
-those sections, precedes the findings and heads the table of contents; and a label under the title says when the run
-tested findings in the running application and how many it verified. The originals are never changed.
+there. A summary separates findings from result records. All cards carry a runtime status. A tested
+finding has a linked, expandable evidence section. The Analyzer's original conclusions stay visible.
 
 The Markdown copy relies on the Analyzer's Markdown layout (scripts/renderers/compose_threat_model.py in AppSec
 Analyzer): one `<a id="t-…"></a>` anchor line per finding of the findings register, and the line of labels that
@@ -17,8 +14,8 @@ The HTML copy relies on what scripts/exporters/export_html.py makes of that layo
 in a paragraph before its finding's heading or before the `<details class="card …">` that folds a less severe
 finding, the labels as a paragraph of code spans, the contents in a `<nav>`, and a content security policy that
 allows images only as data: URIs and no scripts. The copy opens a folded finding that was tested, sets its
-sections apart in boxes styled in a `<style>` element of its own, and embeds the screenshots, each linked to its
-file. Its sections come from the Markdown the other copy holds, converted by a small converter for exactly the
+sections apart in boxes styled in a `<style>` element of its own, and embeds available screenshots.
+Its sections come from the Markdown the other copy holds, converted by a small converter for exactly the
 Markdown this module writes: every text is escaped, and only anchors, links within the run's directory and the
 run's own PNG or JPEG screenshots become markup.
 
@@ -39,12 +36,12 @@ import secrets
 from pathlib import Path
 from urllib.parse import unquote
 
+from .annotation_view import context_note, context_summary, findings, image_note, rating_change, summary_lines
 from .poc import TARGET_DATA_NOTE
 from .report import (
     _RESULT_BADGE,
     _VERDICT_LABEL,
     VERIFIED_VERDICTS,
-    _display_group,
     _display_id,
     _evidence_markdown,
     _fenced,
@@ -55,7 +52,6 @@ from .report import (
     _supporting_lines,
     _technical_review_markdown,
     _when,
-    review_flags,
     write_text_atomically,
 )
 from .report import _anchor as _slug
@@ -106,40 +102,28 @@ def write_annotated_report(assessment: Path, annotated: dict, doc: dict, out_dir
     return "; ".join(p for p in (line, "not written: " + "; ".join(problems) if problems else "") if p)
 
 
-def _tested(annotated: dict, doc: dict) -> tuple[dict, list[dict], list[dict]]:
-    """The run's results by id, the findings with a verification block, and those of them that were tested."""
-    results = {r.get("result_id"): r for r in doc["results"]}
-    blocks = [t for t in annotated.get("threats") or [] if isinstance(t, dict) and t.get("dynamic_verification")]
-    # A display group applies only to these human-readable copies. Leave the annotation data intact.
-    tested = []
-    for t in blocks:
-        block = t["dynamic_verification"]
-        if block["verdict"] == "not-attempted":
-            continue
-        rows = [results[v["result_ref"]] for v in block.get("variants") or [block] if v.get("result_ref") in results]
-        if block["verdict"] == "inconclusive" and rows and _display_group(rows) == SUPPORTING:
-            block = {**block, "verdict": SUPPORTING}
-        # Only the readable copies carry these labels. Keep the saved annotation and its schema intact.
-        tested.append({**t, "dynamic_verification": {**block, "review_flags": review_flags(rows)}})
-    return results, blocks, tested
-
-
 def annotate_report(markdown: str, annotated: dict, doc: dict) -> str:
     """The report with the verification results; `annotated` is the output of annotate_assessment."""
     lines = markdown.splitlines()
     fenced = _fenced_lines(lines)
-    results, blocks, tested = _tested(annotated, doc)
+    results, entries, tested = findings(annotated, doc)
 
+    labels = _register_labels(entries)
+    for i, line in enumerate(lines):
+        if not fenced[i] and "<tr" in line:
+            lines[i] = _register_rows(line, labels)
     inserts: list[tuple[int, list[str]]] = []
     placed, unplaced = set(), []
-    for t in tested:
+    for t in entries:
         anchor = _anchor(lines, fenced, str(t.get("id") or ""))
         if anchor is None:
-            unplaced.append(t)
+            if t["dynamic_verification"]["tested"]:
+                unplaced.append(t)
             continue
         placed.add(t.get("id"))
         # The section first: at the same index the mark, inserted later, comes before it.
-        inserts.append((_section_end(lines, fenced, anchor), ["", *_section(t, results)]))
+        if t["dynamic_verification"]["tested"]:
+            inserts.append((_section_end(lines, fenced, anchor), ["", *_section(t, results)]))
         inserts.append((_after_heading(lines, fenced, anchor), ["", _mark(t)]))
 
     label = _runtime_label(doc, tested)
@@ -148,7 +132,7 @@ def annotate_report(markdown: str, annotated: dict, doc: dict) -> str:
         inserts.append((at, ["", label]))
     else:
         lines[at] = labels                              # same line count: the other positions stay valid
-    summary = _summary(annotated, doc, tested, placed, not_tested=len(blocks) - len(tested))
+    summary = _summary(annotated, doc, tested, placed, entries)
     summary_at = _summary_insert(lines, fenced)
     inserts.append((summary_at, [*summary, ""]))
     toc = _toc_entry(lines, fenced, summary_at)
@@ -162,7 +146,8 @@ def annotate_report(markdown: str, annotated: dict, doc: dict) -> str:
                   "These tested findings have no unique anchor in the Analyzer's report, so their results stand here.",
                   ""]
         for t in unplaced:
-            lines += [f"#### {_one_line(_display_id(t.get('id')))} · {_one_line(t.get('title'))}", "",
+            lines += [f"#### {_md_text(_display_id(t.get('id')))} · {_md_text(t.get('title'))}", "",
+                      context_note(t["dynamic_verification"]), "",
                       *_section(t, results), ""]
     return "\n".join(lines) + "\n"
 
@@ -310,15 +295,59 @@ def _one_line(value) -> str:
     return " ".join(str(value or "").split())[:300]
 
 
+def _md_text(value) -> str:
+    """Keep inline values from assessment titles and notes out of links, HTML and code spans."""
+    return re.sub(r"([\\`*\[\]])", r"\\\1", html.escape(_one_line(value), quote=False))
+
+
 def _cell(value) -> str:
-    return _one_line(value).replace("|", "\\|") or "–"
+    return _md_text(value).replace("|", "\\|") or "–"
+
+
+def _label(block: dict, *, compact: bool = False) -> str:
+    if block.get("unsupported"):
+        return "unsupported or incomplete"
+    if block.get("partial"):
+        return "partially verified (variants)"
+    verdict = block["verdict"]
+    if verdict == "unmatched":
+        return "outside this run"
+    if verdict == "not-attempted":
+        return "not tested"
+    if verdict == "confirmed" and block.get("mechanism_only"):
+        return "verified injection only"
+    labels = _BADGE_TEXT if compact else _VERDICT_LABEL
+    return labels.get(verdict, verdict)
 
 
 def _verdict(block: dict) -> str:
-    group = _display_group([block])
-    label = _VERDICT_LABEL.get(group, group)
-    result = f"{label} ({block['confidence']})" if block.get("confidence") else str(label)
+    label = _label(block)
+    result = f"{label} ({block['confidence']})" if block.get("confidence") and block.get("tested", True) else label
     return " · ".join([result, *block.get("review_flags", [])])
+
+
+# The Analyzer emits the same raw HTML table in Markdown and HTML. Match only a finding's own
+# first two cells, never arbitrary mentions of an id in a recommendation or a code example.
+_REGISTER_ROW = re.compile(
+    r'(<tr><td[^>]*><a href="#f-(\d+)">F-\2</a></td><td[^>]*>(?:[^<]|</?code>){0,2048}<br>)'
+    r'(Exploitation (?:not )?confirmed[^<]*)(?=</td>)'
+)
+
+
+def _register_labels(entries: list[dict]) -> dict[str, str]:
+    return {_display_id(t["id"]).lower(): html.escape(_label(t["dynamic_verification"], compact=True))
+            for t in entries}
+
+
+def _register_rows(text: str, labels: dict[str, str]) -> str:
+    def marked(m):
+        prefix, number, original = m.groups()
+        anchor = f"f-{number}"
+        if anchor not in labels:
+            return m.group()
+        return f"{prefix}Static · {original}<br>Runtime · {labels[anchor]}"
+
+    return _REGISTER_ROW.sub(marked, text)
 
 
 def _rating_line(rating: dict) -> str:
@@ -333,10 +362,17 @@ def _section_id(t: dict) -> str:
 
 
 def _mark(t: dict) -> str:
-    """The line under a tested finding's heading: its result, linked to its section."""
+    """Keep runtime conclusions and changed severity next to the original heading."""
     block = t["dynamic_verification"]
-    return (f"{_RESULT_BADGE.get(block['verdict'], '')} **Runtime test: {_verdict(block)}** · "
-            f"[result below](#{_section_id(t)})")
+    badge = _RESULT_BADGE.get(block["verdict"], "▫")
+    parts = [f"{badge} **Runtime test: {_md_text(_verdict(block))}**"]
+    if change := rating_change(block):
+        parts.append(f"**{_md_text(change)}**")
+    if block["reason"] and not block["unsupported"]:
+        parts.append(_md_text(block["reason"]))
+    if block["tested"]:
+        parts.extend([image_note(block), f"[result below](#{_section_id(t)})"])
+    return " · ".join(parts) + f"\n\n{context_note(block)}\n\n**Static assessment**"
 
 
 def _section(t: dict, results: dict, *, head: bool = True) -> list[str]:
@@ -345,8 +381,10 @@ def _section(t: dict, results: dict, *, head: bool = True) -> list[str]:
     block = t["dynamic_verification"]
     square = f"{_RESULT_BADGE.get(block['verdict'], '')} " if head else ""
     out = [f'<a id="{_section_id(t)}"></a>', "##### Dynamic verification", ""] if head else []
-    out += [f"**Verdict:** {square}{_verdict(block)} · tested {_when(block.get('verified_at'))} "
-            f"by AppSec Verifier {block.get('verifier_version')}",
+    at = block.get("verified_at")
+    when = f"tested {_md_text(_when(at))}" if at else "no single test time"
+    out += [f"**Verdict:** {square}{_md_text(_verdict(block))} · {when} "
+            f"by AppSec Verifier {_md_text(block.get('verifier_version'))}",
             "", _rating_line(block["rating"])]
     if block.get("coverage") == "partial":
         out += ["", "Not every declared variant has a checked result; the verdict covers the tested variants only."]
@@ -358,20 +396,33 @@ def _section(t: dict, results: dict, *, head: bool = True) -> list[str]:
             out += ["", "**What the test showed:** " + shown]
         if limits := _proof_limits(rows):
             out += ["", "**Limits:** " + limits]
+    # Keep application observations visible. The more verbose exchanges and reviews start folded.
+    details = []
     for r in rows:
         ref = r["result_id"]
         if block.get("variants"):
-            out += ["", f"**Variant {_one_line(r['finding_ref'].get('variant'))}:** {_verdict(r)}"]
+            details += ["", f"**Variant {_md_text(r['finding_ref'].get('variant'))}:** {_verdict(r)}"]
         out += _supporting_lines(r)
         if r.get("retained"):
             build = r.get("tested_build") or {}
             out += ["", "Retained from a previous run. Tested build: "
-                    + _one_line(build.get("detected_build") or build.get("build_match") or "unknown") + "."]
+                    + _md_text(build.get("detected_build") or build.get("build_match") or "unknown") + "."]
         if r.get("rationale"):            # the model's words as text, as in verification.md: no section, no markup
-            out += ["", "**Test agent's explanation** (not proof)", "", _fenced(str(r["rationale"]), "text")]
-        out += _poc_markdown(r, level=6, links=f"{_slug(t.get('id'))}-{_slug(ref)}")
-        out += _technical_review_markdown(r, 6)
-    return out + _evidence_markdown(rows, 6)
+            details += ["", "**Test agent's explanation** (not proof)", "", _fenced(str(r["rationale"]), "text")]
+        proof = _poc_markdown(r, level=6, links=f"{_slug(t.get('id'))}-{_slug(ref)}", portable=True)
+        destination = details
+        for line in proof:
+            if line.startswith("###### "):
+                destination = out if line == "###### Exploit in the application" else details
+            # The HTML converter embeds images. A Markdown copy can travel without the private evidence folder.
+            if head and (image := _MD_IMAGE.fullmatch(line)):
+                line = f"Run file · {_md_text(image.group(1))}"
+            destination.append(line)
+        details += _technical_review_markdown(r, 6)
+    details += _evidence_markdown(rows, 6)
+    if any(details):
+        out += ["", "<details>", "<summary>Evidence, test steps and review</summary>", "", *details, "", "</details>"]
+    return out
 
 
 def _counts(tested: list[dict]) -> str:
@@ -391,17 +442,19 @@ def _runtime_label(doc: dict, tested: list[dict]) -> str:
     return f"`runtime-tested {when}: {verified} of {len(tested)} verified`"
 
 
-def _summary(annotated: dict, doc: dict, tested: list[dict], placed: set, *, not_tested: int) -> list[str]:
+def _summary(annotated: dict, doc: dict, tested: list[dict], placed: set, entries: list[dict]) -> list[str]:
+    not_tested = len(entries) - len(tested)
     meta, run = doc["meta"], annotated.get("dynamic_verification") or {}
     target = (meta.get("target") or {}).get("base_url")
-    report = _one_line(run.get("verification_report"))
     out = ["## Dynamic verification", "",
-           f"_Added by AppSec Verifier {run.get('verifier_version')} from `{report}`, "
-           f"generated {_when(run.get('generated'))}. The Analyzer's ratings stay as they are; the rating after "
-           f"verification stands next to them and follows fixed rules. The proofs of concept and screenshots in "
-           f"this copy {TARGET_DATA_NOTE}._", "",
-           f"Target `{_one_line(target)}` · {len(tested)} findings tested: {_counts(tested)}"
-           + (f" · {not_tested} not tested." if not_tested else ".")]
+           f"_Added by AppSec Verifier {_md_text(run.get('verifier_version'))}, "
+           f"generated {_md_text(_when(run.get('generated')))}. The Analyzer's statements describe static evidence. "
+           f"Runtime results cover only the checks shown. This copy {TARGET_DATA_NOTE}._", "",
+           f"Target {_md_text(target)} · {len(tested)} findings tested: {_counts(tested)}"
+           + (f" · {not_tested} not tested." if not_tested else "."),
+           "", *[f"- {line}" for line in summary_lines(doc, entries)],
+           "", f"**Verification context** · {context_summary(entries)}",
+           "", "Screenshots and HAR files stay in the original run folder. See the HTML copy for embedded images."]
     if not tested:
         return out
     out += ["", "| Finding | Verdict | Severity (Analyzer) | After verification |", "| --- | --- | --- | --- |"]
@@ -409,10 +462,12 @@ def _summary(annotated: dict, doc: dict, tested: list[dict], placed: set, *, not
     for t in tested:
         block, rating = t["dynamic_verification"], t["dynamic_verification"]["rating"]
         tid = _cell(_display_id(t.get("id")))          # the id the Analyzer's report shows, F-NNN for T-NNN
-        link = f"[{tid}](#{str(t.get('id')).lower()})" if t.get("id") in placed else tid
+        link = f"[{tid}](#{_slug(t.get('id'))})" if t.get("id") in placed else tid
         after = _cell(rating["after_verification"]["severity"]) + (" (changed)" if rating["changed"] else "")
         changed += rating["changed"]
         verdict = f"[{_RESULT_BADGE.get(block['verdict'], '')} {_cell(_verdict(block))}](#{_section_id(t)})"
+        if block["reason"]:
+            verdict += " · " + _md_text(block["reason"])
         out.append(f"| {link} {_cell(t.get('title'))} | {verdict} | "
                    f"{_cell(rating['analyzer']['severity'])} | {after} |")
     out += ["", f"{changed} of {len(tested)} ratings changed." if changed else "No rating changed."]
@@ -441,7 +496,47 @@ background:#f6f8fa;padding:2px 14px 8px;margin:12px 0 16px}
 .ver-box table,.ver-summary table{table-layout:auto}
 .ver-box h5,.ver-box h6{font-size:1em;margin:14px 0 6px}
 .ver-mark{margin:4px 0 10px}
+.ver-context{display:block;color:#495c70;font-size:.9em;margin:.25rem 0 .5rem}
+.ver-summary .ver-context-counts{border-top:1px solid #becbd9;padding-top:.65rem}
 img.ver-shot{max-width:100%;border:1px solid #d0d7de}
+.ver-summary,.ver-box{color:#202b38;overflow-wrap:anywhere}
+.ver-summary a,.ver-box a{color:#075ca9}
+.ver-summary .ver-grid{overflow:auto;max-height:34rem}
+.ver-summary .ver-grid table{width:100%;min-width:36rem;margin:0;color:#202b38;counter-reset:ver-visible}
+.ver-summary .ver-grid tbody tr{counter-increment:ver-visible}
+.ver-summary .ver-grid tfoot td:before{content:counter(ver-visible) " findings shown"}
+.ver-summary>p{margin:.5rem 0}
+.ver-summary .ver-grid th{position:sticky;top:0;background:#e8eef5;color:#182a43;z-index:1}
+.ver-summary .ver-grid td{background:white;color:#202b38;vertical-align:top}
+.ver-summary .ver-grid th,.ver-summary .ver-grid td{padding:.55rem .65rem;text-align:left}
+.ver-summary .ver-grid td:first-child{width:38%}
+.ver-summary .ver-filters{display:flex;flex-wrap:wrap;gap:.45rem 1rem;margin:1rem 0}
+.ver-filters fieldset{display:flex;flex-wrap:wrap;gap:.25rem .8rem;border:1px solid #becbd9;
+border-radius:.5rem;padding:.4rem .8rem .65rem;min-width:0}
+.ver-filters legend,.ver-box summary{font-weight:600}
+.ver-filters label,.ver-box summary{cursor:pointer}
+.ver-filters label{display:inline-flex;gap:.3rem;align-items:center}
+.ver-filters input{accent-color:#0969da;margin:0}
+.ver-mark,.ver-badge,.ver-box,.ver-summary{white-space:normal}
+.ver-rating{font-weight:700}
+@media screen{
+.ver-summary:has(#ver-tested:checked) .ver-grid tbody tr:not(.ver-tested),
+.ver-summary:has(#ver-verified:checked) .ver-grid tbody tr:not(.is-verified),
+.ver-summary:has(#ver-partial:checked) .ver-grid tbody tr:not(.ver-partial),
+.ver-summary:has(#ver-negative:checked) .ver-grid tbody tr:not(.ver-negative),
+.ver-summary:has(#ver-supporting:checked) .ver-grid tbody tr:not(.is-supporting),
+.ver-summary:has(#ver-open:checked) .ver-grid tbody tr:not(.is-undecided),
+.ver-summary:has(#ver-skipped:checked) .ver-grid tbody tr.ver-tested,
+.ver-summary:has(#ver-unsupported:checked) .ver-grid tbody tr:not(.ver-unsupported),
+.ver-summary:has(#ver-variants:checked) .ver-grid tbody tr:not([data-context="variants"]),
+.ver-summary:has(#ver-no-variant:checked) .ver-grid tbody tr:not([data-context="no-variant"]),
+.ver-summary:has(#ver-none:checked) .ver-grid tbody tr:not([data-context="none"]),
+.ver-summary:has(#ver-changed:checked) .ver-grid tbody tr:not(.ver-changed),
+.ver-summary:has(#ver-shot:checked) .ver-grid tbody tr:not(.ver-has-shot),
+.ver-summary:has(#ver-before:checked) .ver-grid tr>:nth-child(4),
+.ver-summary:has(#ver-after:checked) .ver-grid tr>:nth-child(3){display:none}
+}
+@media print{.ver-summary .ver-filters{display:none}.ver-summary .ver-grid{max-height:none;overflow:visible}}
 </style>
 """
 _HTML_AFTER_ANCHOR = re.compile(r'(?:<a id="[^"<>]*"></a>|\s)*(?:</p>)?\s*', re.I)
@@ -469,24 +564,27 @@ _SHOT = re.compile(r"evidence/[A-Za-z0-9][A-Za-z0-9._-]{0,200}\.(?:png|jpe?g)", 
 def annotate_html(page: str, annotated: dict, doc: dict, out_dir: Path) -> str:
     """The HTML report with the verification results; `annotated` is the output of annotate_assessment and
     `out_dir` the run's directory, whose screenshots are embedded."""
-    results, blocks, tested = _tested(annotated, doc)
+    results, entries, tested = findings(annotated, doc)
+    page = _register_rows(page, _register_labels(entries))
     edits: list[tuple[int, int, str]] = []
     placed, unplaced = set(), []
-    for t in tested:
+    for t in entries:
         card = _html_card(page, str(t.get("id") or ""))
         if card is None:
-            unplaced.append(t)
+            if t["dynamic_verification"]["tested"]:
+                unplaced.append(t)
             continue
         placed.add(t.get("id"))
         mark_at, end_at, open_at = card
         # The section first: at the same position the mark, applied later, comes before it.
-        edits.append((end_at, end_at, "\n" + _html_section(t, results, out_dir) + "\n"))
+        if t["dynamic_verification"]["tested"]:
+            edits.append((end_at, end_at, "\n" + _html_section(t, results, out_dir) + "\n"))
         edits.append((mark_at, mark_at, "\n" + _html_mark(t) + "\n"))
-        if open_at is not None:
+        if open_at is not None and t["dynamic_verification"]["tested"]:
             edits.append((open_at, open_at, " open"))
     edits += _html_label(page, _runtime_label(doc, tested).strip("`"))
     summary_at, target = _html_summary_insert(page)
-    summary = _html_summary(annotated, doc, tested, placed, not_tested=len(blocks) - len(tested))
+    summary = _html_summary(annotated, doc, tested, placed, entries)
     edits.append((summary_at, summary_at, summary + "\n"))
     for at in _html_contents_entries(page, target, summary_at) if target else []:
         edits.append((at, at, '<li><a href="#dynamic-verification">Dynamic verification</a></li>\n'))
@@ -496,9 +594,13 @@ def annotate_html(page: str, annotated: dict, doc: dict, out_dir: Path) -> str:
         end = page.lower().rfind("</body>")
         end = end if end >= 0 else len(page)
         edits.append((end, end, _html_unplaced(unplaced, results, out_dir)))
-    for start, stop, text in sorted(edits, key=lambda edit: edit[0], reverse=True):
-        page = page[:start] + text + page[stop:]
-    return page
+    # Assemble once. Repeated slicing otherwise copies every embedded image for every skipped finding.
+    chunks, last = [], 0
+    for start, stop, text in sorted(reversed(edits), key=lambda edit: edit[0]):
+        chunks.extend((page[last:start], text))
+        last = stop
+    chunks.append(page[last:])
+    return "".join(chunks)
 
 
 def _html_card(page: str, threat_id: str) -> tuple[int, int, int | None] | None:
@@ -595,55 +697,118 @@ def _kind(verdict: str) -> str:
 
 def _html_badge(block: dict) -> str:
     verdict = block["verdict"]
-    label = _BADGE_TEXT.get(verdict, _one_line(verdict))
+    label = _label(block, compact=True)
     text = " · ".join([label, *block.get("review_flags", [])])
     return f'<span class="ver-badge {_kind(verdict)}">Runtime · {html.escape(text)}</span>'
 
 
 def _html_mark(t: dict) -> str:
     block = t["dynamic_verification"]
-    confidence = f" {html.escape(_one_line(block['confidence']))} confidence" if block.get("confidence") else ""
-    return (f'<p class="ver-mark">{_html_badge(block)}{confidence} · '
-            f'<a href="#{_section_id(t)}">result of the runtime test below</a></p>')
+    parts = [_html_badge(block)]
+    if block["tested"] and block.get("confidence"):
+        parts[0] += f" {html.escape(_one_line(block['confidence']))} confidence"
+    if change := rating_change(block):
+        parts.append(f'<strong class="ver-rating">{html.escape(change)}</strong>')
+    if block["reason"] and not block["unsupported"]:
+        parts.append(html.escape(block["reason"]))
+    if block["tested"]:
+        parts.extend([image_note(block), f'<a href="#{_section_id(t)}">Runtime details</a>'])
+    return ('<p class="ver-mark">' + " · ".join(parts) + "</p>\n"
+            f'<small class="ver-context">{context_note(block)}</small>\n<strong>Static assessment</strong>')
 
 
 def _html_section(t: dict, results: dict, out_dir: Path) -> str:
     block = t["dynamic_verification"]
     return (f'<div class="ver-box {_kind(block["verdict"])}" id="{_section_id(t)}">\n'
             f'<p class="ver-head">{_html_badge(block)} <strong>Dynamic verification</strong></p>\n'
-            f"{_md_html(_section(t, results, head=False), out_dir)}\n</div>")
+            f"{_md_html(_section(t, results, head=False), out_dir, portable=True)}\n</div>")
 
 
-def _html_summary(annotated: dict, doc: dict, tested: list[dict], placed: set, *, not_tested: int) -> str:
-    """The summary of the Markdown copy (_summary), with the results as badges linked to their sections."""
+def _filters(has_tests: bool) -> str:
+    """Native controls filter only the summary. No new scripts or policy changes (VER-038)."""
+    def radios(group: str, options: dict, selected: str) -> str:
+        items = []
+        for key, label in options.items():
+            checked = " checked" if key == selected else ""
+            items.append(f'<label><input id="ver-{key}" type="radio" name="ver-{group}"{checked}>{label}</label>')
+        return "".join(items)
+
+    results = radios("result", {"tested": "Tested", "all": "All", "verified": "Verified",
+                                "partial": "Partial coverage", "negative": "Not verified",
+                                "supporting": "Supporting evidence", "open": "Undecided",
+                                "skipped": "Untested", "unsupported": "Unsupported or incomplete"},
+                     "tested" if has_tests else "all")
+    contexts = radios("context", {"any-context": "All", "variants": "With variants",
+                                  "no-variant": "Without a variant", "none": "Without details"}, "any-context")
+    ratings = radios("rating", {"both": "Compare", "before": "Analyzer", "after": "After verification"}, "both")
+    return ('<div class="ver-filters">'
+            f'<fieldset><legend>Runtime status</legend>{results}</fieldset>'
+            f'<fieldset><legend>Analyzer context</legend>{contexts}</fieldset>'
+            f'<fieldset><legend>Severity</legend>{ratings}</fieldset>'
+            '<fieldset><legend>Only show</legend>'
+            '<label><input type="checkbox" id="ver-changed">Rating changed</label>'
+            '<label><input type="checkbox" id="ver-shot">Application screenshot recorded</label></fieldset></div>')
+
+
+def _html_row(t: dict, placed: set) -> str:
+    block = t["dynamic_verification"]
+    rating = block["rating"]
+    finding = html.escape(_one_line(_display_id(t.get("id"))))
+    if t.get("id") in placed:
+        finding = f'<a href="#{_slug(t.get("id"))}">{finding}</a>'
+    verdict = block["verdict"]
+    classes = [_kind(verdict)]
+    badge, after = _html_badge(block), "—"
+    if block["tested"]:
+        classes.append("ver-tested")
+        if verdict in ("not-reproducible", "blocked-by-control"):
+            classes.append("ver-negative")
+        badge = f'<a href="#{_section_id(t)}">{badge}</a>'
+        if block.get("confidence"):
+            badge += " · " + html.escape(_one_line(block["confidence"])) + " confidence"
+        after = html.escape(_one_line(rating["after_verification"]["severity"])) or "—"
+        if rating["changed"]:
+            after = f"<strong>{after} (changed)</strong>"
+            classes.append("ver-changed")
+        if block["images"]["application"]:
+            classes.append("ver-has-shot")
+        if block["partial"]:
+            classes.append("ver-partial")
+    if block["unsupported"]:
+        classes.append("ver-unsupported")
+    elif block["reason"]:
+        badge += "<br>" + html.escape(block["reason"])
+    before = html.escape(_one_line(rating["analyzer"]["severity"])) or "—"
+    return (f'<tr class="{" ".join(classes)}" data-context="{block["context"]["status"]}">'
+            f'<td>{finding} {html.escape(_one_line(t.get("title")))}'
+            f'<small class="ver-context">{context_note(block)}</small></td>'
+            f'<td>{badge}</td><td>{before}</td><td>{after}</td></tr>')
+
+
+def _html_summary(annotated: dict, doc: dict, tested: list[dict], placed: set, entries: list[dict]) -> str:
+    """Render the finding counts once and keep filters local to this summary."""
     e = html.escape
-    meta, run = doc["meta"], annotated.get("dynamic_verification") or {}
-    target = (meta.get("target") or {}).get("base_url")
+    run = annotated.get("dynamic_verification") or {}
+    target = (doc["meta"].get("target") or {}).get("base_url")
+    not_tested = len(entries) - len(tested)
     out = ['<h2 id="dynamic-verification">Dynamic verification</h2>', '<div class="ver-summary">',
-           f"<p><em>Added by AppSec Verifier {e(_one_line(run.get('verifier_version')))} from "
-           f"<code>{e(_one_line(run.get('verification_report')))}</code>, generated {e(_when(run.get('generated')))}."
-           " The Analyzer's ratings stay as they are; the rating after verification stands next to them and follows "
-           f"fixed rules. The proofs of concept and screenshots in this copy {TARGET_DATA_NOTE}.</em></p>",
-           f"<p>Target <code>{e(_one_line(target))}</code> · {len(tested)} findings tested: {e(_counts(tested))}"
-           + (f" · {not_tested} not tested." if not_tested else ".") + "</p>"]
-    if tested:
-        out += ["<table>", "<thead><tr><th>Finding</th><th>Result</th><th>Severity (Analyzer)</th>"
-                "<th>After verification</th></tr></thead>", "<tbody>"]
-        changed = 0
-        for t in tested:
-            block, rating = t["dynamic_verification"], t["dynamic_verification"]["rating"]
-            finding = e(_one_line(_display_id(t.get("id"))))
-            if t.get("id") in placed:
-                finding = f'<a href="#{_slug(t.get("id"))}">{finding}</a>'
-            confidence = f" {e(_one_line(block['confidence']))}" if block.get("confidence") else ""
-            after = e(_one_line(rating["after_verification"]["severity"]))
-            after = f"<strong>{after} (changed)</strong>" if rating["changed"] else after
-            changed += rating["changed"]
-            out.append(f"<tr><td>{finding} {e(_one_line(t.get('title')))}</td>"
-                       f'<td><a href="#{_section_id(t)}">{_html_badge(block)}</a>{confidence}</td>'
-                       f"<td>{e(_one_line(rating['analyzer']['severity']))}</td><td>{after}</td></tr>")
-        out += ["</tbody>", "</table>",
-                f"<p>{changed} of {len(tested)} ratings changed.</p>" if changed else "<p>No rating changed.</p>"]
+           f'<p><strong>Target</strong> <code>{e(_one_line(target))}</code> · '
+           f'{len(tested)} findings tested: {e(_counts(tested))}'
+           + (f" · {not_tested} not tested." if not_tested else ".") + "</p>",
+           *[f"<p>{e(line)}</p>" for line in summary_lines(doc, entries)]]
+    changed = sum(t["dynamic_verification"]["rating"]["changed"] for t in tested)
+    out.append(f"<p>{changed} of {len(tested)} ratings changed.</p>" if changed else "<p>No rating changed.</p>")
+    out += [f"<p>AppSec Verifier {e(_one_line(run.get('verifier_version')))} · {e(_when(run.get('generated')))}. "
+            "The Analyzer's statements describe static evidence. Runtime results cover only the checks shown. "
+            "HAR files remain in the original run folder. "
+            f"<em>Images and excerpts {TARGET_DATA_NOTE}.</em></p>",
+            f'<p class="ver-context-counts"><strong>Verification context</strong> · {context_summary(entries)}</p>']
+    if entries:
+        out += [_filters(bool(tested)), '<div class="ver-grid"><table>',
+                "<thead><tr><th>Finding</th><th>Result</th><th>Severity (Analyzer)</th>"
+                "<th>After verification</th></tr></thead>", "<tbody>",
+                *[_html_row(t, placed) for t in entries],
+                '</tbody><tfoot><tr><td colspan="4"></td></tr></tfoot></table></div>']
     return "\n".join([*out, "</div>"])
 
 
@@ -652,13 +817,14 @@ def _html_unplaced(unplaced: list[dict], results: dict, out_dir: Path) -> str:
            "<p>These tested findings have no unique anchor in the Analyzer's report, so their results stand here.</p>"]
     for t in unplaced:
         out += [f"<h4>{html.escape(_one_line(_display_id(t.get('id'))))} · {html.escape(_one_line(t.get('title')))}"
-                "</h4>", _html_section(t, results, out_dir)]
+                "</h4>", f'<small class="ver-context">{context_note(t["dynamic_verification"])}</small>',
+                _html_section(t, results, out_dir)]
     return "\n".join(out) + "\n"
 
 
 # ── Markdown of this module as HTML ─────────────────────────────────────────
 
-def _md_html(lines: list[str], out_dir: Path, hrefs: frozenset = frozenset()) -> str:
+def _md_html(lines: list[str], out_dir: Path, hrefs: frozenset = frozenset(), *, portable: bool = False) -> str:
     """The Markdown this module and verification.md write as HTML: headings, paragraphs, lists, tables, code fences,
     anchor lines, the appendix's folds and screenshots. Every text is escaped; nothing else becomes markup. `hrefs`
     are links the code wrote that may leave the run's directory, such as the one to the Analyzer's report."""
@@ -712,7 +878,7 @@ def _md_html(lines: list[str], out_dir: Path, hrefs: frozenset = frozenset()) ->
             continue
         elif image := _MD_IMAGE.fullmatch(line.strip()):
             flush()
-            out.append(_md_figure(image.group(1), image.group(2), out_dir))
+            out.append(_md_figure(image.group(1), image.group(2), out_dir, portable=portable))
         elif not line.strip():
             flush()
         elif line.startswith("- "):
@@ -776,13 +942,15 @@ def _safe_href(href: str) -> bool:
     return bool(_HREF.fullmatch(href)) and ".." not in unquote(href.split("#")[0]).split("/")
 
 
-def _md_figure(alt: str, src: str, out_dir: Path) -> str:
+def _md_figure(alt: str, src: str, out_dir: Path, *, portable: bool = False) -> str:
     """A screenshot of the run, embedded since the report's content security policy allows images only as data:
     URIs, and linked to its file; any other image is named, not shown."""
     uri = _data_uri(out_dir, src)
     if uri is None:
         return f"<p>Screenshot not embedded: <code>{html.escape(src)}</code></p>"
     image = f'<img class="ver-shot" src="{uri}" alt="{html.escape(html.unescape(alt))}" />'
+    if portable:
+        return f"<p>{image}</p>"
     return f'<p><a href="{html.escape(src)}">{image}</a></p>'
 
 

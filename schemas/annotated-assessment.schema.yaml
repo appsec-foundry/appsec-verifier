@@ -7,7 +7,7 @@ description: |
   next to the report (VER-027).
   The copy is the Analyzer's document with two additions and nothing else
   changed: a top-level `dynamic_verification` record of the run, and a
-  `dynamic_verification` block on each finding the run tested. Both are allowed
+  `dynamic_verification` block on each finding with a result, including skipped findings. Both are allowed
   by AppSec Analyzer's assessment schema, which accepts additional fields at the
   root and on threats, so the copy stays valid against it. The Analyzer's own
   `threats[].verification` (its static verification findings) is left unchanged.
@@ -26,7 +26,16 @@ properties:
     required: [schema_version, generated, verifier_version, verification_report]
     additionalProperties: false
     properties:
-      schema_version: { const: 1 }
+      schema_version: { enum: [1, 2] }
+      context_counts:
+        type: object
+        description: Number of assessment findings per Analyzer context group, including those outside the run.
+        required: [variants, no-variant, none]
+        additionalProperties: false
+        properties:
+          variants: { type: integer, minimum: 0 }
+          no-variant: { type: integer, minimum: 0 }
+          none: { type: integer, minimum: 0 }
       generated: { type: [string, "null"], description: ISO-8601 UTC time the verification report was generated. }
       verifier_version: { type: [string, "null"] }
       verification_report:
@@ -40,6 +49,22 @@ properties:
       additionalProperties: true
       properties:
         dynamic_verification: { $ref: "#/$defs/finding" }
+
+# Version 1 copies predate the context fields. The writer emits version 2.
+if:
+  properties:
+    dynamic_verification:
+      properties:
+        schema_version: { const: 2 }
+then:
+  properties:
+    dynamic_verification:
+      required: [context_counts]
+    threats:
+      items:
+        properties:
+          dynamic_verification:
+            required: [context]
 
 $defs:
 
@@ -63,12 +88,27 @@ $defs:
     required: [verdict, verified_at, result_ref, tested_scope, rating, proof_of_concept, screenshots]
     additionalProperties: false
     properties:
+      context:
+        type: object
+        required: [status, sources]
+        additionalProperties: false
+        properties:
+          status:
+            enum: [variants, no-variant, none]
+            description: Analyzer context with variants, without a variant, or missing (including gap notes alone).
+          sources:
+            type: array
+            uniqueItems: true
+            items: { enum: [analyzer-variant, assessment, verifier-derived, unknown] }
+            description: Available request sources across attempts. Unknown denotes missing attribution in a result.
       verdict:
         enum: [confirmed, shown-without-exploit, not-reproducible, blocked-by-control, inconclusive, not-attempted]
       confidence: { enum: [high, medium, low, null] }
       retained: { type: boolean }
       tested_build: { type: object }
-      verified_at: { type: [string, "null"] }
+      verified_at:
+        type: [string, "null"]
+        description: Time of the attempt behind the verdict, null for unattempted findings or no single lead result.
       verifier_version: { type: [string, "null"] }
       result_ref:
         type: [string, "null"]

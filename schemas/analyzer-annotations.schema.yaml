@@ -119,7 +119,7 @@ properties:
 
         verified_at:
           type: [string, "null"]
-          description: ISO-8601 UTC time the finding was verified.
+          description: Time of this attempt, null when no test was attempted.
 
         result_ref:
           type: [string, "null"]

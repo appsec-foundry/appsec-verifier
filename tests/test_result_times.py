@@ -80,3 +80,14 @@ def test_resumed_build_is_bound_to_each_result_including_legacy_reports():
     assert merge_reports(merged, new)["results"][0]["tested_build"] == old["meta"]["target"]
     old["meta"]["previous_generated"] = OLD  # legacy aggregate with no reliable per-row attribution
     assert merge_reports(old, new)["results"][0]["tested_build"] == {"detected_build": None, "build_match": "unknown"}
+
+
+def test_unattempted_results_have_no_test_time_in_either_annotation():
+    from appsec_verifier.verify.report import annotate_assessment
+
+    skipped = {**row("T-1", OLD), "verdict": "not-attempted", "source_generated": OLD}
+    doc = report(NEW, [skipped, row("T-2", NEW)])
+    assert exported(doc) == {"T-1": None, "T-2": NEW}
+    ann = annotate_assessment({"threats": [{"id": "T-1"}, {"id": "T-2"}]}, doc, verification_report="v")
+    assert [t["dynamic_verification"]["verified_at"] for t in ann["threats"]] == [None, NEW]
+    assert ann["dynamic_verification"]["generated"] == NEW

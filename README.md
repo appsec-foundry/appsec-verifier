@@ -51,7 +51,7 @@ Verification has two stages: [AppSec Analyzer](https://github.com/appsec-foundry
 
    The run lists the findings it can test, asks a few questions and starts after you confirm. It sends only reading requests and asks before a write ([Safety](#safety)). For your own application, see [Scope and test accounts](#scope-and-test-accounts).
 
-5. **Read the results.** The run ends with the path of `verification.html` (and `verification.md` next to it), with verdict, evidence and proof of concept per finding ([example](examples/juice-shop/result/verification.md)). With `--annotate` it also writes `appsec-assessment.annotated.html` and `.md`, the Analyzer's report with these results added to each tested finding ([example](examples/juice-shop/result/security-assessment.annotated.md)).
+5. **Read the results.** The run ends with the path of `verification.html` (and `verification.md` next to it), with verdict, evidence and proof of concept per finding ([example](examples/juice-shop/result/verification.md)). With `--annotate` it also writes `appsec-assessment.annotated.html` and `.md`, copies of the Analyzer's report with runtime status on every finding, rating changes and expandable evidence ([example](examples/juice-shop/result/security-assessment.annotated.md)).
 
 To update the Verifier later, run `appsec-verifier update`.
 
@@ -182,7 +182,7 @@ appsec-verifier verify --non-interactive --yes --profile claude \
 - `evidence/`: the recorded requests and responses of each finding (`<finding>-poc.har`), the screenshots and the evidence images. They can show target data, so check them before sharing.
 - `console.log`, with `--console-log`: what the run printed ([console output](docs/cli.md#console-output)).
 
-Ctrl-C stops the run and still writes the report. `--resume` continues a run that did not finish. `--annotate` also writes copies of the assessment and of the Analyzer's Markdown report with the verdict, the rating after verification and the proof of concept of each tested finding.
+Ctrl-C stops the run and still writes the report. `--resume` continues a run that did not finish. `--annotate` also writes copies of the assessment and its HTML and Markdown reports showing the Analyzer's verification context, the available request sources and each tested finding's verdict, rating and proof of concept.
 
 ## Install
 
