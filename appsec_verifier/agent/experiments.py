@@ -1,5 +1,5 @@
 """Declared experiments and observations over recorded answers (VER-008, VER-010, VER-011, VER-013, VER-041,
-VER-049, VER-053, VER-054, VER-055, VER-057, VER-061, VER-066, VER-067)."""
+VER-049, VER-053, VER-054, VER-055, VER-057, VER-061, VER-066, VER-067, VER-078)."""
 
 from __future__ import annotations
 
@@ -158,6 +158,10 @@ PLAN_SCHEMA = {
         "signed_in": {"type": "string", "minLength": 1, "maxLength": 80},
         # VER-067: the normal account whose existing record the other account reads.
         "existing": {"type": "string", "minLength": 1, "maxLength": 80},
+        # VER-078: with existing, each normal account's own record as one concrete path of the planned route; the
+        # Verifier then sends the reads of the comparison itself.
+        "records": {"type": "object", "minProperties": 2, "maxProperties": 4,
+                    "additionalProperties": {"type": "string", "minLength": 1, "maxLength": 2000}},
         "strategy": STRATEGY_SCHEMA,
         # One template, or up to three candidates the Verifier tries in turn when the template does not form a valid
         # statement: a server error, or an engine error in the answer (VER-011).
@@ -234,6 +238,7 @@ PLAN_SCHEMA = {
                                {"required": ["signed_in"]}, {"required": ["existing"]}]},
         },
         {"if": {"required": ["change"]}, "then": {"required": ["owner"]}},
+        {"if": {"required": ["records"]}, "then": {"required": ["existing"]}},
     ],
 }
 
@@ -388,6 +393,91 @@ def comparison_path(path: str, segment: str) -> str:
     trailing = path.endswith("/") and path != "/"
     parent = path.rstrip("/").rsplit("/", 1)[0]
     return f"{parent}/{segment}" + ("/" if trailing else "")
+
+
+def comparison_plan(plan) -> bool:
+    """A plan whose reads the Verifier sends itself as a comparison whose answers stay out of the model: the
+    comparison without credentials and the declared exposure (VER-057), and the comparison of a function's read as
+    each identity of the run (VER-078)."""
+    return bool(plan.get("signed_in") or plan.get("exposure") or plan.get("compare"))
+
+
+def sent_in_code(plan) -> bool:
+    """A plan whose reads the Verifier sends itself, so the proof rests on them and no citation (VER-078): a
+    comparison (comparison_plan) or the reads of each account's existing record."""
+    return comparison_plan(plan) or bool(plan.get("kind") == "access-control" and plan.get("records"))
+
+
+def compare_forms(methods) -> list[str]:
+    """The comparisons of a function's read this run can decide between in code (VER-078), from access_methods.
+    Only where both are open: with one, the plan runs as it is."""
+    forms = [m for m in ("signed_in", "reference") if m in methods]
+    return forms if len(forms) == 2 else []
+
+
+def compare_roles(identities) -> list[str]:
+    """The identities a comparison in code reads as (VER-078): one privileged account, which only reads (VER-041),
+    and up to two normal accounts."""
+    return [*privileged_roles(identities)[:1], *normal_roles(identities)[:2]]
+
+
+def compare_requests(plan, identities) -> list[dict]:
+    """The reads of a function's comparison (VER-078): the GET as each identity, the same GET without credentials,
+    and the random path next to it without credentials (VER-057)."""
+    params = dict((plan.get("fixed") or {}).get("params") or {})
+    base = {"method": "GET", "comparison": True, **({"params": params} if params else {})}
+    return [*({**base, "path": plan["path"], "role": role} for role in compare_roles(identities)),
+            {**base, "path": plan["path"]}, {**base, "path": plan["control_path"]}]
+
+
+def record_requests(plan) -> list[dict]:
+    """The reads of an existing-record comparison (VER-067, VER-078): each account's GET of the collection where
+    the route has one, then every record as its account, without credentials and as each other account. The
+    planned owner's record comes first."""
+    records = plan["records"]
+    roles = sorted(records, key=lambda role: role != plan.get("existing"))
+    collection = existing_collection(plan["path"])
+    requests = [{"method": "GET", "path": collection, "role": role} for role in roles] if collection else []
+    for owner in roles:
+        requests += [{"method": "GET", "path": records[owner], "role": owner},
+                     {"method": "GET", "path": records[owner]},
+                     *({"method": "GET", "path": records[owner], "role": other} for other in roles if other != owner)]
+    return requests
+
+
+def resolve_comparison(ctx, history, steps, *, blocked=False):
+    """Which comparison the reads the Verifier sent meet (VER-078): (the plan's fields that name it, None), or
+    (None, why none holds). A function's read: a request without credentials that gets an account's answer
+    (VER-057), else a normal account that gets the privileged account's answer (VER-010); with `blocked`, a normal
+    account refused what the privileged account gets. A record read: the record of the first account whose
+    comparison holds (VER-067). Pure; each form is the check a plan of that form gets."""
+    _, plan = latest_plan(history)
+    identities = getattr(ctx, "identities", None)
+    if plan.get("records"):
+        problem = None
+        for owner in sorted(plan["records"], key=lambda role: role != plan.get("existing")):
+            reason = existing_check(ctx, history, steps, blocked=blocked, negative=blocked,
+                                    plan={**plan, "existing": owner})
+            if reason is None:
+                return {"existing": owner}, None
+            problem = problem or reason
+        return None, problem
+    problems = []
+    if not blocked and "signed_in" in plan.get("compare", ()):
+        reason = "no account of the run read the function"
+        for role in sorted(compare_roles(identities), key=lambda r: r in privileged_roles(identities)):
+            reason = signed_in_check(ctx, history, steps, plan={**plan, "signed_in": role})
+            if reason is None:
+                return {"signed_in": role}, None
+        problems.append(f"without credentials: {reason}")
+    if "reference" in plan.get("compare", ()):
+        for role in privileged_roles(identities)[:1]:
+            reason = privileged_check(ctx, history, steps, blocked=blocked, negative=blocked,
+                                      plan={**plan, "reference": role})
+            if reason is None:
+                return {"reference": role}, None
+            problems.append(f"with the privileged account: {reason}")
+    return None, "; ".join(problems) or "this run has no comparison for the read"
 
 
 def sql_controls(plan):
@@ -686,11 +776,26 @@ def token(value) -> str:
     return json.dumps(value, sort_keys=True, ensure_ascii=True, allow_nan=False)
 
 
+def resolved_history(history: list[dict], resolved: dict) -> list[dict]:
+    """The history with the comparison's feedback already appended, for a check that runs before it is."""
+    start, _ = latest_plan(history)
+    return [*history, {"tool": "experiment", "args": {}, "result": {"plan_step": start, "resolved": resolved}}]
+
+
 def latest_plan(history: list[dict]):
     for n in range(len(history), 0, -1):
         h = history[n - 1]
         if h.get("tool") == "plan_test" and h.get("result", {}).get("accepted") is True:
             plan = h.get("result", {}).get("experiment") or h["args"]
+            if plan.get("compare") or plan.get("records"):
+                # VER-078: the comparison the Verifier sent names the form its answers met; from then on the plan
+                # is one of that form. Only the Verifier's own feedback step carries it.
+                for later in history[n:]:
+                    result = later.get("result") or {}
+                    if (later.get("tool") == "experiment" and result.get("plan_step") == n
+                            and isinstance(result.get("resolved"), dict)):
+                        plan = {**plan, **{k: v for k, v in result["resolved"].items()
+                                           if k in ("signed_in", "reference", "existing")}}
             # Append-only corrections change the observation, never the request plan or its position. A view
             # selecting an earlier experiment still sees only corrections bound to that experiment (VER-055).
             for revision in history[n:]:
@@ -1085,7 +1190,7 @@ def control_failed(plan, result: dict) -> bool:
     status = result.get("status", 0)
     plan = plan or {}
     # The name test (VER-066) expects its unknown names to fail, likewise.
-    if plan.get("error_probe") or plan.get("name_template") or plan.get("signed_in") or plan.get("exposure"):
+    if plan.get("error_probe") or plan.get("name_template") or sent_in_code(plan):
         return bool(result.get("error"))
     if result.get("error") or not isinstance(status, int) or status >= 500:
         return True
@@ -1377,6 +1482,8 @@ def _access_steps(ctx, history, cited, plan):
         if method in ("POST", "PUT", "PATCH"):
             writes.append((n, args.get("role") or None, res))
             continue
+        if args.get("comparison") is True and args.get("path") == plan.get("control_path"):
+            continue        # VER-078: the random path of a comparison the Verifier sent is no read of the function
         if method != plan.get("method", "GET") or not route_matches(plan["path"], args.get("path", "")):
             return [], [], (f"every read must request the planned path with the planned method: step {n} does not "
                             f"send {plan.get('method', 'GET')} {plan['path']}")
@@ -1487,7 +1594,7 @@ def _json_values(body: str) -> tuple[set[str], set[str]]:
 _NOT_REFUSALS = {401, 407, 408, 429}
 
 
-def existing_check(ctx, history, cited, *, negative=False, blocked=False):
+def existing_check(ctx, history, cited, *, negative=False, blocked=False, plan=None):
     """A record the owner already has (VER-067). It is the owner's when the owner's complete answer names the owner's
     user name and no other normal account's, or when the owner's read of the record's collection lists its
     identifier and another normal account's read of that collection does not hold it; that account's own record,
@@ -1497,7 +1604,7 @@ def existing_check(ctx, history, cited, *, negative=False, blocked=False):
     error while its own record is answered, gives blocked-by-control, a complete answer without the record
     not-reproducible. Only GETs of the planned route and of its collection count; a record that names neither account
     or both, and a list both accounts see alike, prove nothing."""
-    _, plan = latest_plan(history)
+    plan = plan or latest_plan(history)[1]
     owner = plan["existing"]
     ctx.existing_form = None                  # the form a passing check names: by user name or by list
     normal = normal_roles(getattr(ctx, "identities", None))
@@ -1707,14 +1814,14 @@ def reference_unavailable(ctx, history: list[dict]) -> dict | None:
     return None
 
 
-def privileged_check(ctx, history, cited, *, negative=False, blocked=False):
+def privileged_check(ctx, history, cited, *, negative=False, blocked=False, plan=None):
     """A privileged function (VER-010, VER-041): the privileged account gets 2xx, a request without a role 401 or
     403, and a normal account the identical answer (confirmed) or 403/404 (blocked-by-control). Identical means the
     same unredacted bytes (the recorded response's digest): an answer that names its own user is never identical,
     a list that names every user can be."""
     if negative and not blocked:
         return "a different answer for the normal account does not show that the function is protected"
-    _, plan = latest_plan(history)
+    plan = plan or latest_plan(history)[1]
     writes, reads, error = _access_steps(ctx, history, cited, plan)
     if error or writes:
         return error or "a privileged comparison only reads"
@@ -1743,7 +1850,7 @@ def privileged_check(ctx, history, cited, *, negative=False, blocked=False):
     return "no independent normal account received the identical answer"
 
 
-def signed_in_check(ctx, history, cited, *, negative=False, blocked=False):
+def signed_in_check(ctx, history, cited, *, negative=False, blocked=False, plan=None):
     """A request without credentials that gets an account's answer (VER-057), from the comparison the Verifier sent
     itself: the account's GET answered 2xx with content, the same GET without credentials answered 2xx with the
     identical bytes (the recorded digest) from another session, and the random path next to it, also without
@@ -1752,7 +1859,7 @@ def signed_in_check(ctx, history, cited, *, negative=False, blocked=False):
     if negative:
         return ("the comparison without credentials only confirms; a different or refused answer does not show "
                 "that the function is protected")
-    _, plan = latest_plan(history)
+    plan = plan or latest_plan(history)[1]
     account, path, control = plan.get("signed_in"), plan.get("path"), plan.get("control_path")
     if not control:
         return "the plan has no random path of the Verifier to compare with"
@@ -1796,10 +1903,22 @@ def comparison_ready(ctx, history, steps):
     """Whether the comparison the Verifier just sent meets VER-057, reported to the agent so its next step is the
     verdict. Pure: proof.py re-checks the cited steps."""
     _, current = latest_plan(history)
+    resolved = None
     if current.get("exposure"):
         from .access_observation import exposure_check
 
         problem = exposure_check(ctx, history, steps, current)
+    elif current.get("compare") or current.get("records"):
+        # VER-078: the form the answers meet decides; resolved_plan then makes it the plan every later check reads.
+        resolved, problem = resolve_comparison(ctx, history, steps)
+        if resolved is None:
+            refused, _ = resolve_comparison(ctx, history, steps, blocked=True)
+            if refused is not None:
+                return {"proof": "missing", "reason": problem, "steps": sorted(steps), "resolved": refused,
+                        "next": "the other account was refused what the comparison's reference gets: "
+                                "submit_verdict blocked-by-control and cite these steps in proof_steps"}
+        else:
+            history = resolved_history(history, resolved)
     else:
         problem = signed_in_check(ctx, history, steps)
     if problem is None:
@@ -1808,6 +1927,7 @@ def comparison_ready(ctx, history, steps):
         rule, policy = established_restriction(ctx, history, steps)
         if policy is None:
             return {"proof": "missing", "access_observed": True, "steps": sorted(steps),
+                    **({"resolved": resolved} if resolved else {}),
                     "reason": ("access observed, but the operator's access rule allows it" if rule is not None
                                else "access observed, but no independent access restriction is established"),
                     "next": "submit_verdict inconclusive; report observed access separately from the "
@@ -1817,17 +1937,18 @@ def comparison_ready(ctx, history, steps):
                         and not (history[n - 1].get("args") or {}).get("role")
                         and (history[n - 1].get("args") or {}).get("path") == path), None)
         shown = (f"; step {exposed}, the answer without credentials, is shown to you: present what it lets anyone "
-                 "read (VER-059)") if exposed else ""
-        return {"proof": "holds", "steps": sorted(steps),
+                 "read (VER-059)") if exposed and (resolved is None or "signed_in" in resolved) else ""
+        return {"proof": "holds", "steps": sorted(steps), **({"resolved": resolved} if resolved else {}),
                 "next": "submit_verdict confirmed and cite these steps in proof_steps" + shown}
     return {"proof": "missing", "reason": problem, "steps": sorted(steps),
-            "next": "plan another read of this finding, or submit_verdict inconclusive with this reason; the "
-                    "comparison supports no negative verdict"}
+            "next": "plan another read of this finding, or submit_verdict inconclusive with this reason"
+                    + ("" if current.get("compare") or current.get("records")
+                       else "; the comparison supports no negative verdict")}
 
 
 def _access_proof(plan) -> tuple[str, int] | None:
     """The requests a self-made access-control proof under `plan` cites, in words and their number."""
-    if plan.get("kind") != "access-control" or plan.get("signed_in") or plan.get("exposure"):
+    if plan.get("kind") != "access-control" or sent_in_code(plan):
         return None
     if plan.get("change"):
         return (f"{plan['owner']}'s write that creates the record with the marker, its read that shows the marker, "
@@ -1914,6 +2035,9 @@ def existing_citation(ctx, history, cited, verdict: str | None) -> dict | None:
 
 def access_check(ctx, history, cited, *, negative=False, blocked=False):
     _, plan = latest_plan(history)
+    if plan.get("compare") and not (plan.get("signed_in") or plan.get("reference")):
+        # VER-078: the reads the Verifier sent met no comparison, so no verdict rests on them.
+        return resolve_comparison(ctx, history, cited, blocked=blocked)[1]
     if plan.get("exposure"):
         from .access_observation import exposure_check
 

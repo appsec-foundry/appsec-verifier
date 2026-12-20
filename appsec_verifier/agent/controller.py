@@ -1,5 +1,5 @@
 """Deterministic action authority and finite repetition allowances (VER-008, VER-010, VER-011, VER-014, VER-015,
-VER-036, VER-043, VER-047, VER-052, VER-056, VER-057, VER-067).
+VER-036, VER-043, VER-047, VER-052, VER-056, VER-057, VER-067, VER-078).
 
 ScopeGuard remains the connection authority. Assessment routes and independently
 checked request derivations narrow that scope; model plans alone add nothing.
@@ -30,7 +30,16 @@ from ..limits import LimitExceeded, execution_deadline
 from ..tools.http import SAFE_METHODS, same_origin
 from ..verification_context import path_values, planned_route, record_segment, record_segments
 from .derivation import refused_write, request_hint
-from .experiments import EXPOSURE_CWES, brackets, control_values, existing_collection, normal_roles, take_sink, token
+from .experiments import (
+    EXPOSURE_CWES,
+    brackets,
+    comparison_plan,
+    control_values,
+    existing_collection,
+    normal_roles,
+    take_sink,
+    token,
+)
 from .tools import ToolError, _strings
 
 
@@ -177,7 +186,7 @@ class Controller:
         # authorises no route. The other two requests of the comparison pass the checks below like any read.
         plan = self.plan or {}
         if name == "http_request" and args.get("comparison") and plan.get("control_path") == path:
-            if method != "GET" or args.get("role") or not (plan.get("signed_in") or plan.get("exposure")):
+            if method != "GET" or args.get("role") or not comparison_plan(plan):
                 raise ToolError("the random path of a comparison is read once without credentials (VER-057)")
             return
         route_path = path

@@ -1,5 +1,5 @@
 """The evidence the code requires before a finding counts as confirmed
-(VER-009 to VER-013, VER-022, VER-043, VER-053, VER-055, VER-057, VER-066, VER-067).
+(VER-009 to VER-013, VER-022, VER-043, VER-053, VER-055, VER-057, VER-066, VER-067, VER-078).
 
 The model's verdict alone never confirms a finding. A confirmed verdict cites
 its proof in `proof_steps`: step numbers of the loop's history, counted from 1
@@ -98,6 +98,7 @@ from .experiments import (
     name_test_confidence,
     observe,
     plan_view,
+    sent_in_code,
     sent_texts,
     token,
 )
@@ -120,6 +121,18 @@ def _holding_experiment_steps(history: list[dict]):
             result = h["result"]
             if result.get("proof") == "holds" and isinstance(result.get("steps"), list):
                 return [n for n in result["steps"] if isinstance(n, int)]
+    return None
+
+
+def _sent_steps(history: list[dict]):
+    """The reads the Verifier sent for the governing access-control plan (VER-078), as its feedback step lists
+    them, or None. The verdict rests on them whatever the model cited; they are re-checked like any citation."""
+    start, _ = latest_plan(history)
+    for h in reversed(history[start:] if start else []):
+        result = h.get("result")
+        if h.get("tool") == "experiment" and isinstance(result, dict) and result.get("plan_step") == start:
+            steps = result.get("steps")
+            return [n for n in steps if isinstance(n, int)] if isinstance(steps, list) and steps else None
     return None
 
 
@@ -278,13 +291,13 @@ def check_proof(ctx, history: list[dict], result: ProbeResult, cited) -> ProbeRe
     }.get(cls, (None, 0))
     if check is None and cls != "access-control":
         return _downgrade(result, f"there is no proof check for class {cls!r}")
-    if cls == "access-control" and latest_plan(plan_view(history, cited))[1].get("signed_in"):
-        # VER-057: the comparison is sent by the Verifier, so, as for an injection experiment, the steps whose
-        # feedback reported the proof holds stand in for a wrong citation once they are re-checked here.
-        holding = _holding_experiment_steps(history)
-        if holding and access_check(ctx, plan_view(history, holding), holding) is None and (
-                not isinstance(cited, list) or access_check(ctx, plan_view(history, cited), cited) is not None):
-            cited = holding
+    if cls == "access-control" and sent_in_code(latest_plan(plan_view(history, cited))[1]):
+        # VER-057, VER-078: the Verifier sent the comparison, so its reads stand in for a citation that does not
+        # hold; they are re-checked below, and a comparison they do not meet gives its own reason.
+        sent = _sent_steps(plan_view(history, cited)) or _holding_experiment_steps(history)
+        if sent and (not isinstance(cited, list)
+                     or access_check(ctx, plan_view(history, cited), cited) is not None):
+            cited = sent
     view = plan_view(history, cited)
     exchanges, problem = _cited_exchanges(ctx, view, cited, minimum)
     if problem is None:
@@ -406,6 +419,12 @@ def _negative(ctx, history, result, cited):
             confidence="low",
             rationale="no answered target request supports the proposed verdict",
         )
+    if ctx.plan.cls == "access-control" and sent_in_code(latest_plan(history)[1]):
+        # VER-078: as for a confirmation, the reads the Verifier sent stand in for a citation that does not hold.
+        sent = _sent_steps(history)
+        if sent and (not isinstance(cited, list) or access_check(
+                ctx, history, cited, negative=True, blocked=result.verdict == "blocked-by-control") is not None):
+            cited = sent
     if (
         not isinstance(cited, list)
         or not cited
