@@ -719,6 +719,8 @@ def _marker_proof(ctx, cls, marker) -> str:
             "joined value itself: a request that carries it voids the proof, since a page could merely echo it. "
             "When the payload surfaces only in the response to a write (not on any GET page), send that write once "
             "with http_request, then browser_check that step with response_step to render its recorded response."
+            "\nA stored payload no request of this finding stores: read_source the file that declares the POST "
+            "that creates the record, derive_request citing that step, send it once, then browser_check the page."
         )
     host = redirect_host(marker)
     if cls == "open-redirect" and host:

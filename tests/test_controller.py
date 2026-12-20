@@ -997,3 +997,31 @@ def test_a_request_outside_the_accepted_plan_names_the_plan_and_the_way_out(tmp_
     with pytest.raises(ToolError, match=r"does not match the accepted test plan \(GET /api/Cards\); send that "
                                         r"request, or declare a new plan_test"):
         c.before("http_request", {"path": "/api/Cards/5"})
+
+
+def test_the_read_of_the_tests_own_record_needs_no_declaration(tmp_path):
+    """VER-047: the record a POST of this finding created, by the id its answer returned (ctx.written), is read
+    back without the agent's flag; the read is marked in the recorded arguments and counts against the three
+    reads. Any other GET the finding does not name still needs the declaration, and an exposure finding reads
+    nothing of its own."""
+    ctx = context(tmp_path)
+    ctx.written = {"/api/Feedbacks/9"}
+    c = Controller(ctx)
+    args = {"method": "GET", "path": "/api/Feedbacks/9"}
+    c.before("http_request", args)
+    assert args["prerequisite"] is True and c.prerequisites == ["GET /api/Feedbacks/9"]
+    for path in ("/api/Feedbacks/8", "/api/Users/9", "/api/Feedbacks", "/admin/export"):
+        with pytest.raises(ToolError, match="no matching route"):
+            c.before("http_request", {"method": "GET", "path": path})
+    with pytest.raises(ToolError):
+        c.before("http_request", {"method": "DELETE", "path": "/api/Feedbacks/9"})
+    exposure = context(tmp_path)
+    exposure.plan = replace(exposure.plan, cwe="CWE-538")
+    exposure.written = {"/api/Feedbacks/9"}
+    with pytest.raises(ToolError, match="no matching route"):
+        Controller(exposure).before("http_request", {"method": "GET", "path": "/api/Feedbacks/9"})
+    for i in range(2):
+        c.before("http_request", {"method": "GET", "path": f"/api/p{i}", "prerequisite": True})
+    ctx.written.add("/api/Feedbacks/10")
+    with pytest.raises(ToolError, match="allowance"):
+        c.before("http_request", {"method": "GET", "path": "/api/Feedbacks/10"})
