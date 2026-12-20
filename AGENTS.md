@@ -19,7 +19,7 @@ Do not run `verify`, `preflight` or the guided run against a real target, or wit
 
 ## Improvement log
 
-Before analysing a run, proposing an improvement or asking for a measurement, read [docs/internal/improvement-log.md](docs/internal/improvement-log.md) and use what it already answers. When a session ends with a finding, an open problem, an idea or a decision a later session would need, add it there as the file describes, and update the state of entries the work resolved or disproved. An entry approves nothing: a feature still starts with an agreed requirement.
+Before analysing a run, proposing an improvement or asking for a measurement, read [docs/internal/improvement-log.md](docs/internal/improvement-log.md) and use what it already answers. When a session ends with a finding, an open problem, an idea or a decision a later session would need, add it there as the file describes, and update the state of entries the work resolved or disproved. An entry approves nothing: a feature still starts with an agreed requirement. To measure a change, run only the findings it concerns against the recorded reference assessment, not a full scan; [docs/internal/experiments.md](docs/internal/experiments.md) says how to choose them, start the run, read the result and keep or discard the change.
 
 ## Requirements and features
 
