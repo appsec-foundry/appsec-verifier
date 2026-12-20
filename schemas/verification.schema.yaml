@@ -531,6 +531,14 @@ properties:
             started:  { type: [string, "null"] }
             finished: { type: [string, "null"] }
 
+        request_sources:
+          type: array
+          uniqueItems: true
+          items: { enum: [analyzer-variant, assessment, verifier-derived] }
+          description: >-
+            Request context available during this attempt (VER-027). A source does not establish
+            that a request was sent. An empty list means no source recorded. Older results omit the field.
+
         earlier_confirmation:
           type: object
           description: >-

@@ -1,5 +1,5 @@
 """Orchestrate a verification run over already-selected findings (VER-008,
-VER-020, VER-037, VER-046, VER-051, VER-065, VER-068, VER-073, VER-075, VER-076). Pure, injectable logic:
+VER-020, VER-027, VER-037, VER-046, VER-051, VER-065, VER-068, VER-073, VER-075, VER-076). Pure, injectable logic:
 the probe registry, HTTP client, budget and clock are injected for offline testing. An optional
 `progress` (progress.RunProgress) shows each finding with a probe, its
 steps, its proof and, once its last variant is done, a changed rating
@@ -85,6 +85,18 @@ def _private_text(sessions, scope):
 
 def _iso(now: datetime) -> str:
     return now.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _request_sources(plan: FindingPlan, ctx: ProbeContext) -> list[str]:
+    """Request context available to this attempt, without recording any request or claiming it was sent."""
+    sources = []
+    if plan.variant_id:
+        sources.append("analyzer-variant")
+    elif plan.endpoints:     # the endpoint list itself includes declared variants
+        sources.append("assessment")
+    if ctx.derived_requests:
+        sources.append("verifier-derived")
+    return sources
 
 
 def _result_entry(idx: int, plan: FindingPlan, res: ProbeResult) -> dict:
@@ -508,10 +520,11 @@ def run_verification(
             with lock:
                 if review_stop in _RUN_LIMITS:
                     state["stopped"] = review_stop
-                for idx, reviewed_plan, _, reviewed_result in group:
+                for idx, reviewed_plan, reviewed_ctx, reviewed_result in group:
                     timing = entry_results[idx].get("timing")
                     hint = entry_results[idx].get("earlier_confirmation")
                     entry_results[idx] = _result_entry(0, reviewed_plan, reviewed_result)
+                    entry_results[idx]["request_sources"] = _request_sources(reviewed_plan, reviewed_ctx)
                     if timing is not None:
                         entry_results[idx]["timing"] = timing
                     if hint is not None:

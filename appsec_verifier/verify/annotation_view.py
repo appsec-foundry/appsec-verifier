@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections import Counter
 
+from .annotation_context import annotation_context, context_counts
 from .effort import short_reason
 from .probes import proof_shown
 from .report import (
@@ -101,6 +102,7 @@ def findings(annotated: dict, doc: dict) -> tuple[dict, list[dict], list[dict]]:
             reason = " · ".join(filter(None, ("Only some variants have checked results", reason)))
         images = _screenshots(rows)
         view = {**block, "verdict": verdict, "reason": reason, "partial": partial,
+                "context": annotation_context(t, rows),
                 "mechanism_only": _mechanism_only(lead),
                 "review_flags": review_flags(rows), "images": images, "tested": not skipped,
                 "unsupported": skipped and reason == "Unsupported or incomplete"}
@@ -109,6 +111,33 @@ def findings(annotated: dict, doc: dict) -> tuple[dict, list[dict], list[dict]]:
         if not skipped:
             tested.append(entry)
     return results, entries, tested
+
+
+def context_summary(entries: list[dict]) -> str:
+    counts = context_counts(entries)
+    unit = "finding" if len(entries) == 1 else "findings"
+    return (f"{len(entries)} assessment {unit} · {counts['variants']} with variants · "
+            f"{counts['no-variant']} without a variant · "
+            f"{counts['none']} without details")
+
+
+def context_note(block: dict) -> str:
+    """Keep the supplied context separate from the provenance recorded for actual attempts."""
+    context = block["context"]
+    status = {"variants": "Analyzer provided request variants", "no-variant": "Analyzer recorded no request variant",
+              "none": "Analyzer context missing"}[context["status"]]
+    if not block["tested"]:
+        return status
+    labels = {"analyzer-variant": "Analyzer variant", "assessment": "other assessment details",
+              "verifier-derived": "Verifier derivation", "unknown": "unknown"}
+    sources = context["sources"]
+    if not sources:
+        return status + " · No request source recorded"
+    label = "Request source" if len(sources) == 1 else "Request sources"
+    note = label + ": " + ", ".join(labels[key] for key in sources)
+    if context["status"] == "variants" and "analyzer-variant" in sources:
+        return note
+    return status + " · " + note
 
 
 def rating_change(block: dict) -> str:

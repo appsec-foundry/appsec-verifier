@@ -38,6 +38,28 @@ def test_no_probe_yields_not_attempted_not_refuted():
     assert "no probe" in r["rationale"]
     assert r["finding_ref"]["match_key"] == "f.ts|CWE-79"
     assert r["result_id"] == "VF-001"
+    assert "request_sources" not in r
+
+
+def test_available_request_sources_survive_review_without_copying_request_data():
+    class FakeProbe:
+        cls = "xss"
+
+        def run(self, ctx):
+            if ctx.plan.id in ("T-1", "T-2"):
+                ctx.derived_requests.append({"path": "/private-example"})
+            return ProbeResult(verdict="inconclusive", rationale="no result")
+
+    registry = ProbeRegistry()
+    registry.register(FakeProbe())
+    plans = [_plan(f"T-{i}", "xss") for i in range(1, 5)]
+    plans[0].variant_id = "variant-001"
+    plans[0].endpoints = plans[2].endpoints = (Endpoint("GET", "/example", None),)
+    rows = _run(plans, registry=registry)["results"]
+    assert [r["request_sources"] for r in rows] == [
+        ["analyzer-variant", "verifier-derived"], ["verifier-derived"], ["assessment"], [],
+    ]
+    assert "/private-example" not in str(rows)
 
 
 def test_static_only_reported_with_reason():

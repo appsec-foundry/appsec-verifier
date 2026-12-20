@@ -36,7 +36,7 @@ import secrets
 from pathlib import Path
 from urllib.parse import unquote
 
-from .annotation_view import findings, image_note, rating_change, summary_lines
+from .annotation_view import context_note, context_summary, findings, image_note, rating_change, summary_lines
 from .poc import TARGET_DATA_NOTE
 from .report import (
     _RESULT_BADGE,
@@ -147,6 +147,7 @@ def annotate_report(markdown: str, annotated: dict, doc: dict) -> str:
                   ""]
         for t in unplaced:
             lines += [f"#### {_md_text(_display_id(t.get('id')))} · {_md_text(t.get('title'))}", "",
+                      context_note(t["dynamic_verification"]), "",
                       *_section(t, results), ""]
     return "\n".join(lines) + "\n"
 
@@ -371,7 +372,7 @@ def _mark(t: dict) -> str:
         parts.append(_md_text(block["reason"]))
     if block["tested"]:
         parts.extend([image_note(block), f"[result below](#{_section_id(t)})"])
-    return " · ".join(parts) + "\n\n**Static assessment**"
+    return " · ".join(parts) + f"\n\n{context_note(block)}\n\n**Static assessment**"
 
 
 def _section(t: dict, results: dict, *, head: bool = True) -> list[str]:
@@ -452,6 +453,7 @@ def _summary(annotated: dict, doc: dict, tested: list[dict], placed: set, entrie
            f"Target {_md_text(target)} · {len(tested)} findings tested: {_counts(tested)}"
            + (f" · {not_tested} not tested." if not_tested else "."),
            "", *[f"- {line}" for line in summary_lines(doc, entries)],
+           "", f"**Verification context** · {context_summary(entries)}",
            "", "Screenshots and HAR files stay in the original run folder. See the HTML copy for embedded images."]
     if not tested:
         return out
@@ -494,6 +496,8 @@ background:#f6f8fa;padding:2px 14px 8px;margin:12px 0 16px}
 .ver-box table,.ver-summary table{table-layout:auto}
 .ver-box h5,.ver-box h6{font-size:1em;margin:14px 0 6px}
 .ver-mark{margin:4px 0 10px}
+.ver-context{display:block;color:#495c70;font-size:.9em;margin:.25rem 0 .5rem}
+.ver-summary .ver-context-counts{border-top:1px solid #becbd9;padding-top:.65rem}
 img.ver-shot{max-width:100%;border:1px solid #d0d7de}
 .ver-summary,.ver-box{color:#202b38;overflow-wrap:anywhere}
 .ver-summary a,.ver-box a{color:#075ca9}
@@ -524,6 +528,9 @@ border-radius:.5rem;padding:.4rem .8rem .65rem;min-width:0}
 .ver-summary:has(#ver-open:checked) .ver-grid tbody tr:not(.is-undecided),
 .ver-summary:has(#ver-skipped:checked) .ver-grid tbody tr.ver-tested,
 .ver-summary:has(#ver-unsupported:checked) .ver-grid tbody tr:not(.ver-unsupported),
+.ver-summary:has(#ver-variants:checked) .ver-grid tbody tr:not([data-context="variants"]),
+.ver-summary:has(#ver-no-variant:checked) .ver-grid tbody tr:not([data-context="no-variant"]),
+.ver-summary:has(#ver-none:checked) .ver-grid tbody tr:not([data-context="none"]),
 .ver-summary:has(#ver-changed:checked) .ver-grid tbody tr:not(.ver-changed),
 .ver-summary:has(#ver-shot:checked) .ver-grid tbody tr:not(.ver-has-shot),
 .ver-summary:has(#ver-before:checked) .ver-grid tr>:nth-child(4),
@@ -706,7 +713,8 @@ def _html_mark(t: dict) -> str:
         parts.append(html.escape(block["reason"]))
     if block["tested"]:
         parts.extend([image_note(block), f'<a href="#{_section_id(t)}">Runtime details</a>'])
-    return '<p class="ver-mark">' + " · ".join(parts) + "</p>\n<strong>Static assessment</strong>"
+    return ('<p class="ver-mark">' + " · ".join(parts) + "</p>\n"
+            f'<small class="ver-context">{context_note(block)}</small>\n<strong>Static assessment</strong>')
 
 
 def _html_section(t: dict, results: dict, out_dir: Path) -> str:
@@ -730,9 +738,12 @@ def _filters(has_tests: bool) -> str:
                                 "supporting": "Supporting evidence", "open": "Undecided",
                                 "skipped": "Untested", "unsupported": "Unsupported or incomplete"},
                      "tested" if has_tests else "all")
+    contexts = radios("context", {"any-context": "All", "variants": "With variants",
+                                  "no-variant": "Without a variant", "none": "Without details"}, "any-context")
     ratings = radios("rating", {"both": "Compare", "before": "Analyzer", "after": "After verification"}, "both")
     return ('<div class="ver-filters">'
             f'<fieldset><legend>Runtime status</legend>{results}</fieldset>'
+            f'<fieldset><legend>Analyzer context</legend>{contexts}</fieldset>'
             f'<fieldset><legend>Severity</legend>{ratings}</fieldset>'
             '<fieldset><legend>Only show</legend>'
             '<label><input type="checkbox" id="ver-changed">Rating changed</label>'
@@ -768,7 +779,9 @@ def _html_row(t: dict, placed: set) -> str:
     elif block["reason"]:
         badge += "<br>" + html.escape(block["reason"])
     before = html.escape(_one_line(rating["analyzer"]["severity"])) or "—"
-    return (f'<tr class="{" ".join(classes)}"><td>{finding} {html.escape(_one_line(t.get("title")))}</td>'
+    return (f'<tr class="{" ".join(classes)}" data-context="{block["context"]["status"]}">'
+            f'<td>{finding} {html.escape(_one_line(t.get("title")))}'
+            f'<small class="ver-context">{context_note(block)}</small></td>'
             f'<td>{badge}</td><td>{before}</td><td>{after}</td></tr>')
 
 
@@ -788,7 +801,8 @@ def _html_summary(annotated: dict, doc: dict, tested: list[dict], placed: set, e
     out += [f"<p>AppSec Verifier {e(_one_line(run.get('verifier_version')))} · {e(_when(run.get('generated')))}. "
             "The Analyzer's statements describe static evidence. Runtime results cover only the checks shown. "
             "HAR files remain in the original run folder. "
-            f"<em>Images and excerpts {TARGET_DATA_NOTE}.</em></p>"]
+            f"<em>Images and excerpts {TARGET_DATA_NOTE}.</em></p>",
+            f'<p class="ver-context-counts"><strong>Verification context</strong> · {context_summary(entries)}</p>']
     if entries:
         out += [_filters(bool(tested)), '<div class="ver-grid"><table>',
                 "<thead><tr><th>Finding</th><th>Result</th><th>Severity (Analyzer)</th>"
@@ -803,7 +817,8 @@ def _html_unplaced(unplaced: list[dict], results: dict, out_dir: Path) -> str:
            "<p>These tested findings have no unique anchor in the Analyzer's report, so their results stand here.</p>"]
     for t in unplaced:
         out += [f"<h4>{html.escape(_one_line(_display_id(t.get('id'))))} · {html.escape(_one_line(t.get('title')))}"
-                "</h4>", _html_section(t, results, out_dir)]
+                "</h4>", f'<small class="ver-context">{context_note(t["dynamic_verification"])}</small>',
+                _html_section(t, results, out_dir)]
     return "\n".join(out) + "\n"
 
 

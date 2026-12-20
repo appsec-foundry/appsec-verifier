@@ -42,6 +42,7 @@ import yaml
 from ..loader import load_verifiable_cwes
 from ..planning import category, category_name
 from ..version_info import resource_root
+from .annotation_context import annotation_context, context_counts
 from .poc import ROLE_TITLES, TARGET_DATA_NOTE
 from .presentation import COMPOSED_NOTE
 from .probes import proof_shown
@@ -1505,7 +1506,7 @@ def build_annotations(doc: dict, *, verification_report: str) -> dict:
     }
 
 
-ANNOTATION_SCHEMA_VERSION = 1
+ANNOTATION_SCHEMA_VERSION = 2
 
 
 def _rating_input(rows: list[dict], coverage: str | None) -> tuple[str | None, bool]:
@@ -1590,6 +1591,7 @@ def annotate_assessment(assessment: dict, doc: dict, *, verification_report: str
     out = copy.deepcopy(assessment)
     out["dynamic_verification"] = {
         "schema_version": ANNOTATION_SCHEMA_VERSION,
+        "context_counts": context_counts(threats),
         "generated": doc["meta"].get("generated"),
         "verifier_version": doc["meta"].get("verifier_version"),
         "verification_report": verification_report,
@@ -1607,6 +1609,7 @@ def annotate_assessment(assessment: dict, doc: dict, *, verification_report: str
         verdict = _overall(rows)
         lead = _lead(rows)
         t["dynamic_verification"] = {
+            "context": annotation_context(t, rows),
             "verdict": verdict,
             "confidence": lead.get("confidence"),
             # When the result was tested, also for one kept from an earlier run (VER-037).

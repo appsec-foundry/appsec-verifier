@@ -99,11 +99,13 @@ def test_annotate_assessment_is_additive():
     assert t["scenario"] == "orig"          # original untouched
     assert t["dynamic_verification"]["verdict"] == "not-attempted"
     assert "T-037" == t["id"]               # identity preserved
-    assert out["dynamic_verification"] == {"schema_version": 1, "generated": doc["meta"]["generated"],
+    assert out["dynamic_verification"] == {"schema_version": 2, "generated": doc["meta"]["generated"],
+                                           "context_counts": {"variants": 0, "no-variant": 0, "none": 1},
                                            "verifier_version": "test",
                                            "verification_report": "verification/verification.yaml"}
     # original dict not mutated
     assert "dynamic_verification" not in assessment["threats"][0] and "dynamic_verification" not in assessment
+    assert t["dynamic_verification"]["context"] == {"status": "none", "sources": []}
 
 
 # AppSec Analyzer's own `threats[].verification` (REQ-040) must survive annotation unchanged (VER-027).

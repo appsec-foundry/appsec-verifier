@@ -278,7 +278,8 @@ def test_a_tested_finding_is_marked_under_its_heading():
     copy = _copy()
     assert ("#### F-001 · Stored XSS\n\n🟥 **Runtime test: verified (high)** · "
             "**Severity High → Critical · Likelihood Medium → High** · Application screenshot recorded · "
-            "[result below](#t-001-verification)\n\n**Static assessment**\n\n**Severity:**") in copy
+            "[result below](#t-001-verification)\n\nAnalyzer context missing · Request source: unknown"
+            "\n\n**Static assessment**\n\n**Severity:**") in copy
     assert '<a id="t-001-verification"></a>\n##### Dynamic verification' in copy
     assert "**Runtime test: not tested**" in _between(copy, '<a id="t-003">', "## 9. Abuse Cases")
 
@@ -398,9 +399,12 @@ def test_html_marks_labels_and_summarises_the_run(tmp_path):
     assert page.index("<style>") < page.index("</head>")
     summary = _between(page, '<h2 id="dynamic-verification">', '<h2 id="management-summary">')
     assert "may show target data; review before sharing" in summary and "2 of 3 ratings changed." in summary
-    assert ('<td><a href="#t-001">F-001</a> Stored XSS</td><td><a href="#t-001-verification"><span class="ver-badge '
+    assert ('<td><a href="#t-001">F-001</a> Stored XSS'
+            '<small class="ver-context">Analyzer context missing · Request source: unknown</small></td>'
+            '<td><a href="#t-001-verification"><span class="ver-badge '
             'is-verified">Runtime · verified</span></a> · high confidence</td>') in summary
-    assert "<td>F-004 Not in the report</td>" in summary                            # not placed: no link to it
+    assert ('<td>F-004 Not in the report<small class="ver-context">Analyzer context missing · '
+            'Request source: unknown</small></td>') in summary                    # not placed: no link to it
     tail = page[page.index('<h2 id="dynamic-verification-findings-not-placed">'):]
     assert tail.index('id="t-004-verification"') < tail.index("</body>")
 
@@ -606,8 +610,8 @@ def test_filters_are_script_free_and_distinguish_recorded_images(tmp_path):
     page = _html(tmp_path, doc=doc, threats=THREATS[:2])
     assert "Application screenshots 1 · Rendered responses 1 · HTTP 1 · Explanations 1" in page
     assert page.count('class="ver-mark"') == 2 and "Time limit" in page
-    assert '<tr class="is-verified ver-tested ver-changed ver-has-shot">' in page
-    assert '<tr class="is-undecided ver-tested">' in page
+    assert '<tr class="is-verified ver-tested ver-changed ver-has-shot" data-context="none">' in page
+    assert '<tr class="is-undecided ver-tested" data-context="none">' in page
     assert '<script' not in page and 'href="evidence/' not in page
     for name in ("tested", "all", "partial", "negative", "open", "skipped", "unsupported",
                  "shot", "changed", "before", "after", "both", "verified", "supporting"):
