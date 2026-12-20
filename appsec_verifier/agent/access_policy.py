@@ -1,4 +1,4 @@
-"""Separate observed access from operator-established restrictions (VER-010, VER-046, VER-057, VER-067).
+"""Separate observed access from operator-established restrictions (VER-010, VER-046, VER-057, VER-067, VER-078).
 
 Policies describe intended access only. They grant no route, identity, write permission or proof.
 Model interpretations never create policy entries. Where the operator declares nothing for a request, the
@@ -40,12 +40,19 @@ def restriction(ctx, history, cited):
         allowed, denied = set(policy["allowed_roles"]), set(policy["denied_roles"])
         if allowed & denied or allowed_role not in allowed:
             continue
+        # A role that answers with the allowed role's session is that role, not a denied one (VER-010).
+        responses = getattr(ctx, "responses", None) or {}
+        allowed_ids = {responses[n].get("identity") for n in cited or []
+                       if type(n) is int and 1 <= n <= len(history) and n in responses
+                       and history[n - 1].get("args", {}).get("role") == allowed_role} - {None}
         seen = set()
         for n in cited or []:
             if type(n) is not int or not 1 <= n <= len(history):
                 continue
             h = history[n - 1]
             args, result = h.get("args", {}), h.get("result", {})
+            if args.get("role") != allowed_role and responses.get(n, {}).get("identity") in allowed_ids:
+                continue
             # Policy paths are exact and apply across inputs. No wildcard or prefix widens policy.
             actual = urlsplit(args.get("path", ""))
             path = actual.path

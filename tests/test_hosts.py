@@ -309,9 +309,9 @@ def test_the_privileged_comparison_names_what_it_cannot_prove():
     ctx.plan.cwe = "CWE-862"                  # an IDOR (CWE-639) is never offered the privileged comparison
     ctx.identities = [{"role": "account-1"}, {"role": "admin-1", "privileged": True}]
     text = system_prompt(ctx)
-    assert "fits only a finding that identifies a function as privileged" in text
-    assert "proof_unavailable" in text
-    assert "missing authentication, proven by the comparison without credentials" in text
+    # VER-078: which comparison a function's read meets is decided in code, so the agent is told of one proof.
+    assert "Function-read proof (VER-078)" in text and "decides in code which comparison the answers meet" in text
+    assert "Privileged-function proof" not in text and "Comparison without credentials, for" not in text
     assert "another account's record, not a privileged function, cannot be confirmed in this run" in text
     assert "None of these proofs needs an account's user id" in text
 

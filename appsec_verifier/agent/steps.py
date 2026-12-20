@@ -1,5 +1,5 @@
 """The step contract every host-backed planner shares (VER-010, VER-011, VER-017, VER-019, VER-035, VER-043,
-VER-044, VER-057, VER-059, VER-060, VER-062, VER-067).
+VER-044, VER-057, VER-059, VER-060, VER-062, VER-067, VER-078).
 
 A host (an agent CLI or a tool-less API) gets no tools of its own. Each call
 answers with one step, {"action": ..., "args_json": ..., "note": ...}, which is
@@ -22,7 +22,7 @@ from ..auth.accounts import FIELDS_ACTION
 from ..auth.model_data import model_data, prompt_json
 from ..verification_context import bounded
 from ..verify.presentation import PRESENTATION_HELP, PRESENTATION_SCHEMA
-from .experiments import observation_problem
+from .experiments import normal_roles, observation_problem
 from .prompts import _seed, _system, _tool_defs
 
 STEP_SCHEMA = {
@@ -83,17 +83,20 @@ def step_schema(ctx) -> dict:
 
 
 def _access_rule(rule: dict) -> bool:
-    """The two conditions on access-control plans in PLAN_SCHEMA (proof choice and change)."""
+    """The conditions on access-control plans in PLAN_SCHEMA (proof choice, change and records)."""
     condition = rule["if"]
     return (condition.get("properties", {}).get("kind", {}).get("const") == "access-control"
-            or condition.get("required") == ["change"])
+            or condition.get("required") in (["change"], ["records"]))
 
 
-def _identity_plan_schema(schema: dict, cls: str) -> dict:
-    """Only the fields of the access-control or session plan, without changing the shared validator."""
+def _identity_plan_schema(schema: dict, cls: str, records: bool = False) -> dict:
+    """Only the fields of the access-control or session plan, without changing the shared validator. `records`
+    (VER-078) is offered where the run has the two normal accounts an existing-record plan needs."""
     fields = {"kind", "hypothesis", "variant", "note", "path", "method", "role", "resource"}
     if cls == "access-control":
         fields.update(("owner", "change", "reference", "signed_in", "existing", "fixed"))
+        if records:
+            fields.add("records")
     properties = {k: v for k, v in schema["properties"].items() if k in fields}
     properties["kind"] = {"enum": [cls]}
     if "fixed" in properties:  # The comparison without credentials accepts query inputs only (VER-057).
@@ -102,7 +105,8 @@ def _identity_plan_schema(schema: dict, cls: str) -> dict:
     shown = {**schema, "properties": properties}
     rules = shown.pop("allOf", [])
     if cls == "access-control" and rules:
-        shown["allOf"] = [rule for rule in rules if _access_rule(rule)]
+        shown["allOf"] = [rule for rule in rules if _access_rule(rule)
+                          and (records or rule["if"].get("required") != ["records"])]
     return shown
 
 
@@ -116,8 +120,8 @@ def _offered_schema(tool: dict, ctx=None) -> dict:
         return {**schema, "properties": {k: v for k, v in schema["properties"].items() if k != "path_inputs"}}
     if tool["name"] == "plan_test":
         if cls in ("access-control", "session"):
-            return _identity_plan_schema(schema, cls)
-        hidden = {"strategy", "signed_in", "existing"}
+            return _identity_plan_schema(schema, cls, len(normal_roles(getattr(ctx, "identities", None))) > 1)
+        hidden = {"strategy", "signed_in", "existing", "records"}
         cwe = getattr(getattr(ctx, "plan", None), "cwe", None)
         if cwe != "CWE-943":
             hidden.add("js_predicate_template")
