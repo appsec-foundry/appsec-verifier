@@ -214,6 +214,7 @@ class ProbeContext:
     read_only: bool = True             # VER-014: no state change unless explicitly allowed
     ask_writes: object | None = None   # VER-052: callable(requests, reason, identity) -> the operator's yes
     assume_restrictions: bool = False  # VER-010: the restriction a comparison implies counts where none is declared
+    log_reasoning: bool = False        # VER-079: ask the agent for its reasoning with each step; logged only
     sessions: object | None = None     # SessionManager, or None offline
     source: object | None = None       # SourceReader (read-only target checkout), or None
     target_base: str = ""              # target base URL the agent's requests are joined to

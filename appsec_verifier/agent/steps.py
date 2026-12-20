@@ -1,5 +1,5 @@
 """The step contract every host-backed planner shares (VER-010, VER-011, VER-017, VER-019, VER-035, VER-043,
-VER-044, VER-057, VER-059, VER-060, VER-062, VER-067).
+VER-044, VER-057, VER-059, VER-060, VER-062, VER-067, VER-079).
 
 A host (an agent CLI or a tool-less API) gets no tools of its own. Each call
 answers with one step, {"action": ..., "args_json": ..., "note": ...}, which is
@@ -8,6 +8,9 @@ AgentTools. `args_json` is a JSON string so that one wire schema also works unde
 strict structured-output modes that reject free-form objects (OpenAI, Codex CLI).
 `note` says in plain words what the step does and why, for the operator; it is
 shown on the console and kept in the action log, and nothing acts on it.
+With --log-reasoning (VER-079) a step also carries `reasoning`: what the agent
+concludes from the results so far and why it takes the step. It goes to the
+action log and the console only, never into a later prompt, a proof or the report.
 """
 
 from __future__ import annotations
@@ -36,6 +39,7 @@ STEP_SCHEMA = {
     "additionalProperties": False,
 }
 NOTE_CAP = 160
+REASONING_CAP = 1200  # VER-079: a few sentences; diagnostic text only
 ERROR_CAP = 400  # a schema message can quote the whole proposal
 
 
@@ -79,7 +83,11 @@ def step_schema(ctx) -> dict:
     structured output cannot name one the prompt does not describe, such as login_fields, which is asked only
     before the run. STEP_SCHEMA, with every action, stays the default of the other calls."""
     actions = [t["name"] for t in _tool_defs() if offered(ctx, t["name"])]
-    return {**STEP_SCHEMA, "properties": {**STEP_SCHEMA["properties"], "action": {"type": "string", "enum": actions}}}
+    properties = {**STEP_SCHEMA["properties"], "action": {"type": "string", "enum": actions}}
+    if getattr(ctx, "log_reasoning", False) is True:      # VER-079: asked for only with --log-reasoning
+        return {**STEP_SCHEMA, "properties": {**properties, "reasoning": {"type": "string"}},
+                "required": [*STEP_SCHEMA["required"], "reasoning"]}
+    return {**STEP_SCHEMA, "properties": properties}
 
 
 def _access_rule(rule: dict) -> bool:
@@ -169,7 +177,11 @@ def system_prompt(ctx) -> str:
         + "\nThis session has no tools. Answer every message with exactly one step: "
         '{"action": <name>, "args_json": <the action\'s arguments as a JSON object, encoded as a string>, '
         '"note": <what this step does and why, in plain words for the operator, at most 12 words, without paths, '
-        'payloads or action names>}. '
+        'payloads or action names>'
+        + (', "reasoning": <two to four sentences: what you conclude from the results so far and why you take '
+           'this step; it is logged for the operator and decides nothing>'
+           if getattr(ctx, "log_reasoning", False) is True else "")
+        + '}. '
         "The actions and their argument schemas are:\n"
         + prompt_json(actions)
         + "\nOmit optional arguments you do not need; never send null. The steps so far arrive as JSON. "
@@ -272,8 +284,8 @@ def parse_step(step) -> dict:
     """Turn a host's wire step into a loop action (a refusal for arguments that
     break their schema), or an inconclusive verdict for a reply that is no step.
     A missing note is accepted (a host without schema enforcement may drop it);
-    a note that is not a string is not."""
-    if not isinstance(step, dict) or set(step) - {"note"} != {"action", "args_json"}:
+    a note that is not a string is not. The same holds for reasoning (VER-079)."""
+    if not isinstance(step, dict) or set(step) - {"note", "reasoning"} != {"action", "args_json"}:
         return inconclusive("agent reply is not a single {action, args_json, note} step")
     name, raw = step["action"], step["args_json"]
     validator = _ARG_VALIDATORS.get(name) if isinstance(name, str) else None
@@ -283,15 +295,19 @@ def parse_step(step) -> dict:
         args = strict_json(raw) if isinstance(raw, str) else None
     except (ValueError, RecursionError):
         args = None
-    return _with_note(_validated(name, args), step.get("note", ""))
+    return _with_note(_validated(name, args), step.get("note", ""), step.get("reasoning", ""))
 
 
-def _with_note(action: dict, note) -> dict:
-    """A tool call with its note, trimmed and capped; a verdict keeps only its rationale."""
+def _with_note(action: dict, note, reasoning="") -> dict:
+    """A tool call with its note and reasoning (VER-079), trimmed and capped; a verdict keeps only its rationale."""
     if not isinstance(note, str):
         return inconclusive("agent sent a note that is not a string")
-    note = " ".join(note.split())[:NOTE_CAP]
-    return {**action, "note": note} if note and ("tool" in action or "refused" in action) else action
+    if not isinstance(reasoning, str):
+        return inconclusive("agent sent a reasoning that is not a string")
+    if "tool" not in action and "refused" not in action:
+        return action
+    note, reasoning = " ".join(note.split())[:NOTE_CAP], " ".join(reasoning.split())[:REASONING_CAP]
+    return {**action, **({"note": note} if note else {}), **({"reasoning": reasoning} if reasoning else {})}
 
 
 def _validated(name: str, args) -> dict:
@@ -322,15 +338,19 @@ def check_action(action) -> dict:
     refused call or verdict that parse_step passed on is checked again like any other."""
     if isinstance(action, dict) and set(action) == {"verdict"}:
         return _validated("submit_verdict", action["verdict"])
-    if isinstance(action, dict) and "refused" in action and set(action) <= {"refused", "args", "error", "note"}:
+    if isinstance(action, dict) and "refused" in action and set(action) <= {"refused", "args", "error", "note",
+                                                                            "reasoning"}:
         if action["refused"] == "submit_verdict":
             # Refused again, never accepted: a refusal is not a second way to submit a verdict.
-            checked = _with_note(_validated("submit_verdict", action.get("args")), action.get("note", ""))
+            checked = _with_note(_validated("submit_verdict", action.get("args")), action.get("note", ""),
+                                 action.get("reasoning", ""))
             return checked if "refused" in checked else inconclusive("planner refused a verdict that is valid")
-        action = {"tool": action["refused"], "args": action.get("args", {}), "note": action.get("note", "")}
-    if isinstance(action, dict) and "tool" in action and set(action) <= {"tool", "args", "note"}:
+        action = {"tool": action["refused"], "args": action.get("args", {}), "note": action.get("note", ""),
+                  "reasoning": action.get("reasoning", "")}
+    if isinstance(action, dict) and "tool" in action and set(action) <= {"tool", "args", "note", "reasoning"}:
         name = action["tool"]
         if not isinstance(name, str) or name == "submit_verdict" or name not in _ARG_VALIDATORS:
             return inconclusive(f"agent proposed an unknown action {str(name)[:60]!r}")
-        return _with_note(_validated(name, action.get("args", {})), action.get("note", ""))
+        return _with_note(_validated(name, action.get("args", {})), action.get("note", ""),
+                          action.get("reasoning", ""))
     return inconclusive("planner returned neither a single tool call nor a verdict")

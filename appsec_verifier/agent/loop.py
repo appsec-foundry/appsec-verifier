@@ -1,5 +1,5 @@
 """The agent loop that drives a probe (VER-001, VER-008, VER-011, VER-013, VER-015, VER-017, VER-019, VER-024, VER-036,
-VER-043, VER-046, VER-047, VER-052, VER-053, VER-055, VER-057, VER-059).
+VER-043, VER-046, VER-047, VER-052, VER-053, VER-055, VER-057, VER-059, VER-079).
 
 An accepted read injection plan runs its generated controls at once, trying the plan's next template candidate
 when a control meets a server error or an answer shows an engine error; a write plan's controls run only when the
@@ -126,6 +126,14 @@ def take_model_calls(ctx) -> list[dict]:
         return []
     ctx.model_calls = []
     return calls
+
+
+def _said(ctx, action: dict) -> dict:
+    """What the agent said with a step, for the action log and the console: its note and, only in a run with
+    --log-reasoning, its reasoning (VER-079). Neither enters the history, so no later prompt, proof or report
+    holds it."""
+    keep = ("note", "reasoning") if getattr(ctx, "log_reasoning", False) is True else ("note",)
+    return {k: action[k] for k in keep if action.get(k)}
 
 
 def _log(ctx, step: int | None, **record) -> None:
@@ -434,8 +442,7 @@ class AgentProbe:
                 # VER-017: refused and logged, nothing runs; counted like a failed action (VER-036)
                 controller.refuse(action["refused"], action["error"])
                 args = action["args"] if isinstance(action["args"], dict) else {}   # None: not one JSON object
-                call = {"tool": action["refused"], "args": args,
-                        **({"note": action["note"]} if action.get("note") else {})}
+                call = {"tool": action["refused"], "args": args, **_said(ctx, action)}
                 result = {"error": action["error"], "error_kind": "schema"}
                 _log(ctx, step, **call, result=result)
                 history.append({"tool": action["refused"], "args": args, "result": result})
@@ -565,7 +572,7 @@ class AgentProbe:
                 if sent_steps:
                     report_experiment(sent_steps)
                 continue
-            call = {"tool": name, "args": args, **({"note": action["note"]} if action.get("note") else {})}
+            call = {"tool": name, "args": args, **_said(ctx, action)}
             if ctx.progress is not None:
                 ctx.progress.activity(decision, limit, name, args)
             try:

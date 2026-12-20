@@ -151,7 +151,7 @@ By default, `verify` shows one result per attempted finding after its variants a
 | `start` | a finding begins: title, severity and requests |
 | `agent` | the test agent starts or finishes, with its model and step limit |
 | `·` | one step: what the agent does and, below it, the request or source file and the result |
-| `↻` | a step the Verifier refused |
+| `↻` | a step the Verifier refused, with the action the agent attempted |
 | `⚠` | a limit or repeated failed actions stopped the finding |
 | `check` | whether an experiment's controls confirm the weakness, or why the Verifier sent a verdict back to the agent |
 | `result` | what the test established: verified, not verified or undecided, in the colour of the result |
@@ -162,6 +162,8 @@ By default, `verify` shows one result per attempted finding after its variants a
 `Results` groups tested findings by verdict, most severe first. Undecided findings with supporting evidence form a separate group. They retain their original confidence and risk rating. Untested findings are counted by reason, with missing prerequisites listed separately. Use `--verbose` for detailed results or `--print` for every variant with its full reason, even with `--quiet`. `Done` names the files and counts verdicts once per finding. `Coverage` shows how many scheduled findings started in this run. A partial run gives the reason. The [console and report](specification.md#console-output) show model time and available costs by phase. Parallel calls can overlap. When the model refused to answer, the `Model` line under it says how many calls a fallback model answered instead and which tests stopped because no model answered. The console also announces the first fallback during the run.
 
 The output is in colour on a terminal. `NO_COLOR` turns colour off, and `FORCE_COLOR=1` turns it on without a terminal. `--console-log` also saves the output as `console.log`.
+
+With `--log-reasoning` the test agent states with each step what it concludes from the results so far and why it takes the step. The text stands under the step as `why:` and in `agent-log.jsonl`; a refusal's reason is then shown in full, and steps the Verifier refused appear without `--verbose` too. Use it to see why the agent chose a test and how it reacted to a refusal. It makes each step cost more model output, changes no verdict and does not enter the report. The reasoning is what the agent writes, redacted like every log; it can quote what the agent saw of the target.
 
 In colour, long lines wrap at spaces under their own column, at most 140 columns wide. Paths stay whole. On a narrow terminal an event's details start on the next row, under the time. Without a terminal to read the width from, for example `docker run` without `-t`, the Verifier assumes 140 columns. `COLUMNS` sets another width.
 
@@ -179,7 +181,7 @@ In colour, long lines wrap at spaces under their own column, at most 140 columns
 | `verification.html` | The report for reading, with embedded screenshots. The summary shows verified findings by severity, category coverage, reasons for gaps and links to findings requiring review. |
 | `verification.md` | The same report as Markdown. Each finding opens with the overall result and the limits of the proof. The variants, requests and proof of concept follow. |
 | `verification.yaml` | The same results as data, read by `--resume` and `export`. |
-| `agent-log.jsonl` | Every step of the test agent, refused steps included, without response bodies. |
+| `agent-log.jsonl` | Every step of the test agent, refused steps included, without response bodies. With `--log-reasoning`, each step also holds the agent's reasoning. |
 | `evidence/` | Per finding the recorded requests and responses as an HTTP archive (`<finding>-poc.har`) that Burp, ZAP or a browser's developer tools can import, and the screenshots and evidence images. |
 | `failed-findings.json` | Only when a finding's test failed because of an error: its model calls and the error, to find the cause. |
 | `console.log` | With `--console-log`: what the run printed. |
@@ -343,7 +345,7 @@ appsec-verifier analyze-run ./verification
 
 Pass a directory containing `verification.yaml`. The command reads the report and, when available, `agent-log.jsonl`. It contacts nothing and leaves the directory unchanged. After a resume it analyzes the latest invocation and counts retained results separately.
 
-The summary compares readiness with verdicts and identifies inconclusive findings with recorded supporting evidence. The percentage is the share of started findings with a definite verdict in each group. Unstarted findings appear separately. Attempt times can overlap. The variant identifiers refer to result IDs in the report. Older runs can lack scheduling, readiness or phase measurements. Use `--show-costs` to include available costs when the run hid them. See the [counting rules](specification.md#analyze-run).
+The summary compares readiness with verdicts and identifies inconclusive findings with recorded supporting evidence. The percentage is the share of started findings with a definite verdict in each group. Unstarted findings appear separately. Attempt times can overlap. The variant identifiers refer to result IDs in the report. Older runs can lack scheduling, readiness or phase measurements. Use `--show-costs` to include available costs when the run hid them. After the event counts, the steps the Verifier refused are listed per finding by action and kind (invalid arguments, refused by a rule, refused proposal) with their counts. `--reasons` adds the most frequent recorded reasons under each; they are text of the agent log and can name requests of the target, so leave the option out when you share the output. See the [counting rules](specification.md#analyze-run).
 
 ### `runs`
 
