@@ -64,7 +64,7 @@ import json as jsonlib
 import re
 import secrets
 from pathlib import PurePosixPath
-from urllib.parse import parse_qsl, unquote, urlencode, urlsplit
+from urllib.parse import parse_qsl, quote, unquote, urlencode, urlsplit
 
 import httpx
 from jsonschema import Draft202012Validator
@@ -1546,6 +1546,12 @@ class AgentTools:
             out["engine_error"] = bool(engine_error)    # the code's observation; the error text is withheld
         if name_test:
             out["name_error"] = bool(name_error)        # likewise (VER-066)
+        if m == "POST" and isinstance(status, int) and 200 <= status < 300:
+            # VER-047: the record this finding's own write created, by the id its answer returns, may be read back.
+            if getattr(self.ctx, "written", None) is None:
+                self.ctx.written = set()
+            sent = urlsplit(url).path.rstrip("/")
+            self.ctx.written.update(f"{sent}/{quote(i, safe='')}" for i in _created_ids(text, location))
         plan = getattr(self, "_experiment", None) or {}
         if plan.get("change") and role == plan.get("owner") and isinstance(status, int) and 200 <= status < 300:
             # A change may name only a record the owner's write created (its answer's id) and the owner's read

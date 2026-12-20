@@ -17,7 +17,13 @@ no read. Both come from the target's answers (agent/tools.py), never from the
 model. A comparison without credentials (VER-057) may also read the random path
 next to the finding's that plan_test generated, without credentials. Under an
 existing-record plan (VER-067) any identity may GET the record's collection, the
-planned path before its placeholder, whose lists show whose record it is.
+planned path before its placeholder, whose lists show whose record it is. A GET of the
+record a POST of this finding created is admitted as a prerequisite read without
+the agent declaring it; any other read the finding does not name needs the
+agent's declaration, at most three reads per finding together (VER-047). For a finding whose weakness
+shows where stored data is rendered or evaluated, one derived POST may create the
+test's own record although another file declares it; it is sent once and is no
+route of the finding (VER-008).
 """
 
 from __future__ import annotations
@@ -29,7 +35,7 @@ from urllib.parse import parse_qsl, unquote, urlsplit
 from ..limits import LimitExceeded, execution_deadline
 from ..tools.http import SAFE_METHODS, same_origin
 from ..verification_context import path_values, planned_route, record_segment, record_segments
-from .derivation import refused_write, request_hint
+from .derivation import own_record_request, refused_write, request_hint
 from .experiments import (
     EXPOSURE_CWES,
     brackets,
@@ -79,7 +85,9 @@ class Controller:
         self.plan = None
         self.source_routes = []
         self.deviations = []  # preparation routes the owner used outside the finding's own (VER-008, VER-043)
-        self.prerequisites = []  # harmless reads the finding's request needs but the assessment never names (VER-047)
+        self.prerequisites = []  # harmless reads the finding's test needs but the assessment never names (VER-047)
+        self.own_records = []  # the request that created the test's own record, declared outside its file (VER-008)
+        self._own_record = None  # that request while the action before() last allowed is answered (observe)
         self._counted = None  # the repetition key the last before() call charged
         self._preparing = None  # the preparation route of the action before() last allowed
         self._experiment_runs = set()  # the declarations whose controls have run, bounded per finding (VER-036)
@@ -155,6 +163,24 @@ class Controller:
     def _matches(self, template, path):
         return planned_route(self._resolved(template), self._resolved(path))
 
+    def _prerequisite(self, args, method, path):
+        """VER-047: admit a read the finding's test needs, at most three different ones per finding, and mark it
+        in the recorded arguments so that later checks know it is none of the finding's requests."""
+        if method != "GET":
+            raise ToolError("a prerequisite read is a GET only (VER-047)")
+        key = f"{method} {path}"
+        if key not in self.prerequisites:
+            if len(self.prerequisites) >= 3:
+                raise ToolError("the prerequisite-read allowance for this finding is exhausted (VER-047)")
+            self.prerequisites.append(key)
+        args["prerequisite"] = True
+
+    def _own_state(self, path) -> bool:
+        """VER-047: whether a GET the finding does not name reads the record a POST of this finding created, by
+        the identifier that POST's answer returned (ctx.written, agent/tools.py). Decided without the model."""
+        return (urlsplit(self._resolved(path)).path.rstrip("/")
+                in (getattr(self.ctx, "written", None) or set()))
+
     def _target(self, name, args):
         path = args.get("path", "/")
         method = args.get("method", "GET").upper()
@@ -173,13 +199,7 @@ class Controller:
         # and bounded per finding. It is recorded for the report but authorises no finding route, so the
         # route, plan, write and proof checks below never see it.
         if name == "http_request" and args.get("prerequisite"):
-            if method != "GET":
-                raise ToolError("a prerequisite read is a GET only (VER-047)")
-            key = f"{method} {path}"
-            if key not in self.prerequisites:
-                if len(self.prerequisites) >= 3:
-                    raise ToolError("the prerequisite-read allowance for this finding is exhausted (VER-047)")
-                self.prerequisites.append(key)
+            self._prerequisite(args, method, path)
             return
         # VER-057: the comparison without credentials also requests the random path next to the finding's that
         # plan_test generated; in scope and on the target origin (checked above), a GET without credentials, and it
@@ -219,8 +239,29 @@ class Controller:
                 hint = ("a harmless GET the finding's request needs, such as the id of a record an identity of the "
                         "run owns, can be sent as that identity with prerequisite: true (VER-047), at most three "
                         "per finding")
+            if (name == "http_request" and method == "GET" and self._own_state(route_path)
+                    and getattr(self.ctx.plan, "cwe", "") not in EXPOSURE_CWES):
+                # VER-047: the read of the record a write of this finding created is the state its own request
+                # left, whether or not the agent declared it: bounded per finding, and no route of the finding,
+                # so no plan and no proof uses it. An exposure finding reads nothing of its own (agent/tools.py).
+                self._prerequisite(args, method, path)
+                return
+            if (not hint and name == "http_request" and method == "POST"
+                    and own_record_request(self.ctx, method, self._resolved(route_path))):
+                hint = ("the POST that creates this finding's own test record can be evidenced: read_source the "
+                        "file that declares it, then derive_request citing that step (VER-008)")
             raise ToolError("request has no matching route in this finding or its operator-declared resources; "
                             f"allowed: {_route_list(routes)}" + (f"; {hint}" if hint else ""))
+        # VER-008: the request that creates the test's own record, declared outside the finding's file, is sent
+        # once with http_request; it is no route of the finding, so no plan and no rendered page uses it.
+        own_write = all(r.get("own_record") for r in matching)
+        if own_write:
+            if name != "http_request":
+                raise ToolError("the request that creates the test's own record is sent with http_request; it is "
+                                "no test plan and no page to render (VER-008)")
+            if self.own_records:
+                raise ToolError("the finding's own test record is created once (VER-008)")
+            self._own_record = f"{method} {urlsplit(route_path).path}, declared in {matching[0].get('source_file')}"
         if name != "plan_test" and all(r.get("derived") for r in matching) and not self._created(change, path):
             raise ToolError("a GET the finding does not name may read only the record the owner created (VER-010)")
         # Under a change plan another normal account writes the second marker to what the owner created (VER-010).
@@ -240,7 +281,7 @@ class Controller:
                    and urlsplit(route_path).path.rstrip("/") == existing_collection(self.plan.get("path", "")))
         if (name != "plan_test" and self.plan
                 and (self.plan.get("kind") in ("boolean", "timing", "access-control") or self.plan.get("resource"))
-                and not owner_write and not change_write and not listing and (
+                and not owner_write and not change_write and not listing and not own_write and (
             not self._matches(self.plan["path"], route_path) or method != self.plan.get("method", "GET")
         )):
             # Name the plan's request and the way out, so the agent does not try the refused request again.
@@ -391,7 +432,7 @@ class Controller:
         return sent
 
     def before(self, name, args, *, experiment=False):
-        self._counted = self._preparing = None
+        self._counted = self._preparing = self._own_record = None
         self.check()
         if name in ("http_request", "browser_check", "plan_test"):
             self._target(name, self._rendered(args) if name == "browser_check" else args)
@@ -437,7 +478,9 @@ class Controller:
     def observe(self, name, args, result, *, candidate=False):
         if self._preparing and type(result.get("status")) is int and self._preparing not in self.deviations:
             self.deviations.append(self._preparing)
-        self._preparing = None
+        if self._own_record and type(result.get("status")) is int:
+            self.own_records.append(self._own_record)   # answered: sent, whatever the status (VER-014)
+        self._preparing = self._own_record = None
         # An answered target request is an observation even when HTTP reports an error. It may show a
         # missing runtime prerequisite; it never proves or disproves the finding by itself.
         failed = bool(result.get("error"))

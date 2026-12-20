@@ -199,6 +199,10 @@ class AgentProbe:
         result.observations = [*result.observations, *(
             f"Deviation: the owner created its own test resource with {route}, a route the assessment names for "
             "this resource outside this finding (VER-043)." for route in controller.deviations)]
+        # The request that created the test's own record, which the plan could not show before the run (VER-008).
+        result.observations = [*result.observations, *(
+            f"Own test record: created with {route}, a request outside this finding's file (VER-008)."
+            for route in controller.own_records)]
         # A harmless read the finding's own request needed but the assessment never named (VER-047).
         result.observations = [*result.observations, *(
             f"Prerequisite read: {route}, a request this finding's test needed but the assessment does not name "
@@ -239,7 +243,7 @@ class AgentProbe:
         ctx.accepted_plans = {}   # the steps of this history
         sent: list[dict] = []  # per step what went to the target and came back, never shown to the planner
         ctx.responses = {}
-        ctx.created, ctx.owned = set(), set()
+        ctx.created, ctx.owned, ctx.written = set(), set(), set()
         # VER-008: when the assessment names no route, routes the source registers for the finding's handlers are
         # resolved in code before the first model call, and anchor the agent's derivations as derive() would.
         from .derivation import source_registrations

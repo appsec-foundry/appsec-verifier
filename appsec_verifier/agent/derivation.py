@@ -21,7 +21,11 @@ checkout the Verifier resolves such routes itself before the agent starts, by th
 same rule applied to whole files (`source_registrations`). For a page script
 without either, a page its file path names can supply it: the file itself, or a
 form or link there that carries an input the file names (VER-056). Unknown
-framework syntax or relationships stay unresolved. No request is sent here.
+framework syntax or relationships stay unresolved. One request per finding may come
+from a source file outside these relations: the POST that creates the test's own
+record, for a finding whose weakness shows where stored data is rendered or
+evaluated (`own_record_request`). It anchors nothing and backs no test plan. No
+request is sent here.
 """
 
 from __future__ import annotations
@@ -33,7 +37,7 @@ from pathlib import PurePosixPath
 from urllib.parse import parse_qsl, urljoin, urlsplit
 
 from ..tools.http import SAFE_METHODS, same_origin
-from ..verification_context import planned_route
+from ..verification_context import planned_route, record_segments
 from .experiments import EXPOSURE_CWES
 
 MAX_DERIVED = 8
@@ -114,6 +118,7 @@ _DYNAMIC_IMPORT = re.compile(r"""\bimport\(\s*['"](\.[^'"\s]{1,200})['"]\s*\)"""
 _HASH_ROUTING = re.compile(r"""\buseHash\s*:\s*true\b|\bwithHashLocation\(|\bcreateWebHashHistory\(
                                |\bmode\s*:\s*['"]hash['"]|\bHashRouter\b|\bcreateHashRouter\(""", re.X)
 _HASH_MARKERS = ("useHash: true", "withHashLocation(", "createWebHashHistory(", "HashRouter", "createHashRouter(")
+OWN_RECORD_CLASSES = ("xss", "injection")   # weaknesses that show where stored data is rendered or evaluated
 MAX_REGISTERED = 4   # routes resolved from the source before the agent starts, within MAX_DERIVED
 _ROUTES_PER_TEXT = 1000   # registrations examined per text; a whole file is at most 1 MiB (source_reader)
 
@@ -131,6 +136,17 @@ def original_routes(ctx):
         routes += [r for r in ctx.scope.get(key, []) if r["finding_id"] == ctx.plan.id]
     routes += getattr(ctx, "inferred_route_roots", [])
     return routes
+
+
+def own_record_request(ctx, method, url) -> bool:
+    """VER-008: whether a request declared outside the finding's file may be derived as the one that creates the
+    test's own record: a POST whose path names no record, once per finding, for a class whose weakness shows where
+    stored data is rendered or evaluated. Marker and write permission are checked where it is sent (VER-014,
+    VER-030)."""
+    return (method == "POST" and getattr(ctx.plan, "cls", None) in OWN_RECORD_CLASSES
+            and getattr(ctx.plan, "cwe", None) not in EXPOSURE_CWES
+            and not record_segments(urlsplit(url).path)
+            and not any(r.get("own_record") for r in getattr(ctx, "derived_requests", [])))
 
 
 def _parts(path):
@@ -723,15 +739,22 @@ def _page_roots(ctx, h, forms) -> tuple[list[dict], list[dict]]:
     return named, named
 
 
-def _source_candidates(ctx, history, h):
+def _source_candidates(ctx, history, h, method=None, url=None):
     from .client_routes import candidates as client_candidates
 
     path = h.get("args", {}).get("path")
-    registrations = [r for r in registration_routes(ctx, history) if r["source_file"] == path]
-    if path not in _source_roots(ctx, history) and not registrations and not _included_pages(ctx, history, path):
-        raise ValueError("the source is not the finding's evidence or a recorded local import from it")
     result = h.get("result", {})
     text, start = result.get("text", ""), result.get("start_line", 1)
+    registrations = [r for r in registration_routes(ctx, history) if r["source_file"] == path]
+    if path not in _source_roots(ctx, history) and not registrations and not _included_pages(ctx, history, path):
+        if url is not None and own_record_request(ctx, method, url):
+            # VER-008: any recorded source file may declare the request that creates the test's own record.
+            return [{**c, "own_record": True} for c in _declared(history, path, text, start)
+                    if c["method"] == "POST" and not c["placeholders"]]
+        raise ValueError("the source is not the finding's evidence or a recorded local import from it"
+                         + ("; another file supplies only the one POST that creates this finding's own test record, "
+                            "with no record in its path (VER-008)"
+                            if getattr(ctx.plan, "cls", None) in OWN_RECORD_CLASSES else ""))
     clients = client_candidates(ctx, history, path, text, start, _WEB_ROOTS)
     file, _, line = (ctx.plan.instance or "").rpartition(":")
     enclosing = _enclosing(text, start, int(line)) if file == path and line.isdigit() else set()
@@ -802,7 +825,7 @@ def derive(ctx, *, evidence_step, method, path, inputs, reason):
         raise ValueError("a failed action supplies no request evidence")
     source = h.get("tool") == "read_source"
     if source:
-        candidates = _source_candidates(ctx, history, h)
+        candidates = _source_candidates(ctx, history, h, method, url)
     elif h.get("tool") == "http_request":
         response = ctx.responses.get(evidence_step, {})
         status = h.get("result", {}).get("status", 0)
@@ -838,14 +861,16 @@ def derive(ctx, *, evidence_step, method, path, inputs, reason):
     matching = [r for r in candidates if r["method"] in (method, "ALL")
                 and planned_route(resolve(ctx, r["path"]), url)
                 and all(_offers(r, i) for i in inputs)]
-    if not matching or not (any(related(resolve(ctx, r["path"]), url) for r in roots)
+    own = bool(matching) and all(r.get("own_record") for r in matching)
+    if not matching or not (own or any(related(resolve(ctx, r["path"]), url) for r in roots)
                             or any(r in workflow for r in matching)):
         # Say what the cited step does not show, so the next proposal can drop or evidence it.
         routed = [r for r in candidates if r["method"] in (method, "ALL")
                   and planned_route(resolve(ctx, r["path"]), url)]
         unshown = [str(i.get("name"))[:40] for i in inputs if not any(_offers(r, i) for r in routed)]
         # Without those inputs the request itself would be accepted: say so, since it may carry them anyway.
-        droppable = bool(routed) and (any(related(resolve(ctx, r["path"]), url) for r in roots)
+        droppable = bool(routed) and (all(r.get("own_record") for r in routed)
+                                      or any(related(resolve(ctx, r["path"]), url) for r in roots)
                                       or any(r in workflow for r in routed))
         detail = (f": the cited step shows no {method} request to this path" if not routed
                   else ": the cited step shows no input named " + ", ".join(repr(n) for n in unshown[:3])
@@ -859,22 +884,25 @@ def derive(ctx, *, evidence_step, method, path, inputs, reason):
     if source:
         # Source paths are relative to the operator's base URL; browser links are already absolute.
         origin = {k: v for k, v in matching[0].items() if k.startswith("source_")}
+        if own:
+            origin["own_record"] = True
     else:
         origin = {"response_step": evidence_step}
     request = {"method": method, "path": path, "inputs": inputs, "evidence_step": evidence_step,
                "reason": reason, **origin}
     if not hasattr(ctx, "derived_requests"):
         ctx.derived_requests = []
-    if not original_routes(ctx):
+    if not original_routes(ctx) and not own:
         ctx.inferred_route_roots = [{"method": r["method"], "path": r["path"]} for r in roots]
     ctx.derived_requests.append(request)
     return {"accepted": True, "request": request}
 
 
 def covers(ctx, plan):
-    """Whether independently checked derivation covers this plan's route and input."""
+    """Whether independently checked derivation covers this plan's route and input. The request that creates the
+    test's own record (VER-008) covers none."""
     location = {"params": "query"}.get(plan.get("input_location"), plan.get("input_location"))
     return any(r["method"] == plan.get("method", "GET")
                and planned_route(resolve(ctx, r["path"]), resolve(ctx, plan["path"]))
                and (not location or {"location": location, "name": plan.get("input_name")} in r["inputs"])
-               for r in getattr(ctx, "derived_requests", []))
+               for r in getattr(ctx, "derived_requests", []) if not r.get("own_record"))

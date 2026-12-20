@@ -978,3 +978,115 @@ def test_safe_mode_does_not_start_a_finding_whose_registered_routes_all_write(tm
     assert _blocker(plan, safe=True, source=True, **args) is None
     (tmp_path / "server.ts").write_text(writes + "app.get('/api/Cards', payment.getPaymentMethods())\n")
     assert _blocker(plan, safe=True, source=ctx.source, **args) is None
+
+
+def stored(tmp_path, transport=lambda *a, **k: Resp(), *, safe=False, cls="xss", cwe="CWE-79"):
+    """A finding in a file that renders or evaluates stored data, whose only request shows it."""
+    ctx = context(tmp_path, transport, safe=safe)
+    ctx.plan = replace(ctx.plan, cls=cls, cwe=cwe, instance="frontend/about.component.ts:12",
+                       endpoints=(Endpoint("GET", "/about", None),))
+    return ctx
+
+
+def test_another_file_supplies_the_one_post_that_creates_the_tests_own_record(tmp_path):
+    """VER-008: a stored payload must be stored before the page that renders it can show it, and the storing
+    request is declared in a file the finding does not name. The agent reads that file and derives the POST; it is
+    sent once with the marker, backs no plan and no rendered page, and the report names it."""
+    ctx = stored(tmp_path)
+    source(ctx, "app.post('/api/Feedbacks', verify, create)\napp.get('/api/Feedbacks/:id', read)", path="server.ts")
+    derived = derive(ctx, "/api/Feedbacks", method="POST")
+    assert derived["accepted"] and derived["request"]["own_record"] and derived["request"]["source_file"] == "server.ts"
+    c = Controller(ctx)
+    write = {"method": "POST", "path": "/api/Feedbacks", "json": {"comment": "harmless <b>x</b>"}}
+    with pytest.raises(ToolError, match="must carry harmless"):          # VER-014 still decides the write
+        c.before("http_request", {"method": "POST", "path": "/api/Feedbacks", "json": {"comment": "x"}})
+    for name in ("plan_test", "browser_check"):
+        with pytest.raises(ToolError, match="no test plan and no page to render"):
+            c.before(name, {"method": "POST", "path": "/api/Feedbacks"})
+    c.before("http_request", write)
+    c.observe("http_request", write, {"status": 201})
+    assert c.own_records == ["POST /api/Feedbacks, declared in server.ts"]
+    with pytest.raises(ToolError, match="created once"):
+        c.before("http_request", {**write, "json": {"comment": "harmless again"}})
+    # One such request per finding, and it anchors nothing: the record route next to it stays underived.
+    source(ctx, "app.post('/api/Users', register)", path="server.ts")
+    with pytest.raises(ToolError, match="only the one POST"):
+        derive(ctx, "/api/Users", method="POST")
+    with pytest.raises(ToolError):
+        derive(ctx, "/api/Feedbacks/7", method="GET")
+
+
+@pytest.mark.parametrize(("text", "method", "path"), [
+    ("app.get('/api/Feedbacks', list)", "GET", "/api/Feedbacks"),                     # a read is VER-047's
+    ("app.put('/api/Feedbacks', replace)", "PUT", "/api/Feedbacks"),                  # may change what exists
+    ("app.patch('/api/Feedbacks', change)", "PATCH", "/api/Feedbacks"),
+    ("app.post('/api/Products/3/reviews', add)", "POST", "/api/Products/3/reviews"),  # names an existing record
+    ("app.post('/api/:model', add)", "POST", "/api/Feedbacks"),                       # a placeholder route
+    ("app.all('/api/Feedbacks', any)", "POST", "/api/Feedbacks"),                     # a mount, no declared POST
+])
+def test_a_request_of_another_file_that_is_no_creating_post_stays_refused(tmp_path, text, method, path):
+    ctx = stored(tmp_path)
+    source(ctx, text, path="server.ts")
+    with pytest.raises(ToolError):
+        derive(ctx, path, method=method)
+    assert not getattr(ctx, "derived_requests", [])
+
+
+def test_the_own_record_post_needs_write_permission_and_a_class_that_shows_stored_data(tmp_path):
+    """VER-008 with VER-030: safe mode derives no write, and a class whose weakness does not show where stored
+    data is rendered or evaluated gets no request from another file; an exposure finding none at all."""
+    declared = "app.post('/api/Feedbacks', verify, create)"
+    safe = stored(tmp_path, safe=True)
+    source(safe, declared, path="server.ts")
+    with pytest.raises(ToolError, match="intrusive mode"):
+        derive(safe, "/api/Feedbacks", method="POST")
+    for cls, cwe in (("access-control", "CWE-639"), ("open-redirect", "CWE-601"), ("path-traversal", "CWE-22"),
+                     ("xss", "CWE-538")):
+        ctx = stored(tmp_path, cls=cls, cwe=cwe)
+        source(ctx, declared, path="server.ts")
+        with pytest.raises(ToolError, match="not the finding's evidence"):
+            derive(ctx, "/api/Feedbacks", method="POST")
+
+
+def test_a_stored_value_another_framework_evaluates_gets_its_creating_post_too(tmp_path):
+    """The rule holds beyond one target: a Python route decorator in another file, for a finding of the injection
+    class whose stored value a template evaluates."""
+    ctx = stored(tmp_path, cls="injection", cwe="CWE-1336")
+    ctx.plan = replace(ctx.plan, instance="app/templates/profile.html:4")
+    source(ctx, "@app.post('/comments')\ndef add_comment():\n    return save(request.form['body'])\n",
+           path="app/views.py")
+    request = derive(ctx, "/comments", method="POST", inputs=[{"location": "form", "name": "body"}])["request"]
+    assert request["own_record"] and request["source_line"] == 1
+    c = Controller(ctx)
+    with pytest.raises(ToolError, match="must carry"):                   # the derived input is the one to send
+        c.before("http_request", {"method": "POST", "path": "/comments", "form": {"other": "harmless"}})
+    c.before("http_request", {"method": "POST", "path": "/comments", "form": {"body": "harmless {{7*7}}"}})
+
+
+def test_the_report_names_the_request_that_created_the_tests_own_record(tmp_path):
+    """VER-008: the plan could not show this write before the run, so the result does; the record's id, which its
+    answer returned, may then be read back without the agent declaring the read (VER-047)."""
+    sent = []
+
+    def target(method, url, headers, **kwargs):
+        sent.append((method, url.removeprefix("https://app.example.com")))
+        return Resp(201, '{"data": {"id": 9, "comment": ""}}') if method == "POST" else Resp(200, '{"id": 9}')
+
+    ctx = stored(tmp_path, target)
+    (tmp_path / "server.ts").write_text("app.post('/api/Feedbacks', verify, create)\n")
+    ctx.source = SourceReader(tmp_path)
+    actions = [
+        {"tool": "read_source", "args": {"path": "server.ts"}},
+        {"tool": "derive_request", "args": {"evidence_step": 1, "method": "POST", "path": "/api/Feedbacks",
+                                            "inputs": [], "reason": "server.ts declares the feedback POST"}},
+        {"tool": "http_request", "args": {"method": "POST", "path": "/api/Feedbacks",
+                                          "json": {"comment": "harmless <i>x</i>"}}},
+        {"tool": "http_request", "args": {"path": "/api/Feedbacks/9"}},
+        {"tool": "http_request", "args": {"path": "/api/Feedbacks/8"}},          # not this test's record: refused
+        {"verdict": {"verdict": "inconclusive", "rationale": "the stored comment is empty"}},
+    ]
+    result = AgentProbe("xss", lambda: ScriptedPlanner(actions)).run(ctx)
+    assert sent == [("POST", "/api/Feedbacks"), ("GET", "/api/Feedbacks/9")]
+    assert any(o.startswith("Own test record: created with POST /api/Feedbacks, declared in server.ts")
+               for o in result.observations)
+    assert any(o.startswith("Prerequisite read: GET /api/Feedbacks/9") for o in result.observations)
