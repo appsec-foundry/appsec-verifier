@@ -1183,6 +1183,7 @@ def _verify(args: argparse.Namespace, invocation: str | None, default_yes: bool,
         priced = show_costs and agent_info["profile"] not in SUBSCRIPTION_PROFILES  # these report no amount
         progress = RunProgress(
             detail="quiet" if args.quiet else "verbose" if args.verbose else "compact",
+            reasoning=getattr(args, "log_reasoning", False) is True,
             model=agent_info.get("model"),
             runtime=agent_info.get("runtime_name"),
             max_steps=limits.max_attempts,
@@ -1231,6 +1232,7 @@ def _verify(args: argparse.Namespace, invocation: str | None, default_yes: bool,
             safe=safe,
             read_only=read_only,
             assume_restrictions=not getattr(args, "declared_access_only", False),
+            log_reasoning=getattr(args, "log_reasoning", False) is True,
             contacted=contact,
             agent=agent_info,
             browser=browser,
@@ -2756,6 +2758,9 @@ def build_parser() -> argparse.ArgumentParser:
         epilog="Example:\n  appsec-verifier analyze-run verification")
     analysis.add_argument("directory", type=Path, help="directory containing verification.yaml")
     analysis.add_argument("--show-costs", action="store_true", help="show available model costs at API prices")
+    analysis.add_argument("--reasons", action="store_true",
+                          help="also show the recorded reasons of refused steps; they are text of the agent log and "
+                          "can name requests of the target")
 
     rn = sub.add_parser(
         "runs", help="list earlier runs, or remove them after your yes",
@@ -2992,6 +2997,12 @@ def _add_run_options(vf: argparse.ArgumentParser, *, guided: bool) -> None:
         help="replace a report already in --output (without this or --resume, such a report stops the run)",
     )
     out.add_argument(
+        "--log-reasoning",
+        action="store_true",
+        help="ask the test agent to state with each step what it concludes and why; saved in agent-log.jsonl and "
+        "shown on the console, with refused steps also shown without --verbose (more model output per step)",
+    )
+    out.add_argument(
         "--console-log",
         nargs="?",
         const="plain",
@@ -3056,7 +3067,7 @@ def _main(argv: list[str] | None) -> int:
         from .verify.analysis import analyze
 
         try:
-            print(analyze(args.directory, show_costs=args.show_costs))
+            print(analyze(args.directory, show_costs=args.show_costs, reasons=args.reasons))
         except (OSError, ValueError):
             print("Cannot analyze this directory. Check verification.yaml and its size.", file=sys.stderr)
             return EXIT_BLOCKED

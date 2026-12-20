@@ -461,6 +461,10 @@ The analysis excludes retained rows after `--resume`. It groups variants by find
 
 Agent events count only within a matching finding’s attempt interval. Overlapping intervals for the same finding make attribution ambiguous. Each further error for the same tool and identical recorded arguments in one attempt counts as a repeated failure. Explicit proposal refusals and schema errors count as rejected proposals. Tool refusals count separately. Insufficient proof feedback counts as a rejected verdict. Counts describe recorded events only. The command displays no arguments, log text or target details.
 
+Refused steps (VER-079) are listed per finding under the event counts: proposals the step contract refused, steps with invalid arguments and steps a rule of the Verifier refused, grouped by action and kind with their counts, the findings with the most refusals first and at most 40 rows. An action name is shown only in the form the Verifier's own actions have; a finding ID of another form is replaced by its position. Only with `--reasons` do the recorded reasons follow, at most three per group, the most frequent first, each cut to 200 characters and without control characters; they are log text and can name requests.
+
+During a run, `--log-reasoning` (VER-079) adds a required `reasoning` field to the step the test agent answers with and one sentence to its instructions. The Verifier trims the text, cuts it to 1,200 characters and writes it with the step to the action log and the console, for refused steps as well. It is not part of the step history, so no later model call, proof check, proof of concept or report holds it; a verdict keeps only its rationale. Without the option the field is not asked for, and one sent anyway is not kept.
+
 ## `runs` — list and remove earlier runs (VER-064)
 
 ```

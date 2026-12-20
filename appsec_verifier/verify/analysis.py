@@ -1,4 +1,4 @@
-"""Offline accounting for one saved invocation (VER-074, VER-075, VER-076)."""
+"""Offline accounting for one saved invocation (VER-074, VER-075, VER-076, VER-079)."""
 
 from __future__ import annotations
 
@@ -104,12 +104,34 @@ def _interval(row):
     return None
 
 
-def _events(path, rows):
+_REFUSAL_KINDS = {"schema": "invalid arguments", "refused": "refused by a rule", "proposal": "refused proposal"}
+_MAX_REFUSAL_ROWS, _MAX_REASONS, _REASON_CAP = 40, 3, 200
+
+
+def _refusals(refused, reasons, names):
+    """VER-079: per finding, the steps the Verifier refused, by action and kind with their counts. The recorded
+    reasons are log text and follow only with `reasons`, the most frequent first."""
+    if not refused:
+        return
+    yield "Refused steps by finding (action · kind · count)"
+    rows = 0
+    for fid, groups in sorted(refused.items(), key=lambda item: (-sum(item[1].values()), item[0])):
+        for (tool, kind), count in groups.most_common():
+            if rows >= _MAX_REFUSAL_ROWS:
+                yield "  further refused steps omitted"
+                return
+            rows += 1
+            yield f"  {names[fid]}  {tool} · {_REFUSAL_KINDS[kind]} · {count}"
+            for text, n in reasons.get((fid, tool, kind), Counter()).most_common(_MAX_REASONS):
+                yield f"    {n}× {text}"
+
+
+def _events(path, rows, reasons=False):
     """Match only unambiguous time windows. A step reset can also be a QA follow-up."""
     try:
         data = _read(path)
     except (OSError, ValueError):
-        return "Agent events unavailable"
+        return ["Agent events unavailable"]
     windows = defaultdict(list)
     for row in rows:
         if span := _interval(row):
@@ -117,7 +139,10 @@ def _events(path, rows):
     for intervals in windows.values():
         intervals.sort()
         if any(a[1] >= b[0] for a, b in zip(intervals, intervals[1:], strict=False)):
-            return "Agent events unavailable (overlapping variants)"
+            return ["Agent events unavailable (overlapping variants)"]
+    names = {fid: fid if re.fullmatch(r"[TF]-[0-9]{1,12}", fid) else f"Finding {number}"
+             for number, fid in enumerate(dict.fromkeys(row["finding_ref"]["id"] for row in rows), 1)}
+    refused, texts = defaultdict(Counter), defaultdict(Counter)
     seen = set()
     counts = Counter()
     partial = False
@@ -146,6 +171,16 @@ def _events(path, rows):
         kind = result.get("error_kind")
         if "refused" in event or kind == "schema":
             counts["rejected proposals"] += 1
+        if "refused" in event or kind in ("schema", "refused"):
+            # VER-079: an action name is shown only in the form the Verifier's own actions have.
+            name = tool if isinstance(tool, str) and re.fullmatch(r"[a-z][a-z_]{0,39}", tool) else "step"
+            group = (name, kind if kind in ("schema", "refused") else "proposal")
+            refused[event["finding"]][group] += 1
+            reason = event.get("refused") if "refused" in event else result.get("error")
+            if reasons and isinstance(reason, str) and reason:
+                text = "".join(ch if ch.isprintable() else " " for ch in reason)
+                text = " ".join(text.split())
+                texts[(event["finding"], *group)][text[:_REASON_CAP]] += 1
         if kind == "refused":
             counts["tool refusals"] += 1
         if tool == "proof_feedback" and result.get("status") == "insufficient":
@@ -159,10 +194,10 @@ def _events(path, rows):
             counts["repeated failed actions"] += int(key in seen)
             seen.add(key)
     if not matched:
-        return "Agent events unavailable (no matching records)"
+        return ["Agent events unavailable (no matching records)"]
     labels = ("repeated failed actions", "rejected proposals", "tool refusals", "rejected verdicts (proof feedback)")
-    return ("Agent events (partial)" if partial else "Agent events") + "  " + " · ".join(
-        f"{counts[k]} {k}" for k in labels)
+    return [("Agent events (partial)" if partial else "Agent events") + "  " + " · ".join(
+        f"{counts[k]} {k}" for k in labels), *_refusals(refused, texts, names)]
 
 
 def _phases(meta, show_costs):
@@ -290,7 +325,7 @@ def _summary(rows):
     yield from details
 
 
-def analyze(directory: Path, *, show_costs=False) -> str:
+def analyze(directory: Path, *, show_costs=False, reasons=False) -> str:
     doc = _report(directory / "verification.yaml")
     meta = doc["meta"]
     rows = [r for r in doc["results"] if not r.get("retained")]
@@ -300,6 +335,6 @@ def analyze(directory: Path, *, show_costs=False) -> str:
         lines.append("Interrupted")
     lines.append(f"Model calls  {meta.get('model_calls', 'unavailable')}")
     lines.extend(_phases(meta, show_costs))
-    lines.append(_events(directory / "agent-log.jsonl", rows))
+    lines.extend(_events(directory / "agent-log.jsonl", rows, reasons))
     lines.extend(_summary(rows))
     return "\n".join(lines)

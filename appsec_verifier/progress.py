@@ -1,5 +1,6 @@
 """The progress of a `verify` run on the console, in the look of AppSec Analyzer (VER-005, VER-013, VER-015,
-VER-016, VER-017, VER-024, VER-026, VER-039, VER-042, VER-046, VER-065, VER-066, VER-072, VER-073, VER-076).
+VER-016, VER-017, VER-024, VER-026, VER-039, VER-042, VER-046, VER-065, VER-066, VER-072, VER-073, VER-076,
+VER-079).
 
 Compact progress combines all variants once their shared review is complete. Its duration
 sums the time spent on that finding, including reviews and excluding unrelated work.
@@ -8,6 +9,9 @@ FINDING is the finding under test with its position among the findings that get 
 ``start`` and ``done`` for a finding's bounds, ``agent`` when an agent starts or finishes, ``·`` for an
 agent step, ``proof`` for the proof check, ``↻`` for a step the step contract refused and ``⚠`` for a
 limit that stopped the finding. A blank line sets each finding apart.
+A refused step names the action the agent attempted. With --log-reasoning (VER-079) each step also shows the
+agent's reasoning on a row of its own, a refusal's reason stands in full, and a step the Verifier refused is
+shown without --verbose as well.
 The findings of a category (VER-026) stand between lines outside the grid, unlike AppSec Analyzer's phases,
 whose bounds are grid entries, since FINDING here holds findings: before them an underlined heading,
 ``SQL injection: testing 2 findings`` with the name in bold, after them its name with the count of each result in
@@ -190,6 +194,9 @@ def _minutes(seconds: float) -> str:
         return "<1m"
     hours, minutes = divmod(int(seconds // 60), 60)
     return f"{minutes}m" if not hours else f"{hours}h{minutes:02d}m"
+
+
+_REASONING = 1200      # VER-079: the agent's reasoning and a refusal's reason in full (agent/steps.py)
 
 
 def _clip(text, limit: int = _CLIP) -> str:
@@ -449,8 +456,10 @@ class RunProgress:
     def __init__(self, stream=None, *, model: str | None = None, runtime: str | None = None,
                  max_steps: int | None = None, roles=(), source: bool = False, redact=None, timing=None,
                  spent=None, cost_limit: float = 0.0, api_prices: bool = False,
-                 live: bool | None = None, clock=time.time, env=None, out_dir=None, detail="verbose"):
+                 live: bool | None = None, clock=time.time, env=None, out_dir=None, detail="verbose",
+                 reasoning: bool = False):
         self.detail = detail
+        self.reasoning = reasoning is True     # VER-079: the run asks the agent for its reasoning
         self.effort = RunEffort()
         self._completed = set()
         self._finding_seconds = Counter()
@@ -641,6 +650,10 @@ class RunProgress:
                 self._experiment_result(head, record)
                 return
             note = _clip(record["note"]) if isinstance(record.get("note"), str) else ""
+            # VER-079: the agent's reasoning on a row of its own, and a refusal's reason in full.
+            why = ([[("why: " + _clip(record["reasoning"], _REASONING), "muted")]]
+                   if self.reasoning and isinstance(record.get("reasoning"), str) and record["reasoning"] else [])
+            full = _REASONING if self.reasoning else 160
             args = record.get("args") if isinstance(record.get("args"), dict) else {}
             action = _action(str(record["tool"]), args) if "tool" in record else ""
             # VER-017: a fallback model that answered after the chosen one refused is named in place of "model".
@@ -674,7 +687,12 @@ class RunProgress:
                     reason = "Stopped after repeated failed actions"
                 self._record("⚠", _line(head, note, action, reason, cost))
             elif record.get("refused"):
-                self._record("↻", _line(head, f"refused: {_clip(record['refused'], 160)}", cost))
+                # The step contract refused what the planner proposed; the proposal names what was attempted.
+                attempted = (_line(f"attempted: {_clip(record['proposal'], full)}")
+                             if isinstance(record.get("proposal"), str) and record["proposal"] not in ("", "{}", "null")
+                             else [])
+                self._record("↻", _line(head, f"refused: {_clip(record['refused'], full)}", cost),
+                             *([[(text, "muted") for text, *_ in attempted]] if attempted else []), *why)
             elif record.get("tool") == "technical_review":
                 # The technical QA's outcome after the agent, no step of its own (agent/loop.py); with an objection
                 # it stands beside the verdict, so its first one is shown (VER-046).
@@ -706,15 +724,17 @@ class RunProgress:
                 tool = str(record["tool"])
                 said = [("failed", "warn")] if result.get("error") else _line(*_proof_words(result))
                 first = _line(head, [(note or _DOING.get(tool, tool),), *([(" → ",), *said] if said else [])])
-                status = ([(f"error: {_clip(result['error'], 160)}",)] if result.get("error")
+                status = ([(f"error: {_clip(result['error'], full)}",)] if result.get("error")
                           else _line(*_status(result)))
                 detail = [(action,), *([(" → ",), *status] if status else [])] if tool in _DESCRIBED else status
                 tail = [(text, "muted") if not roles else (text, *roles)
                         for text, *roles in _line(detail, took, cost)]
+                # A step the Verifier refused, by its schema or its rules, is marked as one (VER-079).
+                event = "↻" if self.reasoning and result.get("error_kind") in ("refused", "schema") else "·"
                 if detail:
-                    self._record("·", first, tail, hang=len(head) + 3)
+                    self._record(event, first, tail, *why, hang=len(head) + 3)
                 else:
-                    self._record("·", _line(first, tail))
+                    self._record(event, _line(first, tail), *why)
 
     def _control(self, head: str, label: str, record: dict) -> None:
         """One control the Verifier generated and sent for the accepted plan (agent/loop.py), in the plan's block:
@@ -1260,7 +1280,8 @@ class RunProgress:
 
     def _record(self, event: str, *lines: list[tuple], role: str | None = None, hang: int = 0) -> None:
         if self.detail != "verbose" and event not in ("!", "⚠"):
-            if self.detail == "quiet" or event not in ("done", "rating", "heartbeat"):
+            shown = ("done", "rating", "heartbeat", *(("↻",) if self.reasoning else ()))   # VER-079
+            if self.detail == "quiet" or event not in shown:
                 return
         now = self._clock()
         self._write(self._row("·" if event == "heartbeat" else event, list(lines), now, role=role, hang=hang))
