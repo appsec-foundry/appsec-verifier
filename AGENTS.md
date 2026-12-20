@@ -2,7 +2,7 @@
 
 AppSec Verifier is a Python CLI that tests the findings of an AppSec Analyzer `appsec-assessment.yaml` against a running application and reports per finding whether the weakness reproduces. It is an active security test tool, so its safety controls are part of the product, not optional hardening.
 
-User-facing overview: `README.md`. User guide to commands and files: `docs/cli.md`. Detailed behaviour for maintainers and agents: `docs/specification.md`. Requirements and their VER-IDs: `requirements.md`. Internal analyses and handoffs: `docs/internal/analysis/<topic>-<YYYY-MM-DD>.md` (not packaged).
+User-facing overview: `README.md`. User guide to commands and files: `docs/cli.md`. Detailed behaviour for maintainers and agents: `docs/specification.md`. Requirements and their VER-IDs: `requirements.md`. Internal analyses and handoffs: `docs/internal/analysis/<topic>-<YYYY-MM-DD>.md` (not packaged). Running record of findings, open problems, ideas and decisions about improving the Verifier: [docs/internal/improvement-log.md](docs/internal/improvement-log.md).
 
 ## Setup and checks
 
@@ -16,6 +16,10 @@ ruff check .                # must be clean (config in pyproject.toml)
 Choose checks by what the change affects. Code, schema, data and packaging changes need `ruff check .` and the tests that cover them: the test files of the changed modules and those that import them, run as `python -m pytest -q tests/test_x.py …`. Run the whole suite once before the change is reported as done or committed. Purely editorial changes to documentation or these instructions need no pytest: check the diff, the links, and that commands and flags match `--help`. Do not repeat a passing check unless what it checks has changed. Report which checks ran and which did not; never present a failing or unexecuted check as passed.
 
 Do not run `verify`, `preflight` or the guided run against a real target, or with real model calls, to check a change. That needs an explicit request, a target the maintainer is authorised to test, and a cost limit; a request to test or verify a change is not one. `scope` and `preflight --offline` contact nothing and may be used.
+
+## Improvement log
+
+Before analysing a run, proposing an improvement or asking for a measurement, read [docs/internal/improvement-log.md](docs/internal/improvement-log.md) and use what it already answers. When a session ends with a finding, an open problem, an idea or a decision a later session would need, add it there as the file describes, and update the state of entries the work resolved or disproved. An entry approves nothing: a feature still starts with an agreed requirement.
 
 ## Requirements and features
 
