@@ -753,6 +753,117 @@ def test_no_route_is_resolved_without_a_literal_tie_to_the_findings_file(tmp_pat
     assert _resolved(ctx) == []
 
 
+ROUTER = (
+    "import { SearchComponent } from './search/search.component'\n"
+    "import { GuardService } from './guard.service'\n" + FILLER
+    + "const loadAbout = async () => {\n"
+    "  const module = await import('./about/about.component')\n"
+    "  return module.AboutComponent\n"
+    "}\n"
+    "const routes: Routes = [\n"
+    "  {\n"
+    "    path: 'about',\n"
+    "    loadComponent: async () => await loadAbout()\n"
+    "  },\n"
+    "  {\n"
+    "    path: 'search',\n"
+    "    component: SearchComponent,\n"
+    "    canActivate: [GuardService]\n"
+    "  },\n"
+    "  {\n"
+    "    path: 'shop',\n"
+    "    component: ShopComponent,\n"
+    "    children: [\n"
+    "      { path: 'find', component: SearchComponent }\n"
+    "    ]\n"
+    "  },\n"
+    "  { path: '**', component: SearchComponent }\n"
+    "]\n")
+
+
+def _page_ctx(tmp_path, instance, router, name="app/app.routing.ts", extra=None):
+    ctx = _ctx(tmp_path, lambda *a, **k: Resp())
+    ctx.plan = replace(ctx.plan, cls="xss", cwe="CWE-79", instance=instance, endpoints=())
+    component = tmp_path / instance.rsplit(":", 1)[0]
+    component.parent.mkdir(parents=True, exist_ok=True)
+    component.write_text("export class SearchComponent { }\nexport class AboutComponent { }\n"
+                         "export class GuardService { }\n")
+    (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+    (tmp_path / name).write_text(router)
+    for path, text in (extra or {}).items():
+        (tmp_path / path).write_text(text)
+    return ctx
+
+
+def test_a_page_a_client_router_registers_for_the_findings_component_supplies_its_request(tmp_path):
+    """VER-008: a finding in a page component names no request; the router file that imports the component gives
+    its page, below /# where that file turns the router to hash routes. A child route, whose path continues its
+    parent's, and a wildcard give none."""
+    hashed = ROUTER + "export const Routing = RouterModule.forRoot(routes, { useHash: true })\n"
+    ctx = _page_ctx(tmp_path, "app/search/search.component.ts:1", hashed)
+    assert _resolved(ctx) == [("GET", "/#/search", "app/app.routing.ts", 463)]
+    from appsec_verifier.agent.derivation import source_registrations
+
+    derived = source_registrations(ctx)[0]
+    assert derived["inputs"] == [] and set(derived) == {"method", "path", "inputs", "source_file", "source_line",
+                                                        "evidence_step", "reason"}
+    assert "registers this page for a component of app/search/search.component.ts" in derived["reason"]
+
+
+def test_a_route_that_only_names_a_guard_of_the_findings_file_gives_no_page(tmp_path):
+    ctx = _page_ctx(tmp_path, "app/guard.service.ts:1", ROUTER + "// { useHash: true }\n")
+    assert _resolved(ctx) == []
+
+
+def test_a_page_loaded_on_demand_and_a_router_without_hash_routes(tmp_path):
+    """A route that loads the finding's file with a literal dynamic import, here through a function of the router
+    file, gives its page too. Without a hash marker in the checkout the page is at its path."""
+    ctx = _page_ctx(tmp_path, "app/about/about.component.ts:2", ROUTER)
+    assert _resolved(ctx) == [("GET", "/about", "app/app.routing.ts", 459)]
+
+
+def test_hash_routes_another_file_of_the_checkout_turns_on(tmp_path):
+    """Angular's standalone layout keeps withHashLocation() in app.config.ts, apart from the routes."""
+    ctx = _page_ctx(tmp_path, "app/search/search.component.ts:1", ROUTER,
+                    extra={"app/app.config.ts": "provideRouter(routes, withHashLocation())\n"})
+    assert _resolved(ctx) == [("GET", "/#/search", "app/app.routing.ts", 463)]
+
+
+@pytest.mark.parametrize("router, name, expected", [
+    ("import Search from './views/Search.vue'\nconst router = createRouter({ history: createWebHashHistory(),\n"
+     "  routes: [{ path: '/find/:term', component: Search }] })\n", "src/router.ts", ("/#/find/:term", [])),
+    ("import Search from './views/Search.vue'\nconst router = createRouter({ history: createWebHistory(),\n"
+     "  routes: [{ path: '/find/:term', component: () => import('./views/Search.vue') }] })\n", "src/router.ts",
+     ("/find/:term", [{"location": "path", "name": "term"}])),
+    ("import { Search } from './views/Search'\nexport const App = () => (<Routes>\n"
+     "  <Route path=\"/find\" element={<Search />} />\n  <Route path=\"/other\" element={<Other />} />\n"
+     "</Routes>)\n", "src/App.tsx", ("/find", [])),
+])
+def test_pages_of_vue_router_and_react_router(tmp_path, router, name, expected):
+    """The cause reaches past Angular: Vue Router's route objects, also with a component loaded on demand, and
+    React Router's JSX routes. A placeholder of a page at its own path is a path input; below /# it is not."""
+    from appsec_verifier.agent.derivation import source_registrations
+
+    suffix = ".vue" if "vue" in router else ".tsx"
+    ctx = _page_ctx(tmp_path, f"src/views/Search{suffix}:1", router, name=name)
+    (tmp_path / f"src/views/Search{suffix}").write_text("export const Search = () => null\n")
+    assert [(r["method"], r["path"], r["inputs"]) for r in source_registrations(ctx)] == [("GET", *expected)]
+
+
+def test_a_resolved_page_can_be_opened_in_the_proof_browser_and_no_other(tmp_path):
+    """The controller lets a browser_check open the resolved page with a query the finding's test adds, and refuses
+    another page and the same request without the browser route."""
+    from appsec_verifier.agent.derivation import source_registrations
+
+    ctx = _page_ctx(tmp_path, "app/search/search.component.ts:1", ROUTER + "// { useHash: true }\n")
+    ctx.derived_requests = source_registrations(ctx)
+    c = Controller(ctx)
+    c.before("browser_check", {"path": "/#/search?q=marker"})
+    for refused in ({"path": "/#/administration"}, {"path": "/#/shop/find"}):
+        with pytest.raises(ToolError, match="no matching route"):
+            c.before("browser_check", refused)
+
+
 def test_a_resolved_route_is_testable_from_the_first_step_and_nothing_else_is(tmp_path):
     """The agent sends the resolved request without reading or deriving anything; another route stays refused, and
     the report names where the route came from."""

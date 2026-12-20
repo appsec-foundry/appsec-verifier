@@ -14,7 +14,9 @@ assessment names no route, a route another file registers for a handler of the
 finding's file can anchor one (`registration_routes`), but only through a literal
 import of that file and a handler name the agent read in it; a mount (`use`, `all`)
 only for the function that holds the evidenced line, since middleware is mounted
-the same way. With a source
+the same way. A client-side router registers a page for a component of the
+finding's file in the same sense (`_page_routes`): a route object or JSX route
+that names the component, giving the browser route of that page. With a source
 checkout the Verifier resolves such routes itself before the agent starts, by the
 same rule applied to whole files (`source_registrations`). For a page script
 without either, a page its file path names can supply it: the file itself, or a
@@ -97,6 +99,21 @@ _IDENT = re.compile(r"\b[A-Za-z_]\w*\b")
 # Where a registration's handler list ends: the next call on app, router or blueprint, of any method, including
 # those never derived (delete), so a route is not credited with the next registration's handler.
 _NEXT_CALL = re.compile(r"(?im)^\s*@?(?:app|router|blueprint)\.\w+\(")
+# A page a client-side router registers for a component (Angular, Vue Router, React Router): an object literal
+# without a nested object that holds `path: '…'` and names the component, or a JSX <Route path="…"> element.
+_FLAT_OBJECT = re.compile(r"\{[^{}]{0,2000}\}")
+_PAGE_PATH = re.compile(r"""\bpath\s*:\s*(['"])([A-Za-z0-9_.~:/-]{0,200})\1""")
+_PAGE_COMPONENT = re.compile(r"\b(?:component|loadComponent)\s*:")
+_NEXT_KEY = re.compile(r",\s*[A-Za-z_$][\w$]*\s*:")
+_JSX_ROUTE = re.compile(r"<Route\b")
+_JSX_PATH = re.compile(r"""\bpath=(['"])([A-Za-z0-9_.~:/-]{0,200})\1""")
+_JSX_COMPONENT = re.compile(r"\b(?:element=\{\s*<\s*|component=\{\s*)([A-Za-z_$][\w$]*)")
+_DYNAMIC_IMPORT = re.compile(r"""\bimport\(\s*['"](\.[^'"\s]{1,200})['"]\s*\)""")
+# What turns a client router to `#` routes: Angular's useHash and withHashLocation, Vue Router's hash history and
+# mode, React Router's hash routers.
+_HASH_ROUTING = re.compile(r"""\buseHash\s*:\s*true\b|\bwithHashLocation\(|\bcreateWebHashHistory\(
+                               |\bmode\s*:\s*['"]hash['"]|\bHashRouter\b|\bcreateHashRouter\(""", re.X)
+_HASH_MARKERS = ("useHash: true", "withHashLocation(", "createWebHashHistory(", "HashRouter", "createHashRouter(")
 MAX_REGISTERED = 4   # routes resolved from the source before the agent starts, within MAX_DERIVED
 _ROUTES_PER_TEXT = 1000   # registrations examined per text; a whole file is at most 1 MiB (source_reader)
 
@@ -256,6 +273,100 @@ def _named_handlers(reg_file, text, finding_file, finding_text) -> dict[str, str
             and re.search(rf"\b{re.escape(original)}\b", finding_text)}
 
 
+def _lazy_handlers(reg_file, text, finding_file) -> tuple[set[str], list[tuple[int, int]]]:
+    """Where `reg_file` loads the finding's file with a literal dynamic import (`import('./about.component')`),
+    as client routers load a page on demand: the functions that hold such an import, by name, and the spans of
+    the imports themselves. Resolution is literal and repository-relative, as for _imports_finding_file."""
+    parent = PurePosixPath(reg_file).parent
+    stem = PurePosixPath(finding_file).with_suffix("")
+    names, spans = set(), []
+    for m in list(_DYNAMIC_IMPORT.finditer(text))[:_ROUTES_PER_TEXT]:
+        target = posixpath.normpath(str(parent / m.group(1)))
+        if target == ".." or target.startswith(("../", "/")) or (PurePosixPath(target) != stem
+                                                                  and target != finding_file):
+            continue
+        spans.append(m.span())
+        names |= _enclosing(text, 1, text[:m.start()].count("\n") + 1)
+    return names, spans
+
+
+def _in_children(text: str, position: int) -> bool:
+    """Whether the nearest list that is still open at `position` is a router's `children: [`: such a route's path
+    continues its parent's, which is not resolved here."""
+    depth = 0
+    for i in range(position - 1, max(-1, position - 20000), -1):
+        if text[i] == "]":
+            depth += 1
+        elif text[i] == "[":
+            if depth == 0:
+                return bool(re.search(r"\bchildren\s*:\s*$", text[max(0, i - 40):i]))
+            depth -= 1
+    return False
+
+
+def _page_routes(reg_file, text, start_line, finding_file, named) -> list[dict]:
+    """The pages a client-side router in `text` registers for a component of the finding's file (VER-008): a route
+    object whose `component` is a name this text imports from that file, or whose `component` or `loadComponent`
+    loads that file with a literal dynamic import, directly or through a function of this text that holds one; or
+    a JSX <Route> whose element is such a name. The page is a GET of the browser: below `/#` where this text turns
+    the router to hash routes, else at the path itself. A child route, a route object that holds another object
+    and a path with a wildcard stay unresolved."""
+    lazy, spans = _lazy_handlers(reg_file, text, finding_file) if start_line == 1 else (set(), [])
+    if not named and not spans:
+        return []
+    found = []
+    for m in list(_FLAT_OBJECT.finditer(text))[:_ROUTES_PER_TEXT]:
+        body = m.group(0)
+        path, key = _PAGE_PATH.search(body), _PAGE_COMPONENT.search(body)
+        if not path or not key or _in_children(text, m.start()):
+            continue
+        value = _NEXT_KEY.split(body[key.end():], maxsplit=1)[0]
+        begin = m.start() + key.end()
+        loads = any(begin <= a and b <= begin + len(value) for a, b in spans)
+        if loads or any(name in named or name in lazy for name in _IDENT.findall(value)):
+            found.append((m.start() + path.start(), path.group(2)))     # the line that names the path
+    for m in list(_JSX_ROUTE.finditer(text))[:_ROUTES_PER_TEXT]:
+        following = _JSX_ROUTE.search(text, m.end())
+        tag = text[m.start():min(m.start() + 600, following.start() if following else len(text))]
+        path, component = _JSX_PATH.search(tag), _JSX_COMPONENT.search(tag)
+        if path and component and component.group(1) in named:
+            found.append((m.start(), path.group(2)))
+    hashed = bool(_HASH_ROUTING.search(text))
+    routes = []
+    for position, literal in sorted(found):
+        path = _normalise(literal)
+        names = dict.fromkeys(a or b or c for a, b, c in _PLACEHOLDER_NAME.findall(path))
+        # A placeholder below `#` is filled in the browser route and is no path input of the request.
+        routes.append({"method": "GET", "path": "/#" + path if hashed else path,
+                       "inputs": [] if hashed else [{"location": "path", "name": n} for n in names],
+                       "source_file": reg_file, "source_line": start_line + text[:position].count("\n"),
+                       "own": True, "page": True, "hash": hashed})
+    return routes
+
+
+def _client_pages(ctx, routes: list[dict]) -> list[dict]:
+    """Page routes as the browser requests them. Where the registering text does not turn the router to hash
+    routes, another file of the checkout may (Angular's app.config.ts): one literal search per marker decides
+    once per finding. Without a source checkout the routes stay as their file shows them."""
+    if any(r.get("page") and not r["hash"] for r in routes):
+        hashed = getattr(ctx, "hash_routing", None)
+        reader = getattr(ctx, "source", None)
+        if hashed is None and hasattr(reader, "search"):
+            from .source_reader import SourceAccessError
+
+            try:
+                hashed = any(reader.search(marker, limit=1)["matches"] for marker in _HASH_MARKERS)
+            except SourceAccessError:
+                hashed = False
+            try:
+                ctx.hash_routing = hashed
+            except AttributeError:     # a context that takes no attribute asks again
+                pass
+        routes = [{**r, "path": "/#" + r["path"], "inputs": []} if hashed and r.get("page") and not r["hash"] else r
+                  for r in routes]
+    return [{k: v for k, v in r.items() if k not in ("page", "hash")} for r in routes]
+
+
 def _enclosing(text: str, start_line: int, line: int) -> set[str]:
     """The functions the finding's evidence line belongs to, in `text`, a source window starting at `start_line`: a
     named definition on that line and each one above it whose indentation encloses it, up to the outermost."""
@@ -309,8 +420,8 @@ def registration_routes(ctx, history):
         result = h.get("result", {})
         if not reg_file or reg_file == finding_file:
             continue
-        for route in _registered(reg_file, result.get("text", ""), result.get("start_line", 1), finding_file,
-                                 finding_text, enclosing):
+        for route in _client_pages(ctx, _registered(reg_file, result.get("text", ""), result.get("start_line", 1),
+                                                    finding_file, finding_text, enclosing)):
             route.pop("own")
             if (route["method"], route["path"]) not in seen:
                 seen.add((route["method"], route["path"]))
@@ -327,9 +438,10 @@ def _registered(reg_file, text, start_line, finding_file, finding_text, enclosin
     route's own path string is not searched for names. `own` marks a route whose handler holds the evidence line."""
     aliases = _imports_finding_file(reg_file, text, finding_file)
     named = _named_handlers(reg_file, text, finding_file, finding_text)
+    # A default import binds the component itself (`import Search from './Search.vue'`).
+    routes = _page_routes(reg_file, text, start_line, finding_file, {*named, *aliases})
     if not aliases and not named:
-        return []
-    routes = []
+        return routes
     for m in list(_ROUTE.finditer(text))[:_ROUTES_PER_TEXT]:
         ends = [n.start() for n in (_ROUTE.search(text, m.end()), _NEXT_CALL.search(text, m.end())) if n]
         body = text[m.start():min(ends, default=len(text))]
@@ -368,7 +480,8 @@ def source_registrations(ctx) -> list[dict]:
     try:
         finding_text = reader.read_all(finding_file)
         python = (f"import {stem}", f"{stem} import", f".{stem} as ") if finding_file.endswith(".py") else ()
-        needles = [f"/{stem}'", f'/{stem}"', *python]
+        name = PurePosixPath(finding_file).name      # a page component may be imported with its suffix (.vue)
+        needles = list(dict.fromkeys([f"/{stem}'", f'/{stem}"', f"/{name}'", f'/{name}"', *python]))
         hits = [h for needle in needles for h in reader.search(needle, limit=40)["matches"]]
     except SourceAccessError:
         return []
@@ -382,12 +495,14 @@ def source_registrations(ctx) -> list[dict]:
             text = reader.read_all(reg_file)
         except SourceAccessError:
             continue
-        for route in _registered(reg_file, text, 1, finding_file, finding_text, enclosing):
-            if (route["method"], route["path"]) not in seen:
-                seen.add((route["method"], route["path"]))
-                routes.append({**route, "evidence_step": None,
-                               "reason": f"{reg_file}:{route['source_line']} registers it for a handler of "
-                                         f"{finding_file}"})
+        registered = _registered(reg_file, text, 1, finding_file, finding_text, enclosing)
+        pages = {id(r) for r in registered if r.get("page")}
+        for route, shown in zip(registered, _client_pages(ctx, registered), strict=True):
+            if (shown["method"], shown["path"]) not in seen:
+                seen.add((shown["method"], shown["path"]))
+                what = "registers this page for a component" if id(route) in pages else "registers it for a handler"
+                routes.append({**shown, "evidence_step": None,
+                               "reason": f"{reg_file}:{shown['source_line']} {what} of {finding_file}"})
     # The registrations of the function that holds the evidence line first, then the file's other handlers.
     routes.sort(key=lambda r: not r["own"])
     return [{k: v for k, v in r.items() if k != "own"} for r in routes[:MAX_REGISTERED]]
