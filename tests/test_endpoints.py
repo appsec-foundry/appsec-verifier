@@ -572,6 +572,19 @@ def test_the_settings_name_the_report_and_only_overwrite_replaces_it(tmp_path, m
     assert f"Report     : replaces {tmp_path / 'out' / 'verification.html'}" in capsys.readouterr().out
 
 
+def test_verify_writes_the_guide_last_and_keeps_a_readme_of_the_directorys_own(tmp_path, monkeypatch, capsys):
+    """VER-080: the guide lists the run's files; a README.md that is not the Verifier's stays, as in the Analyzer."""
+    rc, _, _, _ = _verify(tmp_path, monkeypatch)
+    guide = tmp_path / "out" / "README.md"
+    assert rc == cli.EXIT_OK and guide.read_text().startswith("---\nguide_version: ")
+    assert "- `verification.yaml`:" in guide.read_text() and "- `agent-log.jsonl`:" in guide.read_text()
+    assert f"{guide}" in capsys.readouterr().out
+    guide.write_text("# Project notes\n")
+    rc, _, _, _ = _verify(tmp_path, monkeypatch, "--overwrite")
+    assert rc == cli.EXIT_OK and guide.read_text() == "# Project notes\n"
+    assert "holds a README.md of its own" in capsys.readouterr().out
+
+
 def test_resume_and_overwrite_together_are_a_usage_error(tmp_path, monkeypatch, capsys):
     with pytest.raises(SystemExit) as stop:
         cli.main(["verify", "--assessment", "a.yaml", "--url", "http://x", "--resume", "--overwrite"])
