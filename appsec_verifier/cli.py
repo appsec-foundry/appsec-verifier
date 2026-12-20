@@ -1304,6 +1304,12 @@ def _verify(args: argparse.Namespace, invocation: str | None, default_yes: bool,
         write_text_atomically(dest, yaml.safe_dump(annotated, sort_keys=False, allow_unicode=True))
         extra.append(("Annotated", str(dest)))
         extra.append(("Annotated report", write_annotated_report(assessment, annotated, doc, out_dir)))
+    from .verify.guide import write_guide
+
+    try:            # the guide lists what is written by now, so it comes last (VER-080)
+        extra.append(("Guide", write_guide(out_dir)))
+    except OSError as exc:
+        extra.append(("Guide", f"not written ({type(exc).__name__})"))
 
     if not args.quiet or args.print_results:
         print("\n".join(_results(st, doc, plans, blocked, verbose=args.verbose, full=args.print_results,

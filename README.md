@@ -181,6 +181,7 @@ appsec-verifier verify --non-interactive --yes --profile claude \
 - `failed-findings.json`, only when the test of a finding failed: its model calls and the error.
 - `evidence/`: the recorded requests and responses of each finding (`<finding>-poc.har`), the screenshots and the evidence images. They can show target data, so check them before sharing.
 - `console.log`, with `--console-log`: what the run printed ([console output](docs/cli.md#console-output)).
+- `README.md`: a guide to the files of the run, which one to read first and which to check before sharing. A `README.md` of the directory's own stays, and the run then writes no guide.
 
 Ctrl-C stops the run and still writes the report. `--resume` continues a run that did not finish. `--annotate` also writes copies of the assessment and its HTML and Markdown reports showing the Analyzer's verification context, the available request sources and each tested finding's verdict, rating and proof of concept.
 
