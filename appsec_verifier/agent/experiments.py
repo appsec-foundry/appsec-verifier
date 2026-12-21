@@ -192,6 +192,9 @@ PLAN_SCHEMA = {
                 "concat": {"enum": ["||", "concat"]},
             },
         },
+        # VER-011: the GET that shows what a write's input left, such as a stored value a page evaluates; the
+        # Verifier sends it after each control as the same identity, and the proof reads its answers.
+        "observe_path": {"type": "string", "minLength": 1, "maxLength": 2000, "pattern": "^/"},
         # VER-053: the engine-error form; the Verifier sends a syntax-breaking and a balanced control and observes
         # whether a backend engine error results. True when present.
         "error_probe": {"const": True},
@@ -344,6 +347,19 @@ def probe_first(cwe, plan, accepted) -> str | None:
         return None
     return PROBE_FIRST
 
+
+
+_PROBE_KEYS = ("variant", "path", "method", "input_location", "input_name", "role", "baseline", "fixed", "observe_path")
+
+
+def probe_plan(plan) -> dict:
+    """VER-054: the control-character probe the Verifier runs on a declared plan's input before that plan, where
+    probe_first finds no accepted probe on the input yet: the same request, input, identity, baseline, fixed values
+    and observing GET, with error_probe."""
+    return {"kind": "boolean", "error_probe": True,
+            "hypothesis": "The Verifier's control-character probe on this input, run before the declared experiment "
+                          "(VER-054)",
+            **{k: plan[k] for k in _PROBE_KEYS if k in plan}}
 
 # Missing authentication and exposure: proven with an operator-declared resource, or the comparison without
 # credentials, compared in code, of which the model sees only the answer without credentials (VER-057,
@@ -913,6 +929,19 @@ def shows_number(body: str, value) -> bool:
     return re.search(rf"(?<!\d){re.escape(str(value))}(?!\d)", body) is not None
 
 
+def observed_by(plan) -> str | None:
+    """The observing GET's path of a plan whose input takes effect only on a later request (VER-011), or None."""
+    return (plan or {}).get("observe_path") or None
+
+
+def carrier_failed(result: dict) -> bool:
+    """Whether the request that carries a control of an observed plan stops the experiment (VER-011): no answer, or
+    an answer that refused the value (4xx) or failed (5xx). A redirect is the usual answer to a form's write, so the
+    observing GET still reads what it left."""
+    status = result.get("status")
+    return bool(result.get("error")) or not isinstance(status, int) or status >= 400
+
+
 def experiment_groups(history, cited, accepted=None):
     """The cited requests by control group of the plan that governs them (VER-011). A step's recorded result holds
     the plan redacted for the planner (VER-016), while each request is recorded as sent; a control value that
@@ -926,12 +955,26 @@ def experiment_groups(history, cited, accepted=None):
     control_map = control_values(plan)
     groups = {k: [] for k in control_map}
     signatures = set()
-    for n in cited:
+    reader = observed_by(plan)
+    carried = None   # under an observed plan: (step, group) of the control whose observing GET comes next
+    for n in sorted(cited) if reader else cited:
         if n <= start:
             return shown, {}, (f"proof must be collected after the declared plan (VER-011): step {n} precedes the "
                                f"plan in step {start} and must be repeated")
         h = history[n - 1]
         args, result = h.get("args", {}), h.get("result", {})
+        if reader and args.get("observing"):
+            # VER-011: the observing GET's answer is the control's observation; it must directly follow the request
+            # that carried that control, as the Verifier sends it.
+            if (h.get("tool") != "http_request" or args.get("path") != reader
+                    or (args.get("method") or "GET").upper() != "GET" or carried is None or carried[0] != n - 1):
+                return shown, {}, (f"step {n} is no observing GET of {reader} right after its control; cite the "
+                                   "experiment's steps as the Verifier sent them")
+            if not isinstance(result.get("status"), int):
+                return shown, {}, f"proof needs answered target requests; step {n} is none"
+            groups[carried[1]].append((n, result))
+            carried = None
+            continue
         if h.get("tool") != "http_request" or not isinstance(result.get("status"), int):
             return shown, {}, f"proof needs answered target requests; step {n} is none"
         if not planned_route(plan["path"], args.get("path") or "") or (
@@ -955,6 +998,9 @@ def experiment_groups(history, cited, accepted=None):
         bucket = next((k for k, v in control_map.items() if token(value) == token(v)), None)
         if bucket is None:
             return shown, {}, f"a cited request did not use a declared control value: step {n}"
+        if reader:
+            carried = (n, bucket)   # observed by the GET that follows; its own answer proves nothing
+            continue
         groups[bucket].append((n, result))
     if len(signatures) != 1:
         return shown, {}, "only the declared input may change; identity and other inputs must stay fixed"
@@ -1212,7 +1258,8 @@ def stopped_control(ctx, plan, history, steps) -> dict | None:
         return None
     last = max(steps)
     result = history[last - 1].get("result") or {}
-    if control_failed(plan, result):
+    carrier = observed_by(plan) and (history[last - 1].get("args") or {}).get("observing") is None
+    if carrier_failed(result) if carrier else control_failed(plan, result):
         status = result.get("status")
         kind = ("no-answer" if result.get("error") or not isinstance(status, int)
                 else "server-error" if status >= 500 else "redirect" if 300 <= status < 400

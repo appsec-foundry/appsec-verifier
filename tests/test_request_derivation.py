@@ -1100,6 +1100,36 @@ def test_a_request_that_creates_no_own_record_still_needs_evidence_for_its_body_
         derive(ctx, "/api/Products", method="POST", inputs=[{"location": "json", "name": "description"}])
 
 
+def test_a_refusal_for_a_handler_file_names_where_another_file_registers_the_request(tmp_path):
+    """As for T-050 in a Django project: the finding's file holds the view, the URL configuration registers it. A
+    derivation that cites the view is refused with the registering line, which then supplies the request; without
+    a registration, or for another method, the refusal names none."""
+    (tmp_path / "shop").mkdir()
+    view = "def search(request):\n    return run(\"SELECT * FROM p WHERE n = '%s'\" % request.GET['q'])\n"
+    (tmp_path / "shop" / "views.py").write_text(view)
+    (tmp_path / "shop" / "urls.py").write_text("from . import views\n\nurlpatterns = [\n"
+                                                "    path('search/', views.search),\n]\n")
+    ctx = context(tmp_path)
+    ctx.plan = replace(ctx.plan, cls="injection", cwe="CWE-89", instance="shop/views.py:2",
+                       endpoints=(Endpoint("GET", "/search/", None),))
+    ctx.source = SourceReader(tmp_path)
+    source(ctx, view, path="shop/views.py")
+    with pytest.raises(ToolError, match=r"shows no GET request to this path; shop/urls\.py:4 registers this GET "
+                                        r"request for a handler of shop/views\.py"):
+        derive(ctx, "/search/")
+    with pytest.raises(ToolError) as refused:
+        derive(ctx, "/search/", method="POST")
+    assert "registers" not in str(refused.value)
+    ctx.agent_history.append({"tool": "read_source", "args": {"path": "shop/urls.py"},
+                              "result": {"text": (tmp_path / "shop" / "urls.py").read_text(), "start_line": 1}})
+    assert derive(ctx, "/search/", evidence_step=2)["accepted"]
+    (tmp_path / "shop" / "urls.py").write_text("urlpatterns = []\n")
+    ctx.derived_requests = []
+    with pytest.raises(ToolError) as refused:
+        derive(ctx, "/search/")
+    assert "registers" not in str(refused.value)
+
+
 def test_the_report_names_the_request_that_created_the_tests_own_record(tmp_path):
     """VER-008: the plan could not show this write before the run, so the result does; the record's id, which its
     answer returned, may then be read back without the agent declaring the read (VER-047)."""

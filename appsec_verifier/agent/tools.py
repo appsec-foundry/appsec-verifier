@@ -54,6 +54,8 @@ injection experiment, http_request reports only the `engine_error` class and
 withholds the response body from the model, the recorded body and the hash; the
 error text stays in the owner-only proof of concept (VER-053, VER-016). The name
 test of code evaluation does the same with its `name_error` class (VER-066).
+A write experiment may name an observing GET (`observe_path`): the Verifier sends
+it after each control as the same identity, and only the Verifier can (VER-011).
 """
 
 from __future__ import annotations
@@ -250,6 +252,51 @@ def _strings(value):
             yield from _strings(v)
 
 
+def unmarked_controls(plan, marker: str, test_resources=()) -> list[str]:
+    """VER-014: the generated controls of a write plan whose request would carry no finding marker, by control name;
+    values the agent chose are never sent on a write, so they are not counted here (VER-011).
+    A write carries the marker in its path or a value, and every control shares the plan's path and fixed values, so
+    one of those suffices. [] for a read, a finding without a marker, or an operator-declared test resource, whose
+    writes are exempt; the controller checks each request again when it is sent."""
+    if not marker or plan.get("method", "GET") in SAFE_METHODS or agent_controls(plan) or any(
+            r.get("method", "GET") == plan.get("method") for r in test_resources):
+        return []
+    if any(marker in v for v in (plan.get("path") or "", *_strings(plan.get("fixed") or {})) if isinstance(v, str)):
+        return []
+    return [name for name, value in control_values(plan).items()
+            if not any(marker in v for v in _strings(value) if isinstance(v, str))]
+
+
+def template_problems(plan, marker: str, test_resources=(), cwe: str = "") -> list[str]:
+    """What the controls of a templated injection plan (expression, SQL, LDAP, JavaScript predicate) cannot be
+    generated from, as the generators say it, and, on a write, that neither the path, the fixed values nor any
+    template carries the finding marker, which every generated control keeps (VER-011, VER-014). Told with the
+    plan's other refusals, so one revision fixes them all; nothing is generated or sent here. A command-injection
+    write gets its marker from the Verifier, so it is not named there."""
+    from .experiments import expression_controls, js_controls, ldap_controls, sql_controls
+
+    forms = [("expression_template", expression_controls), ("js_predicate_template", js_controls),
+             ("predicate_template", ldap_controls)]
+    if not plan.get("predicate_template"):
+        forms.append(("sql_template", sql_controls))
+    problems, templates = [], [plan[key] for key, _ in forms if plan.get(key)]
+    for key, generate in forms:
+        if plan.get(key):
+            try:
+                generate(plan)
+            except ValueError as exc:
+                problems.append(str(exc))
+            except (KeyError, TypeError, IndexError):
+                pass        # what else is missing is named by the check that needs it
+    if (marker and templates and cwe != "CWE-78" and plan.get("method", "GET") not in SAFE_METHODS
+            and not any(r.get("method", "GET") == plan.get("method") for r in test_resources)
+            and not any(marker in v for v in (plan.get("path") or "", *_strings(plan.get("fixed") or {}),
+                                              *_strings(templates)) if isinstance(v, str))):
+        problems.append(f"on a write every control must carry the finding marker {marker} (VER-014): put it in a "
+                        "fixed field of the request, or in the template outside the placeholder")
+    return problems
+
+
 def _decoded(value: str) -> str:
     for _ in range(3):
         plain = unquote(value)
@@ -404,6 +451,8 @@ class AgentTools:
                 needs_writes.append(f"{plan.get('method')} {plan.get('path')}, each control twice")
         if problem := observation_problem(plan):
             problems.append(problem)
+        if plan.get("observe_path") is not None and (problem := self._observing_problem(plan)):
+            problems.append(problem)
         if plan.get("fixed") and not (plan["kind"] == "access-control" and plan.get("signed_in")):
             # A comparison without credentials (VER-057) takes its query inputs from fixed; checked below.
             cwe = getattr(self.ctx.plan, "cwe", "")
@@ -424,8 +473,11 @@ class AgentTools:
                        "This finding's CWE has no generated controls through this input; omit fixed"))
             elif plan.get("input_name") in (plan["fixed"].get(plan.get("input_location")) or {}):
                 problems.append("fixed must not set the injected input; the generated controls supply it")
-        if problems:
-            raise ToolError("; ".join(problems))
+        templated = self.template_problems(plan)
+        if problems or any("finding marker" not in p for p in templated):
+            # With another refusal, the template's and the marker's are named too; alone, the marker is named after
+            # the controls are generated, with the controls that lack it.
+            raise ToolError("; ".join(dict.fromkeys(problems + templated)))
         from .experiments import (
             callback_controls,
             error_controls,
@@ -786,7 +838,16 @@ class AgentTools:
                         "control_path": comparison_path(plan["path"], "vrf" + secrets.token_hex(8))}
         # VER-054: on an input the engine-error form covers, the probe is the first experiment; nothing was sent or
         # asked of the operator for the refused plan.
-        if gate := probe_first(getattr(self.ctx.plan, "cwe", ""), plan, getattr(self.ctx, "accepted_plans", None)):
+        gate = probe_first(getattr(self.ctx.plan, "cwe", ""), plan, getattr(self.ctx, "accepted_plans", None))
+        part = (getattr(self.ctx, "marker", None) or ("",))[0]
+        resources = [r for r in self.ctx.scope.get("test_resources", []) if r.get("finding_id") == self.ctx.plan.id]
+        if unmarked := unmarked_controls(plan, part, resources):
+            # VER-014: every control would be refused when sent; say so before the plan is accepted, together with
+            # the probe reminder where both apply, so one revision settles both.
+            gate = ((f"{gate}; also, " if gate else "") + f"on a write every control must carry the finding marker "
+                    f"{part} (VER-014), and the generated controls {', '.join(unmarked[:4])} would not: put it in a "
+                    "fixed field of the request, or in the template outside the placeholder")
+        if gate:
             raise ToolError(gate)
         if needs_writes and not self._may_write(needs_writes, plan.get("owner") or plan.get("role") or ""):
             next_step = refused_write(self.ctx, plan.get("method", "GET"), urlsplit(plan.get("path") or "/").path)
@@ -820,6 +881,12 @@ class AgentTools:
                          "of this finding with a recorded response")
         if variant_note:
             notes.append(variant_note)
+        for request in getattr(self.ctx, "derived_requests", []):
+            # VER-008: the plan shows where a write the Verifier derived for it came from.
+            if (request.get("for_plan") and not request.get("shown") and request["method"] == plan.get("method")
+                    and planned_route(request["path"], plan["path"])):
+                notes.append(f"{request['method']} {request['path']} derived by the Verifier: {request['reason']}")
+                request["shown"] = True
         if needs_writes:
             notes.append("the operator allowed write requests for this finding (VER-052); every write carries the "
                          "finding's marker and creates, never changes what may belong to someone else (VER-014)")
@@ -832,6 +899,33 @@ class AgentTools:
             **({"second_marker": plan["second_marker"]} if plan.get("second_marker") else {}),
             **({"note": "; ".join(notes)} if notes else {}),
         }
+
+    def template_problems(self, plan) -> list[str]:
+        """template_problems for this finding's marker, test resources and CWE."""
+        part = (getattr(self.ctx, "marker", None) or ("",))[0]
+        resources = [r for r in self.ctx.scope.get("test_resources", []) if r.get("finding_id") == self.ctx.plan.id]
+        return template_problems(plan, part, resources, getattr(self.ctx.plan, "cwe", "") or "")
+
+    def _observing_problem(self, plan) -> str | None:
+        """VER-011: why a plan's observing GET is not one the Verifier may send after each control, or None. It
+        reads what the write's input left, so it belongs to a boolean injection experiment on a write whose
+        controls the Verifier generates, and it is one concrete GET path within the scope on the target origin."""
+        reader = plan["observe_path"]
+        if (self.ctx.plan.cls != "injection" or plan["kind"] != "boolean"
+                or plan.get("method", "GET") in SAFE_METHODS or plan.get("auth_artifact") or plan.get("oob_template")
+                or not generates_controls(plan)):
+            return ("observe_path names the GET that shows what a write's input left; it applies to a boolean "
+                    "injection experiment on a write (POST, PUT, PATCH) whose controls the Verifier generates, "
+                    "without auth_artifact or oob_template")
+        if "?" in reader or "#" in reader or any(_PLACEHOLDER.fullmatch(s) for s in reader.split("/")):
+            return "observe_path is one concrete GET path, such as /profile, without query, fragment or placeholder"
+        url = self.ctx.target_base.rstrip("/") + "/" + reader.lstrip("/")
+        decision = self.ctx.guard.authorize(url, "target")
+        if not decision.allowed:
+            return f"observe_path is out of scope: {decision.reason}"
+        if not same_origin(url, self.ctx.target_base):
+            return "observe_path must stay on the target origin"
+        return None
 
     def next_candidate(self):
         """The next candidate template of the accepted plan, declared and checked like the first (VER-011), as
@@ -914,14 +1008,25 @@ class AgentTools:
             for _ in range(1 if plan.get("auth_artifact") else 2)
             for value in control_values(plan).values()
         ]
+        if plan.get("observe_path"):
+            # VER-011: right after each control, the GET that shows what it left, as the same identity; each names
+            # the control it reads, so the repetition allowance counts it as its own request.
+            labels = self.control_labels(observed=False)
+            requests = [r for position, request in enumerate(requests) for r in (
+                request, {"method": "GET", "path": plan["observe_path"],
+                          **({"role": request["role"]} if request.get("role") else {}),
+                          "observing": labels[position] if position < len(labels) else str(position)})]
         if write:
             self._controls_sent.add(token(plan))
         return requests
 
-    def control_labels(self) -> list[str]:
+    def control_labels(self, *, observed: bool = True) -> list[str]:
         """What each request of experiment_requests is, in its order, for the console and the action log: the
-        comparison's three reads, or each generated control by its group and its round, such as `true #1`."""
+        comparison's three reads, or each generated control by its group and its round, such as `true #1`, and
+        under an observing GET (VER-011) that GET after each, such as `true #1, read`."""
         plan = getattr(self, "_experiment", {})
+        if observed and plan.get("observe_path"):
+            return [label for name in self.control_labels(observed=False) for label in (name, f"{name}, read")]
         if plan.get("exposure"):
             return ["anonymous #1", "anonymous #2", "neighbouring path"]
         if plan.get("kind") == "access-control" and plan.get("compare"):
@@ -1289,6 +1394,7 @@ class AgentTools:
         path_inputs: dict | None = None,
         prerequisite: bool = False,
         comparison: bool = False,
+        observing: str | None = None,
     ) -> dict:
         # `prerequisite` (VER-047) is read by the controller to authorise a harmless read the finding's own
         # request needs but the assessment never names; the request itself is sent and recorded normally.
@@ -1304,6 +1410,14 @@ class AgentTools:
                     and (path, role or None) in (*((plan["path"], r) for r in roles), (plan["path"], None),
                                                  (plan.get("control_path"), None))):
                 raise ToolError("a comparison request must be one the accepted comparison sends (VER-057)")
+        # `observing` (VER-011) marks the GET an accepted experiment reads after each control, which likewise only
+        # the Verifier sends.
+        if observing is not None:
+            plan = getattr(self, "_experiment", None) or {}
+            if not (plan.get("observe_path") and m == "GET" and path == plan["observe_path"] and not params
+                    and json is None and form is None and path_inputs is None):
+                raise ToolError("an observing request is the GET the accepted experiment names in observe_path "
+                                "(VER-011)")
         # VER-057: what anyone can read, the answer without credentials to the finding's path, is kept and shown.
         exposed = bool(comparison) and not role and path == (getattr(self, "_experiment", None) or {}).get("path")
         original_path = path

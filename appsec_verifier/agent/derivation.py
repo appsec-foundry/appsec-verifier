@@ -25,7 +25,12 @@ framework syntax or relationships stay unresolved. One request per finding may c
 from a source file outside these relations: the POST that creates the test's own
 record, for a finding whose weakness shows where stored data is rendered or
 evaluated (`own_record_request`); it may name body fields its declaration does not show, such as
-the record model's. It anchors nothing and backs no test plan. No
+the record model's. It anchors nothing and backs no test plan, except an injection plan
+with an observing GET, which may carry its controls in it (VER-011); the file that declares it
+may also register the finding's handlers. A plan that names such a POST before it is derived gets it derived by
+the Verifier from a file of the checkout that declares it (`derive_for_plan`), by the same declaration rule and
+without prefixes. A derivation refused because the cited file shows no such request names
+the file that registers it for a handler of the cited file, found by the rule of `source_registrations`. No
 request is sent here.
 """
 
@@ -122,6 +127,7 @@ _HASH_MARKERS = ("useHash: true", "withHashLocation(", "createWebHashHistory(", 
 OWN_RECORD_CLASSES = ("xss", "injection")   # weaknesses that show where stored data is rendered or evaluated
 MAX_REGISTERED = 4   # routes resolved from the source before the agent starts, within MAX_DERIVED
 _ROUTES_PER_TEXT = 1000   # registrations examined per text; a whole file is at most 1 MiB (source_reader)
+_SEARCH_FILES = 12   # files read to find the declaration of a plan's write (derive_for_plan)
 
 
 def resolve(ctx, path):
@@ -480,6 +486,49 @@ def _registered(reg_file, text, start_line, finding_file, finding_text, enclosin
     return routes
 
 
+def _importing_files(reader, file) -> list[str]:
+    """The other files of the checkout whose lines end an import of `file`'s module name (`/payment'`), or for a
+    Python module import it (`import views`, `views import`, `.views as`); found by the source reader's search, under
+    its confinement. Raises SourceAccessError as the reader does."""
+    stem = PurePosixPath(file).stem
+    python = (f"import {stem}", f"{stem} import", f".{stem} as ") if file.endswith(".py") else ()
+    name = PurePosixPath(file).name      # a page component may be imported with its suffix (.vue)
+    needles = list(dict.fromkeys([f"/{stem}'", f'/{stem}"', f"/{name}'", f'/{name}"', *python]))
+    hits = [h for needle in needles for h in reader.search(needle, limit=40)["matches"]]
+    return [f for f in dict.fromkeys(h["path"].replace("\\", "/") for h in hits) if f != file]
+
+
+def _registering_hint(ctx, file, method, url) -> str:
+    """For a derivation refused because the cited source file shows no `method` request to `url`: where another
+    file of the checkout registers that request for a handler `file` defines, by the rule of source_registrations
+    without mounts, so the agent reads and cites that registration next; '' where none is found or the run has no
+    source checkout. A hint only: the cited registration is checked as any other source step."""
+    reader = getattr(ctx, "source", None)
+    if reader is None or not file:
+        return ""
+    from .source_reader import SourceAccessError
+
+    try:
+        text = reader.read_all(file)
+        importing = _importing_files(reader, file)
+    except SourceAccessError:
+        return ""
+    found = []
+    for reg_file in importing:
+        try:
+            registered = _registered(reg_file, reader.read_all(reg_file), 1, file, text)
+        except SourceAccessError:
+            continue
+        found += [f"{reg_file}:{r['source_line']}" for r in registered if not r.get("page")
+                  and r["method"] == method and planned_route(resolve(ctx, r["path"]), url)]
+        if len(found) >= 2:
+            break
+    if not found:
+        return ""
+    return (f"; {' and '.join(found[:2])} registers this {method} request for a handler of {file}: read it with "
+            "read_source around_line and cite that step")
+
+
 def source_registrations(ctx) -> list[dict]:
     """With a source checkout and no route in the assessment, the routes other files register for a handler of
     the finding's file, resolved in code before the agent starts (VER-008): the rule of registration_routes
@@ -493,21 +542,15 @@ def source_registrations(ctx) -> list[dict]:
         return []
     from .source_reader import SourceAccessError
 
-    stem = PurePosixPath(finding_file).stem
     try:
         finding_text = reader.read_all(finding_file)
-        python = (f"import {stem}", f"{stem} import", f".{stem} as ") if finding_file.endswith(".py") else ()
-        name = PurePosixPath(finding_file).name      # a page component may be imported with its suffix (.vue)
-        needles = list(dict.fromkeys([f"/{stem}'", f'/{stem}"', f"/{name}'", f'/{name}"', *python]))
-        hits = [h for needle in needles for h in reader.search(needle, limit=40)["matches"]]
+        importing = _importing_files(reader, finding_file)
     except SourceAccessError:
         return []
     line = _evidence_line(ctx)
     enclosing = _enclosing(finding_text, 1, line) if line is not None else set()
     routes, seen = [], set()
-    for reg_file in dict.fromkeys(h["path"].replace("\\", "/") for h in hits):
-        if reg_file == finding_file:
-            continue
+    for reg_file in importing:
         try:
             text = reader.read_all(reg_file)
         except SourceAccessError:
@@ -772,8 +815,12 @@ def _source_candidates(ctx, history, h, method=None, url=None):
         # URLs differ. No transitive expansion through other source functions or application links.
         if enclosing & _enclosing(text, start, candidate["source_line"]):
             candidate["workflow_source"] = True
-    return (list(registrations) + _declared(history, path, text, start) + clients
-            + _included_pages(ctx, history, path))
+    declared = _declared(history, path, text, start)
+    # VER-008: a file outside the finding's that also registers its handlers may still declare the own-record POST,
+    # whichever of the two files the agent read first; derive prefers the plain candidate where both match.
+    own = ([{**c, "own_record": True} for c in declared if c["method"] == "POST" and not c["placeholders"]]
+           if url is not None and path != file and own_record_request(ctx, method, url) else [])
+    return list(registrations) + declared + own + clients + _included_pages(ctx, history, path)
 
 
 def _included_pages(ctx, history, path):
@@ -813,14 +860,11 @@ def _included_pages(ctx, history, path):
     return []
 
 
-def derive(ctx, *, evidence_step, method, path, inputs, reason):
-    """Validate a proposal against recorded evidence, not model-provided quotes."""
-    history = getattr(ctx, "agent_history", [])
-    if type(evidence_step) is not int or not 1 <= evidence_step <= len(history):
-        raise ValueError("cite a recorded source or HTTP step of this finding")
+def _admissible(ctx, method, url):
+    """The checks every derived request passes, whatever its evidence: the finding's allowance, the authorised
+    target, and write permission (VER-008, VER-052). Raises ValueError with the reason."""
     if len(getattr(ctx, "derived_requests", [])) >= MAX_DERIVED:
         raise ValueError("the finding's derived-request allowance is exhausted")
-    url = resolve(ctx, path)
     if not same_origin(url, ctx.target_base) or not ctx.guard.authorize(url, "target").allowed:
         raise ValueError("derived request is outside the authorised target")
     if method not in SAFE_METHODS and (ctx.safe or ctx.read_only or ctx.scope.get("allow_state_change") is False):
@@ -829,6 +873,73 @@ def derive(ctx, *, evidence_step, method, path, inputs, reason):
         if getattr(ctx, "ask_writes", None) is None or ctx.scope.get("allow_state_change") is False:
             raise ValueError("derived writes need intrusive mode and state-change permission; "
                              + refused_write(ctx, method, urlsplit(url).path or "/"))
+
+
+def _declaring(ctx, method, url) -> dict | None:
+    """The first declaration of the checkout, by file and line, of a `method` request to `url` with no placeholder:
+    a line holding the URL's path literally that the declaration rule of derive() reads as that request. No prefix
+    or mount is joined, so a route declared below one is not found. Candidate files come from the source reader's
+    search, under its confinement and bounds; None where none declares it."""
+    reader = getattr(ctx, "source", None)
+    literal = urlsplit(url).path.rstrip("/") or "/"
+    if reader is None or len(literal) < 3:
+        return None
+    from .source_reader import SourceAccessError
+
+    try:
+        hits = reader.search(literal, limit=40, file_limit=_SEARCH_FILES)
+    except SourceAccessError:
+        return None
+    files = list(dict.fromkeys([m["path"] for m in hits["matches"]]
+                               + [e["path"] for e in hits.get("more_files", []) if not e["path"].endswith("/")]))
+    found = []
+    for file in files[:_SEARCH_FILES]:
+        try:
+            text = reader.read_all(file)
+        except SourceAccessError:
+            continue
+        for number, line in enumerate(text.split("\n"), 1):
+            if literal.lower() not in line.lower():
+                continue
+            found += [{"source_file": file.replace("\\", "/"), "source_line": d["line"]}
+                      for d in _declarations(line, number) if d["method"] == method
+                      and not _PLACEHOLDER_NAME.search(_normalise(d["literal"]))
+                      and planned_route(resolve(ctx, _normalise(d["literal"])), url)]
+    return min(found, key=lambda f: (f["source_file"], f["source_line"])) if found else None
+
+
+def derive_for_plan(ctx, *, method, path, inputs) -> dict | None:
+    """VER-008: the write a plan names that the finding has not derived yet, derived by the Verifier where the
+    source checkout declares it and it is the request that creates the test's own record or stores a value in the
+    test identity's own account (own_record_request): what derive() accepts when the agent cites that file, without
+    the steps of reading and citing it. Only body fields, which the own-record request may name without evidence
+    (_own_body_field). Returns the derived request, or None where the plan's write is no such request or no file
+    declares it, so the plan is refused as before; raises ValueError where the request itself is refused
+    (allowance, scope, write permission)."""
+    url = resolve(ctx, path)
+    if (getattr(ctx, "source", None) is None or not own_record_request(ctx, method, url) or not inputs
+            or any(i.get("location") not in ("json", "form") for i in inputs)):
+        return None
+    _admissible(ctx, method, url)
+    origin = _declaring(ctx, method, url)
+    if origin is None:
+        return None
+    request = {"method": method, "path": path, "inputs": inputs, "evidence_step": None, "for_plan": True,
+               "reason": f"{origin['source_file']}:{origin['source_line']} declares it; derived by the Verifier for "
+                         "the plan that names it (VER-008)", **origin, "own_record": True}
+    if not hasattr(ctx, "derived_requests"):
+        ctx.derived_requests = []
+    ctx.derived_requests.append(request)
+    return request
+
+
+def derive(ctx, *, evidence_step, method, path, inputs, reason):
+    """Validate a proposal against recorded evidence, not model-provided quotes."""
+    history = getattr(ctx, "agent_history", [])
+    if type(evidence_step) is not int or not 1 <= evidence_step <= len(history):
+        raise ValueError("cite a recorded source or HTTP step of this finding")
+    url = resolve(ctx, path)
+    _admissible(ctx, method, url)
     h = history[evidence_step - 1]
     if h.get("result", {}).get("error"):
         raise ValueError("a failed action supplies no request evidence")
@@ -889,6 +1000,9 @@ def derive(ctx, *, evidence_step, method, path, inputs, reason):
                      "fields its derivation does not name" if droppable else "") if unshown
                   else ": no single form, link or declaration of the cited step carries these inputs together"
                   if not matching else "")      # a matching request that is not related to the finding's own
+        if not routed and source:
+            # A handler file declares no route; the file that registers its handler does (VER-008).
+            detail += _registering_hint(ctx, h["args"].get("path"), method, url)
         raise ValueError(_hinted("request or inputs lack recorded evidence for the finding's original resource"
                                  + detail, ctx, history))
     if source:
@@ -910,9 +1024,11 @@ def derive(ctx, *, evidence_step, method, path, inputs, reason):
 
 def covers(ctx, plan):
     """Whether independently checked derivation covers this plan's route and input. The request that creates the
-    test's own record (VER-008) covers none."""
+    test's own record (VER-008) covers none, except an injection plan with an observing GET, which may carry its
+    controls in it (VER-011)."""
     location = {"params": "query"}.get(plan.get("input_location"), plan.get("input_location"))
     return any(r["method"] == plan.get("method", "GET")
                and planned_route(resolve(ctx, r["path"]), resolve(ctx, plan["path"]))
                and (not location or {"location": location, "name": plan.get("input_name")} in r["inputs"])
-               for r in getattr(ctx, "derived_requests", []) if not r.get("own_record"))
+               for r in getattr(ctx, "derived_requests", [])
+               if not r.get("own_record") or plan.get("observe_path") and getattr(ctx.plan, "cls", None) == "injection")

@@ -320,10 +320,14 @@ def _text(e: dict) -> str:
     return e["response"]["content"].get("text") or ""
 
 
-def _focus(ctx, shown: list[dict], e: dict) -> int:
-    """Where the decisive part of a response begins: the marker file's content,
+def _focus(ctx, shown: list[dict], e: dict, history: list[dict] | None = None, n: int | None = None) -> int:
+    """Where the decisive part of a response begins: with the step's history and number, where the proof check reads
+    its observation (`_proof_observation`), such as a computed result; else the marker file's content,
     the XSS marker, the earliest place where an injection answer differs from another (`_answer_difference`), or 0."""
     text, cls = _text(e), getattr(ctx.plan, "cls", None)
+    seen = _proof_observation(ctx, history, n, e) if history is not None and type(n) is int else None
+    if seen and seen[2] and (at := _located(text, seen[2])) >= 0:
+        return at
     needle = None
     if cls == "path-traversal":
         needle = ((getattr(ctx, "scope", None) or {}).get("marker_file") or {}).get("content")
@@ -557,7 +561,7 @@ def step_roles(ctx, history: list[dict], shown: list[tuple[int, dict]]) -> dict[
     refused), `attack`, or `effect` (the owner's read after another account's change). Only the latest accepted
     test plan, the declared test resource and the finding's markers decide; a step they do not place gets no
     role, nothing is guessed (VER-035)."""
-    from ..agent.experiments import existing_collection, latest_plan, normal_roles, token
+    from ..agent.experiments import existing_collection, latest_plan, normal_roles, observed_by, token
 
     cls, marker = getattr(ctx.plan, "cls", None), getattr(ctx, "marker", None) or ("", "")
     _, plan = latest_plan(history)
@@ -588,14 +592,18 @@ def step_roles(ctx, history: list[dict], shown: list[tuple[int, dict]]) -> dict[
                 elif token(sent) == token(entry["known"]):
                     roles[n] = ("control", f"known name {entry['name']!r}")
     elif cls == "injection" and plan.get("kind") in ("boolean", "timing") and plan.get("input_name"):
+        reader = observed_by(plan)
         for n, _ in shown:
-            sent = _sink(plan, args[n])
+            # VER-011: an observing GET shows the control of the request right before it, which it reads back.
+            read_back = bool(reader) and args[n].get("observing") is not None
+            sent = _sink(plan, ((history[n - 2].get("args") or {}) if n >= 2 else {}) if read_back else args[n])
             group = next((k for k in _EXPERIMENT_ROLES if k in plan and sent is not _MISSING
                           and token(sent) == token(plan[k])), None)
             if group == "positive" and plan["kind"] == "timing":
                 roles[n] = ("attack", "delay condition")
             elif group:
-                roles[n] = _EXPERIMENT_ROLES[group]
+                kind, label = _EXPERIMENT_ROLES[group]
+                roles[n] = (kind, f"{label}, read with {reader}") if read_back else (kind, label)
     elif cls == "access-control" and plan.get("kind") == "access-control":
         role = {n: a.get("role") or None for n, a in args.items()}
         method = {n: (a.get("method") or "GET").upper() for n, a in args.items()}
@@ -1150,7 +1158,7 @@ def _report_body(ctx, e, body, marks) -> str:
 
 def _report_excerpts(ctx, history, n, entry, shown, highlight, har_path, roles=None):
     req, res, lines, facts = _exchange_marks(ctx, history, n, entry, shown, highlight)
-    response = _raw_response(entry, _focus(ctx, [e for _, e in shown], entry), har_path)
+    response = _raw_response(entry, _focus(ctx, [e for _, e in shown], entry, history, n), har_path)
     headers, _, body = response.partition("\n\n")
     kept = [line for i, line in enumerate(headers.splitlines())
             if i == 0 or line.lower().startswith(("content-type:", "location:", "www-authenticate:", "set-cookie:"))]
@@ -1279,7 +1287,7 @@ def _proof_observation(ctx, history: list[dict], n: int, e: dict) -> tuple[str, 
     the answer shows it or None), or None where the proof compares answers instead. The returned-marker form
     (VER-053) reads the step's own generated marker from its recorded answer, the others what the code recorded
     in the step's result; the engine error and the marker are located for a frame."""
-    from ..agent.experiments import latest_plan, name_failed, token
+    from ..agent.experiments import latest_plan, name_failed, observed_by, token
 
     cls = getattr(ctx.plan, "cls", None)
     step = history[n - 1] if 1 <= n <= len(history) else {}
@@ -1290,10 +1298,17 @@ def _proof_observation(ctx, history: list[dict], n: int, e: dict) -> tuple[str, 
                else res[key] is True)
         return key, yes, _engine_error(e) if key == "engine_error" and yes else None
     _, plan = latest_plan(history)
+    args = step.get("args") or {}
+    if cls == "injection" and observed_by(plan):
+        # VER-011: an observed experiment's answer is its observing GET's, which reads the control of the request
+        # right before it; the write that carried the control shows nothing of it.
+        if args.get("observing") is None:
+            return None
+        args = (history[n - 2].get("args") or {}) if n >= 2 else {}
     if cls == "injection" and plan.get("kind") == "boolean" and not plan.get("pointer"):
         # VER-055: a page or text answer, observed through the selected text or the step's own computed result.
         if plan.get("expression_template"):
-            sent = _sink(plan, step.get("args") or {})
+            sent = _sink(plan, args)
             own = next((value for group, value in (plan.get("expected_values") or {}).items()
                         if sent is not _MISSING and group in plan and token(sent) == token(plan[group])), None)
             if own is None:
@@ -1310,7 +1325,7 @@ def _proof_observation(ctx, history: list[dict], n: int, e: dict) -> tuple[str, 
             return "text_present", yes, ("body", "", plan["text"]) if yes else None
     if cls != "injection" or not plan.get("sql_marker"):
         return None
-    sent = _sink(plan, step.get("args") or {})
+    sent = _sink(plan, args)
     group = next((g for g in ("positive", "negative")
                   if sent is not _MISSING and g in plan and token(sent) == token(plan[g])), None)
     own = (plan.get("markers") or {}).get(group) if group else None
@@ -2197,7 +2212,7 @@ def verifier_rows(ctx, history: list[dict], steps: list[dict], numbers: set[int]
         entries.sort(key=lambda s: roles.get(s[0], ("",))[0] == "control")
     others = [e for _, e in entries]
     return [{"step": n, "request": _raw_request(e), "elapsed_ms": e.get("time"),
-             "response": _raw_response(e, _focus(ctx, others, e), har_path),
+             "response": _raw_response(e, _focus(ctx, others, e, history, n), har_path),
              **_report_excerpts(ctx, history, n, e, entries, highlight, har_path, roles),
              **({"withheld": True} if n in withheld else {}),
              **({"composed_by": "verifier"} if composed else {})}

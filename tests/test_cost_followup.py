@@ -33,6 +33,11 @@ class Script:
         return step(history) if callable(step) else step
 
 
+def scripted_steps(script):
+    """The decisions the scripted agent made, the closing verdict the script supplies at its end left out."""
+    return script.calls - 1
+
+
 def _holding_steps(history):
     feedback = [h["result"] for h in history if h.get("tool") == "experiment" and h["result"].get("proof") == "holds"]
     return feedback[-1]["steps"] if feedback else []
@@ -190,17 +195,23 @@ def test_write_controls_carry_the_identity_of_the_accepted_plan(tmp_path, role):
     assert len(seen) == 12 and set(seen) == {"Bearer A" if role else None}
 
 
-def test_a_response_field_plan_on_a_login_waits_for_the_probe(tmp_path, probe_gate):
-    """T-011: a response-field plan on a login the probe has not covered is refused with the probe named, and
-    nothing is sent for it."""
+def test_the_verifier_runs_the_probe_before_a_response_field_plan_on_a_login(tmp_path, probe_gate):
+    """T-011, VER-054: a response-field plan on a login the probe has not covered is not refused. In the same step the
+    Verifier runs the probe on that input itself, the write's controls included, then accepts the declared plan, whose
+    controls wait for send_controls as declared. The probe's stray quote breaks the login's SQL, so its engine-error
+    proof holds."""
     sent = []
     ctx = _without_auth_checks(_login_ctx(tmp_path, sent))
-    script = Script([_login_field_plan(pointer="/authentication/token", sql_template="x' OR {{predicate}} -- "),
-                     {"tool": "send_controls", "args": {}}])
-    result = AgentProbe("injection", lambda: script).run(ctx)
-    refused = next(h["result"] for h in script.history if h.get("tool") == "plan_test")
-    assert "control-character probe has not run" in refused["error"]
-    assert sent == [] and result.verdict != "confirmed"
+    plan = _login_field_plan(pointer="/authentication/token", sql_template=f"{MARK}' OR {{{{predicate}}}} -- ")
+    script = Script([plan])
+    AgentProbe("injection", lambda: script).run(ctx)
+    plans = [h for h in script.history if h.get("tool") == "plan_test"]
+    assert [p["args"].get("error_probe") for p in plans] == [True, None]
+    assert plans[0]["result"]["run_by"] == "verifier" and plans[1]["result"]["accepted"] is True
+    probe = next(h["result"] for h in script.history if h.get("tool") == "experiment")
+    assert probe["proof"] == "holds"
+    assert sent and all(email.startswith(EMAIL) for _, email in sent)      # only the probe's controls so far
+    assert scripted_steps(script) == 1                                      # one decision of the agent
 
 
 def test_another_form_is_accepted_once_the_probe_ran_on_that_input(tmp_path, probe_gate):
@@ -209,7 +220,8 @@ def test_another_form_is_accepted_once_the_probe_ran_on_that_input(tmp_path, pro
     sent = []
     ctx = _without_auth_checks(_login_ctx(tmp_path, sent))
     script = Script([_login_field_plan(error_probe=True), {"tool": "send_controls", "args": {}},
-                     _login_field_plan(pointer="/authentication/token", sql_template="x' OR {{predicate}} -- "),
+                     _login_field_plan(pointer="/authentication/token",
+                                       sql_template=f"{MARK}' OR {{{{predicate}}}} -- "),
                      {"tool": "send_controls", "args": {}}])
     AgentProbe("injection", lambda: script).run(ctx)
     accepted = [h["result"] for h in script.history if h.get("tool") == "plan_test"]
@@ -219,15 +231,15 @@ def test_another_form_is_accepted_once_the_probe_ran_on_that_input(tmp_path, pro
     assert "error_probe" not in stop["next"] and stop["next"].startswith("if the request needs a session")
 
 
-def test_a_refused_login_bypass_names_the_probe(tmp_path, probe_gate):
-    """Refused case: without a declared protected resource the login-bypass plan is refused, sends nothing, and
-    names the probe that needs none while it has not run."""
+def test_a_login_bypass_plan_runs_the_probe_and_is_then_refused_for_its_resource(tmp_path, probe_gate):
+    """VER-054 with VER-049: before the login-bypass plan the Verifier runs the probe on the login input; the plan is
+    then refused for its missing protected resource, without naming the probe that already ran."""
     sent = []
     ctx = _without_auth_checks(_login_ctx(tmp_path, sent))
     script = Script([_login_plan()])
     AgentProbe("injection", lambda: script).run(ctx)
-    errors = [h["result"]["error"] for h in script.history if h.get("tool") == "plan_test"]
-    assert sent == [] and "auth_checks" in errors[0] and "control-character probe has not run" in errors[0]
+    errors = [h["result"]["error"] for h in script.history if h.get("tool") == "plan_test" and h["result"].get("error")]
+    assert sent and "auth_checks" in errors[0] and "control-character probe" not in errors[0]
 
 
 def _stack_trace_login_target(sent):
@@ -708,8 +720,14 @@ def test_controls_refused_before_sending_leave_the_plan_unsent(tmp_path):
     refusal instead of claiming the controls ran."""
     sent = []
     ctx = _login_ctx(tmp_path, sent)
-    ctx.marker = ("vrfzz", "bb")       # the controls carry another marker, so every write is refused (VER-014)
-    script = Script([_login_plan(), {"tool": "send_controls", "args": {}}, {"tool": "send_controls", "args": {}}])
+
+    def remarked(history):
+        # After the plan was accepted the finding's marker is another, so every write is refused (VER-014); the plan
+        # check at acceptance refuses such a plan before, so the marker changes only here.
+        ctx.marker = ("vrfzz", "bb")
+        return {"tool": "send_controls", "args": {}}
+
+    script = Script([_login_plan(), remarked, {"tool": "send_controls", "args": {}}])
     AgentProbe("injection", lambda: script).run(ctx)
     assert sent == []
     errors = [h["result"].get("error", "") for h in script.history if h.get("experiment")]
@@ -967,15 +985,17 @@ def test_returned_marker_confirms_through_the_query_channel(tmp_path):
 
 
 def test_a_marker_plan_before_the_probe_is_refused_and_the_probe_confirms(tmp_path, probe_gate):
-    """T-004: a returned-marker plan with a wrong column count is refused before anything is sent for it; the probe
-    on the same input then confirms in one experiment (VER-054)."""
+    """T-004, refused case of VER-054: a returned-marker plan has no baseline, so the probe the Verifier would run
+    before it cannot be built; the plan is refused, naming the probe's reason, before anything is sent. The probe the
+    agent then declares confirms in one experiment."""
     sent = []
     ctx = _inj_ctx(tmp_path, _search_target(sent))
     wrong = _marker_plan(sql_marker={"prefix": "'))", "columns": 3, "column": 0, "comment": "-- "})
     script = Script([wrong, _error_plan(), _confirm])
     result = AgentProbe("injection", lambda: script).run(ctx)
     refused = next(h["result"] for h in script.history if h.get("tool") == "plan_test")
-    assert "control-character probe has not run" in refused["error"] and not any("UNION" in q for q in sent)
+    assert "control-character probe the Verifier runs on this input before the plan (VER-054) was refused" \
+        in refused["error"] and "baseline" in refused["error"] and not any("UNION" in q for q in sent)
     assert result.verdict == "confirmed" and result.proof["checked"] is True
 
 

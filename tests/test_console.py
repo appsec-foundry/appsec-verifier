@@ -175,7 +175,7 @@ def test_on_a_terminal_results_wrap_title_and_reason_instead_of_cutting_them(mon
              "eligibility": {"status": "dynamic"}}]
     lines = [SGR.sub("", line) for line in cli._results(Style(True), {"results": rows}, [], {}, verbose=True)]
     assert lines[2:] == [
-        "  ! T-41            access-control  verified (medium)  Unauthenticated memories listing joins full",
+        "  ● T-41            access-control  verified (medium)  Unauthenticated memories listing joins full",
         "                                                       user records of every account —",
         "                                                       routes/memory.ts:24",
         "    GET /rest/memories returned 200 with an identical 6183-byte body without credentials and as",
@@ -198,8 +198,8 @@ def test_results_list_no_needs_of_a_confirmed_finding_and_count_alike_variants()
                                                                            ("2", "f"))}
     output = cli._results(Style(False), {"results": rows}, [], blocked, verbose=True)
     lines = [" ".join(line.split()) for line in output]
-    assert [line for line in lines if line.startswith(("!", "·"))] == [
-        "! T-1 xss verified t-1", "· T-2 xss needs intrusive mode t-2"]
+    assert [line for line in lines if line.startswith(("●", "·"))] == [
+        "● T-1 xss verified t-1", "· T-2 xss needs intrusive mode t-2"]
     assert lines[lines.index("· T-2 xss needs intrusive mode t-2") + 1] == "run with --allow-intrusive · 3 variants"
     full = cli._results(Style(False), {"results": rows}, [], blocked, full=True)
     assert sum("needs intrusive mode" in line for line in full) == 4
@@ -223,15 +223,15 @@ def test_a_confirmed_finding_s_unconfirmed_variant_stands_under_it_and_only_unsu
             row("T-50", None, "not-attempted", "no supported proof method for CWE-915", status="unsupported")]
     output = cli._results(Style(False), {"results": rows}, [], {}, verbose=True)
     lines = [" ".join(line.split()) for line in output]
-    marked = [line for line in lines if line.startswith(("!", "?", "·"))]
-    assert marked == ["! T-4 injection verified (medium) t-4", "? T-9 injection undecided (low) t-9"]
-    at = lines.index("! T-4 injection verified (medium) t-4")
+    marked = [line for line in lines if line.startswith(("●", "?", "·"))]
+    assert marked == ["● T-4 injection verified (medium) t-4", "? T-9 injection undecided (low) t-9"]
+    at = lines.index("● T-4 injection verified (medium) t-4")
     assert lines[at + 2] == ("variant-002: undecided (low) · No proof: the test ran, but the controls stopped at "
                              "step 7, where control 'true #1' got HTTP 500: the template does not form a valid "
                              "statement there.")
     assert lines[-1] == "1 unsupported or incomplete finding not listed (--print lists them)"
     full = [" ".join(line.split()) for line in cli._results(Style(False), {"results": rows}, [], {}, full=True)]
-    assert sum(line.startswith(("!", "?", "·")) for line in full) == 4
+    assert sum(line.startswith(("●", "?", "·")) for line in full) == 4
 
 
 def test_facts_strip_escapes_and_colour_by_role():
@@ -524,8 +524,8 @@ def test_compact_results_count_findings_keep_mixed_verdicts_and_group_reasons(mo
     lines = cli._results(Style(False), {"results": rows}, plans, blocked)
     plain = [" ".join(line.split()) for line in lines if line]
     assert plain == [
-        "Results", "Verified (2)", "! T-2 critical Title T-2 1 verified, 1 not verified: not reproduced",
-        "! T-1 high Title T-1", "Verified without exploit (1)", "◐ T-10 high Title T-10",
+        "Results", "Verified (2)", "● T-2 critical Title T-2 1 verified, 1 not verified: not reproduced",
+        "● T-1 high Title T-1", "Verified without exploit (1)", "◐ T-10 high Title T-10",
         "Not verified: blocked by a control (1)", "⊘ T-9 high Title T-9", "Undecided (1)",
         "? T-3 high Title T-3 2 variants · Agent stuck, Missing access rule",
         "Not attempted (2)", "2 Time limit. Continue with --resume and a higher --max-duration.",

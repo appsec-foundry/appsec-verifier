@@ -1,10 +1,12 @@
 """The agent loop that drives a probe (VER-001, VER-008, VER-011, VER-013, VER-015, VER-017, VER-019, VER-024, VER-036,
-VER-043, VER-046, VER-047, VER-052, VER-053, VER-055, VER-057, VER-059, VER-078, VER-079).
+VER-043, VER-046, VER-047, VER-052, VER-053, VER-054, VER-055, VER-057, VER-059, VER-078, VER-079).
 
 An accepted read injection plan runs its generated controls at once, trying the plan's next template candidate
 when a control meets a server error or an answer shows an engine error; a write plan's controls run only when the
 agent asks with send_controls. An
-accepted comparison without credentials sends its three reads at once the same way (VER-057).
+accepted comparison without credentials sends its three reads at once the same way (VER-057). Before the first other
+injection plan on an input the probe has not covered, the Verifier runs the control-character probe there itself, in
+the agent's step (VER-054).
 Each model call's cost and token counts go on the next action-log record.
 
 A ``Planner`` (the model, injected) is asked for the next step given the finding
@@ -36,10 +38,11 @@ from functools import partial
 from typing import Protocol
 
 from ..limits import LimitExceeded
+from ..tools.http import SAFE_METHODS
 from ..verify import poc
 from ..verify.probes import ProbeContext, ProbeResult
 from .controller import Controller
-from .experiments import control_failed
+from .experiments import carrier_failed, control_failed, observed_by
 from .proof import check_proof, retain_login_observations
 from .steps import check_action
 from .tools import AgentTools, ToolError
@@ -223,6 +226,7 @@ class AgentProbe:
                 result.observations.append(EXPERIMENT_HELD + "steps " + ", ".join(map(str, held[-1])))
         for request in ctx.derived_requests:
             origin = (f"supported by recorded step {request['evidence_step']}" if request.get("evidence_step")
+                      else "resolved from the source for the plan that names it" if request.get("for_plan")
                       else "resolved from the source before the test")
             result.observations.append(
                 f"Derived request: {request['method']} {request['path']}, {origin}. Reason: {request['reason']}"
@@ -366,7 +370,11 @@ class AgentProbe:
                 _log(ctx, step_n, tool="http_request", args=request,
                      result={k: result[k] for k in _LOGGED_RESULT if k in result}, **label)
                 sent_steps.append(step_n)
-                if control_failed(getattr(tools, "_experiment", None), result):
+                # VER-011: under an observing GET the answer to the request that carries a control is not its
+                # observation; that request stops the controls only when it did not take the value.
+                plan_now = getattr(tools, "_experiment", None)
+                if (carrier_failed(result) if observed_by(plan_now) and request.get("observing") is None
+                        else control_failed(plan_now, result)):
                     break
             if write and not any(type(history[n - 1]["result"].get("status")) is int for n in sent_steps):
                 tools.release_controls()
@@ -414,6 +422,53 @@ class AgentProbe:
                     break
                 feedback = report_experiment(sent_steps)
             return None
+
+        def run_probe(args):
+            """VER-054: before the first other experiment the agent declares on an input, the Verifier runs the
+            control-character probe there itself, in the same step: the probe's plan is accepted and its controls
+            sent as an agent's would be, a write's too, since the declared plan asks for writes on that request. Returns
+            (a ProbeResult to end the probe on a limit, or None; the refusal to record for the declared plan, or
+            None). Nothing is sent when the probe's own plan is refused."""
+            nonlocal limit, planned
+            from . import tools as tool_rules
+            from .experiments import probe_plan, proof_steps
+
+            if tool_rules.probe_first(getattr(ctx.plan, "cwe", ""), args, getattr(ctx, "accepted_plans", None)) is None:
+                return None, None
+            probe = probe_plan(args)
+            step_n = len(history) + 1
+            try:
+                controller.before("plan_test", probe)
+                result = controller.run(lambda: tools.call("plan_test", probe))
+            except ToolError as exc:
+                # What the declared plan would be refused for after the probe, so one revision fixes both.
+                also = [p for p in tools.template_problems(args) if p not in str(exc)
+                        and not ("finding marker" in p and "finding marker" in str(exc))]
+                return None, {"error": "nothing was sent: the control-character probe the Verifier runs on this input "
+                                       f"before the plan (VER-054) was refused: {exc}"
+                                       + (f"; the declared plan also: {'; '.join(also)}" if also else ""),
+                              "error_kind": exc.kind}
+            except LimitExceeded as exc:
+                keep(step_n, "plan_test")
+                return attach_stopped(_stopped(ctx, step_n, exc, tool="plan_test", args=probe)), None
+            keep(step_n, "plan_test")
+            controller.observe("plan_test", probe, result)
+            if ctx.sessions is not None:
+                result = ctx.sessions.redact(result)  # VER-016, as for the agent's own plan_test
+            result = {**result, "run_by": "verifier"}
+            _log(ctx, step_n, tool="plan_test", args=probe,
+                 result={k: result[k] for k in _LOGGED_RESULT if k in result})
+            history.append({"tool": "plan_test", "args": probe, "result": result})
+            ctx.accepted_plans[len(history)] = result["experiment"]
+            if not planned and decision + proof_steps(result["experiment"]) > limit:
+                limit = decision + proof_steps(result["experiment"])   # VER-015, as for the first accepted plan
+            planned = True
+            if probe.get("method", "GET") in SAFE_METHODS:
+                return run_read_experiment(probe.get("role")), None
+            sent_steps, stop = send_experiment_controls(probe.get("role"), write=True)
+            if stop is None and sent_steps:
+                report_experiment(sent_steps)
+            return stop, None
 
         decision = 0
         while decision < limit:
@@ -576,6 +631,16 @@ class AgentProbe:
                 if sent_steps:
                     report_experiment(sent_steps)
                 continue
+            if name == "plan_test":
+                stop, refused = run_probe(args)
+                if stop is not None:
+                    return _finish(ctx, len(history), stop)
+                step = len(history) + 1     # the probe's steps come before the declared plan's
+                if refused is not None:
+                    controller.observe(name, args, refused)
+                    _log(ctx, step, tool=name, args=args, **_said(ctx, action), result=refused)
+                    history.append({"tool": name, "args": args, "result": refused})
+                    continue
             call = {"tool": name, "args": args, **_said(ctx, action)}
             if ctx.progress is not None:
                 ctx.progress.activity(decision, limit, name, args)

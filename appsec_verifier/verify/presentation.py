@@ -327,7 +327,7 @@ def repair_context(ctx, history: list[dict], steps: list[dict], result, cited) -
         else:
             body = _text(e)
             focus = (body.index(observation) if isinstance(observation, str) and observation and observation in body
-                     else _focus(ctx, [entry for _, entry in entries], e))
+                     else _focus(ctx, [entry for _, entry in entries], e, view, n))
             start = max(0, min(focus - 150, len(body) - 600))
             item.update(response_head=response_head(e)[:1500], body_excerpt=body[start:start + 600])
         recorded.append(item)
@@ -499,7 +499,7 @@ def shown_steps(ctx, history: list[dict], steps: list[dict], presentation: dict,
     out = []
     for item, (n, e, fields) in zip(presentation["steps"], rows, strict=True):
         at = _text(e).find(item["excerpt"]) if item.get("excerpt") else -1
-        focus = at if at >= 0 else _focus(ctx, entries, e)
+        focus = at if at >= 0 else _focus(ctx, entries, e, history, n)
         out.append({"step": n, "request": _raw_request(e), "elapsed_ms": e.get("time"),
                     "response": _raw_response(e, focus, har_path), **fields,
                     **({"withheld": True} if n in withheld else {})})

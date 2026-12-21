@@ -269,6 +269,10 @@ def test_the_system_prompt_steers_read_injection_to_the_automatic_controls():
     assert "call send_controls" in text and "send_controls" in _actions(text)
     # The auth-artifact form for a login bypass is named, so a 401-to-200 flip is not mistaken for no proof.
     assert "auth_artifact" in text and "401-to-200" in text
+    # VER-008: the own-account POST a plan names is derived by the Verifier; T-050 in run 50814153789 knew the POST
+    # but, told it carries the controls "once derived", spent its decisions reading before any plan.
+    assert "name it in the plan and the Verifier derives it from its declaration" in text
+    assert "once derived" not in text
 
 
 def test_the_system_prompt_requires_no_plan_and_no_strategy():
