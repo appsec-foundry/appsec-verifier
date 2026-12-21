@@ -328,6 +328,12 @@ def _validated(name: str, args) -> dict:
         if name == "plan_test" and (problem := observation_problem(args)):
             # The observation is checked after the schema; name it now, so one revision fixes both (VER-043).
             message += "; " + problem
+        change = args.get("change")
+        if name == "plan_test" and "DELETE" in (
+                str(args.get("method")).upper(), str(isinstance(change, dict) and change.get("method")).upper()):
+            # VER-014: said once, so a finding whose only request deletes ends after one step, not five.
+            message = ("the Verifier never sends a DELETE (VER-014) and no proof covers one: where the finding's "
+                       "only request deletes, submit not-attempted and say so; " + message)
         return {"refused": name, "args": args, "error": f"invalid {name} arguments: {message}"[:ERROR_CAP]}
     if name == "submit_verdict":
         return {"verdict": args}
