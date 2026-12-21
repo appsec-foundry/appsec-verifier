@@ -45,7 +45,7 @@ The rules that stay, each with what the code must know before the request leaves
 | --- | --- | --- |
 | Scope, origin, resolved address (VER-001, VER-018) | URL | none |
 | Method: GET, HEAD, OPTIONS in safe mode; POST, PUT, PATCH with intrusive mode or the operator's yes; never DELETE (VER-030, VER-052, VER-014) | method, mode | none |
-| The request belongs to the finding: its route, an evidenced derivation, a prerequisite read, or the one creating request for the test's own record (VER-008, VER-047) | route, recorded evidence | none |
+| The request belongs to the finding: its route, an evidenced derivation, a prerequisite read, or the one creating request for the test's own record (VER-008, VER-047) | route, recorded evidence | none in stage 1; section 1a proposes to drop it as a gate for reads |
 | A write carries the finding's marker (VER-014) | request text | the two markers are issued with the finding, not with a plan |
 | A write names no existing record in its path, except the record this finding's own write created, by the identifier the creating answer returned and the owner's read showed with the marker (VER-010, VER-014) | path, the record | the exception no longer needs a declared change plan |
 | Only test identities, by role name; the first marker is sent by one account only, the second by another | role, the record | the owner is the account whose answered write first carried the marker, not a declared one |
@@ -54,6 +54,38 @@ The rules that stay, each with what the code must know before the request leaves
 The agent gets this once, in the class prompt, in place of the own-resource and write-proof instructions (about 1,680 characters today). Draft, about 700 characters: "Writes this finding may send: POST, PUT or PATCH to a request of this finding, or once to the evidenced request that creates your own test record; never DELETE. Every write carries a marker in a text value: `<m1>` in what one normal account creates, `<m2>` in what another normal account changes. A write names a record in its path or id field only if this finding created it. After a create is answered the Verifier reads the record back as each account and without credentials and reports what the proof still needs. To prove a read, create the record. To prove a change, create it, then send the finding's change as another account to the returned identifier. Cite no steps."
 
 A refusal stays for what is outside the envelope. It is no longer how the agent learns the envelope.
+
+### 1a. Free hand inside the envelope: which gates fall
+
+Added after the maintainer named points 1 and 2 of the direction as the ones that matter most. The table above keeps one rule that is not in the maintainer's list of the envelope: that a request must belong to the finding. This section works out what "free hand" means if the envelope is only scope, methods, marker, own records and limits.
+
+Every request passes these checks today (`Controller._target`, `Controller.before`). The first group is the envelope. The second group restricts the agent inside it.
+
+| Check today | Kind | With free hand |
+| --- | --- | --- |
+| Scope, origin, resolved address | envelope | stays |
+| Method by mode, never DELETE | envelope | stays |
+| A write carries the marker, names no record in its path unless the finding created it, is sent once | envelope | stays |
+| Test identities by role name, privileged accounts read-only | envelope | stays |
+| Decisions, experiments, requests, cost, time, rate | envelope | stays; a per-finding request allowance replaces the allowance of three prerequisite reads |
+| The request's route is the finding's, derived with a cited source read, a declared prerequisite or the one own-record create (VER-008, VER-047) | relation to the finding | falls as a gate for reads; see below for writes |
+| The request matches the accepted plan's path and method | form | falls |
+| The request carries the finding's declared variant inputs | form | falls |
+| A derivation cites a source read, not a search; a prerequisite is declared as one, GET only, three per finding | form of evidence | falls for reads |
+| A browser check opens only a page the finding names | relation to the finding | falls for GET pages, read-only |
+| A plan in one of the declared forms before a proof's requests | form | falls for access control (sections 2 to 5); for injection `plan_test` stops being a permit and becomes the request to the Verifier to generate and send controls |
+| A control send keeps the experiment's shape and sink value | proof validity | stays, for the Verifier's controls only |
+
+The principle that makes this safe for the proof: the relation to the finding moves from a gate before sending to a condition of the proof. The agent may read and prepare anywhere in the envelope, but a confirmation still needs its deciding step on a request of the finding: the changed record through the finding's write, the executed marker on a page that renders what the finding's request stored, the controls on the finding's input. The checks already bind this (`changed_check` to `change`, `_xss_routes`, `injection_inputs`); only the pre-send gate goes.
+
+What the runs say about this gate: 26 of the 99 injection refusals were route or evidence refusals; four of T-053's five refusals in run 50899048442; the stored-XSS findings stop at the page that renders their record (T-068 in run 50671984111, five more findings of the same shape); T-005 and T-090 at a page the finding does not name; T-034 at finding a record to anchor on. This is the one group of refusals that did end findings, and it is larger than the plan forms.
+
+Reads and writes differ, so the proposal has two parts.
+
+- Reads: any GET, HEAD or OPTIONS in scope, as a test identity or without credentials, without declaration, derivation or plan. The cost is real and must be decided, since it reverses the decision of 2026-12-20 ("No undeclared read of a route the finding does not name"): the agent can read an export or a user list as a test identity, so more target data reaches the model, and a GET that changes state (a logout, an unsubscribe link) is no longer kept out by the route. Bounds that stay in the envelope: the per-finding request allowance, redaction of secrets as today, and the existing refusal of probes known to change state (VER-030).
+- Writes: free hand cannot mean any route. A marked POST to an arbitrary route can change a password, place an order, send mail or name another account's record in its body, and the marker does not prevent any of that; the route is what contains a write today. Proposed: a write goes to a request of the finding, or creates a record of the test's own on a route the source declares, found by the Verifier's own registration lookup without a cited read, not once but up to three records per finding, never a field the sign-in uses. That removes the derivation ritual and the one-create limit and keeps the containment. A wider variant, any marked write that names no record, is possible only with further envelope rules (no credential or account fields, no route the source shows sending mail or payment), which is where the envelope stops being narrow; not recommended.
+
+What this does not reach: T-053's create still names a parent record in its path (stage 2 b), T-031's record still cannot carry the marker (stage 2 a). Free hand removes the gates; those two are the envelope itself.
 
 ### 2. The record
 
@@ -135,6 +167,8 @@ For stage 1 only. Changed sentences, as they would read in `requirements.md`.
 **VER-043**, replacing "The operator receives the test overview of VER-008, and each proof method still requires its technical declarations before execution.": "The operator receives the test overview of VER-008. A proof method requires a declaration before execution only where the Verifier generates controls from it (VER-011) or sends a comparison on the agent's word (VER-078). At the start of a finding the agent is told which requests the run sends for it and which markers its writes carry (VER-008, VER-014, VER-030)." And replacing "The Verifier tells the agent when the recorded steps already meet the proof.": "After each request the Verifier tells the agent which part of the proof the recorded steps meet and which request is missing."
 
 Risks and side effects: target contact rises by read-only requests the Verifier sends without the agent asking (bounded as above, no state change); model cost falls per call and per finding as estimated, not measured; no change to data sent to models beyond the proof state, which names steps, roles and markers and no response content; no credential use changes; existing commands keep their flags; saved results change as described. Simpler variant: only the envelope in the prompt and the proof state in tool results, with the plan forms kept. It needs no change to VER-010 and little code, but it is advice again, the kind that held in no run, so it is not recommended as the end state; it could be the first commit of stage 1.
+
+**VER-008 and VER-047**, for section 1a, to be worded with the maintainer if the direction is taken. VER-008, replacing "Each derived request must have recorded supporting evidence and pass checks outside the model for its relationship to the finding and the authorised scope.": "Within the authorised scope the agent may send read requests it judges useful for the finding without declaring them; a write goes only to a request of the finding or creates the test's own marked record on a request the source declares. A confirmation rests only on steps whose relation to the finding is checked outside the model (VER-009 to VER-012)." VER-047 then shrinks to the bounds of such reads (read-only in any mode, counted, never a proof). Risks: more target responses reach the model, from routes the finding does not name; a GET with a side effect is no longer excluded by its route; up to three own records per finding stay on the target instead of one. Simpler variant: free reads only, writes as today.
 
 Stages 2 and 3 get their drafts when stage 1 is measured. Their starting texts are drafts A and B in the agent-latitude handover on branch `claude/elegant-mccarthy-0kjrj0`.
 
