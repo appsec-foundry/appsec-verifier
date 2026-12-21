@@ -23,7 +23,7 @@ from appsec_verifier.scope import ScopeGuard
 MARK = "vrfaa"   # the finding's marker part; a write must carry it (VER-014)
 
 
-def _profile_target(sent, *, write_status=302):
+def _profile_target(sent, *, write_status=302, padding=""):
     """A profile whose POST stores the user name and redirects, and whose GET evaluates a name of the form #{…} as
     arithmetic, as a server-side eval sink does; a break of the expression raises a SyntaxError page."""
     stored = {"name": "plain"}
@@ -45,7 +45,9 @@ def _profile_target(sent, *, write_status=302):
                                                                         for e in expressions):
             return Resp(500, "SyntaxError: Unexpected token")
         values = [str(eval(e)) for e in expressions]   # noqa: S307 (digits, + and * only)
-        return Resp(200, f"<p>Hello {' '.join(values) or stored['name']}</p>")
+        # With padding, a value that changes on every answer stands above the result, as a nonce or a time does.
+        head = f'<meta name="request" content="{len(sent)}">\n{padding}' if padding else ""
+        return Resp(200, f"{head}<p>Hello {' '.join(values) or stored['name']}</p>")
 
     return target
 
@@ -482,3 +484,51 @@ def test_the_derivation_for_a_plan_keeps_the_class_mode_and_allowance_rules(tmp_
     with pytest.raises(ToolError, match="no matching route"):
         Controller(ctx).before("plan_test", {**_eval_plan(observe_path="/profile")["args"]})
     assert len(ctx.derived_requests) == 1
+
+
+STYLES = "<style>\n" + "".join(f".field-{n} {{ margin: {n}px; }}\n" for n in range(200)) + "</style>\n"
+
+
+def test_the_proof_image_of_an_observed_experiment_shows_the_computed_result_on_its_get(tmp_path):
+    """T-008, T-050, T-035 (run 50784482111): the computed result stood far down the profile page, and every shown
+    answer began at the page's first character, so neither the report, the image nor the excerpts the test agent
+    could quote reached it; the write that carried the control was said to lack the result, which only the GET can
+    show. Each observing GET is now shown, as the control it reads back, from where the proof found its result, and
+    the record the agent presents from holds that result."""
+    from types import SimpleNamespace
+
+    from appsec_verifier.verify import presentation as pres
+    from appsec_verifier.verify.poc import _proof_observation, step_roles
+
+    ctx = _eval_ctx(tmp_path, [], padding=STYLES)
+    assert len(STYLES) > 3000
+    script = Script([_eval_plan(observe_path="/profile"), {"tool": "send_controls", "args": {}}, _confirm])
+    result = AgentProbe("injection", lambda: script).run(ctx)
+    assert result.verdict == "confirmed"
+    history = script.history
+    plan = ctx.accepted_plans[max(ctx.accepted_plans)]
+    expected = plan["expected_values"]
+    shown = {s["step"]: s for s in result.poc["shown"]}
+    gets = [n for n in shown if (history[n - 1].get("args") or {}).get("observing") is not None]
+    posts = [n for n in shown if (history[n - 1].get("args") or {}).get("method") == "POST"]
+    assert gets and posts
+    def result_of(n):          # the computed result of the control the GET reads back; none for the baseline
+        sent = (history[n - 2]["args"].get("form") or {}).get("username")
+        return next((expected[g] for g in expected if plan.get(g) == sent), None)
+
+    assert any(result_of(n) is not None for n in gets)
+    assert all(f"Hello {result_of(n)}" in shown[n]["response"] for n in gets if result_of(n) is not None)
+    assert all(shown[n]["role_label"].endswith(", read with /profile") for n in gets)
+    for n in posts:
+        assert "computed result" not in " ".join(shown[n].get("facts", []))
+    sent = ctx.represent.args[2]          # the recorded steps the loop kept for the presentation (agent/loop.py)
+    recorded = {s["step"]: s["entries"][-1] for s in sent}
+    assert all(_proof_observation(ctx, history, n, recorded[n])[:2] == ("result_returned", True) for n in gets
+               if result_of(n) is not None)
+    assert all(_proof_observation(ctx, history, n, recorded[n]) is None for n in posts)
+    roles = step_roles(ctx, history, [(n, recorded[n]) for n in gets + posts])
+    assert all(roles[n][1].endswith(", read with /profile") for n in gets)
+    assert not any(roles[n][1].endswith("/profile") for n in posts)
+    record = pres.repair_context(ctx, history, sent, SimpleNamespace(verdict="confirmed", proof=result.proof), [])
+    excerpts = {i["step"]: i.get("body_excerpt", "") for i in record["recorded_evidence"]}
+    assert all(f"Hello {result_of(n)}" in excerpts[n] for n in gets if result_of(n) is not None)
