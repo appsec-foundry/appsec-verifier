@@ -2288,7 +2288,7 @@ def _verify_settings(st, assessment, target, scope, sel, limits, safe, read_only
 
 # As the report's squares (verify/report.py, VER-013): red a verified weakness, in bold when confirmed, also one shown
 # without exploit (VER-066), grey one the tested requests did not verify, yellow when the run could not decide.
-_VERDICT_MARK = {"confirmed": ("!", "critical", "bold"), "shown-without-exploit": ("◐", "critical"),
+_VERDICT_MARK = {"confirmed": ("●", "critical", "bold"), "shown-without-exploit": ("◐", "critical"),
                  "not-reproducible": ("○", "muted"), "blocked-by-control": ("⊘", "muted"),
                  SUPPORTING: ("?", "high"), "inconclusive": ("?", "warn"), "not-attempted": ("·", "muted")}
 # The colours explained before the first finding (VER-013), each in its own.

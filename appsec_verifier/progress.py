@@ -116,7 +116,7 @@ _VERDICT_ROLES = {"confirmed": "critical", "shown-without-exploit": "critical", 
 # What a checked negative verdict's proof showed, on the proof line (VER-013).
 _NEGATIVE_SHOWN = {"blocked-by-control": "the application refused the attack",
                    "not-reproducible": "the attack showed no effect"}
-_VERDICT_MARKS = {"confirmed": "!", "shown-without-exploit": "◐", "not-reproducible": "○", "blocked-by-control": "⊘",
+_VERDICT_MARKS = {"confirmed": "●", "shown-without-exploit": "◐", "not-reproducible": "○", "blocked-by-control": "⊘",
                   SUPPORTING: "?", "inconclusive": "?"}
 _EVENT_ROLES = {"start": "accent", "agent": "agent", "rating": "accent", "↻": "warn", "⚠": "warn"}
 _SEVERITIES = ("critical", "high", "medium", "low")

@@ -166,7 +166,7 @@ def test_off_a_terminal_each_event_is_one_plain_grid_line():
     assert proof.split()[3] == "result"
     assert proof.endswith("✓ verified: access differs between identities · steps 1, 2")
     assert done.split()[1:8] == ["1/2", "T-1", "done", "50%", "1m00s", "~1m", "28m00s"]
-    assert done.endswith("! verified (high) · 1m00s · a read b")
+    assert done.endswith("● verified (high) · 1m00s · a read b")
     assert "\x1b" not in out.getvalue()
 
 
@@ -258,7 +258,7 @@ def test_the_start_line_names_the_requests_and_the_verdict_colour_is_seen_from_t
 
 
     # As the report's squares (VER-013): red verified, grey not verified by the tested requests, yellow undecided.
-    for verdict, label, role in (("confirmed", "! verified", "critical"),
+    for verdict, label, role in (("confirmed", "● verified", "critical"),
                                  ("not-reproducible", "○ not verified: not reproduced", "muted"),
                                  ("blocked-by-control", "⊘ not verified: blocked by a control", "muted"),
                                  ("inconclusive", "? undecided", "warn")):
@@ -481,7 +481,7 @@ def test_a_checked_proof_stands_out_with_what_it_showed(monkeypatch, cls, shown)
     assert SGR.sub("", proof).endswith(f"✓ verified: {shown} · step 4")
     assert st("✓ verified", "critical", "bold") in proof and st("result ", "critical") in proof   # VER-013
     progress.finished(plan, result)
-    assert st("! verified (high)", "critical", "bold") in _rows(out)[-2] and _rows(out)[-1].strip() == "why"
+    assert st("● verified (high)", "critical", "bold") in _rows(out)[-2] and _rows(out)[-1].strip() == "why"
 
 
 def test_a_proof_the_check_sent_back_to_the_agent_says_why(monkeypatch):
@@ -954,7 +954,7 @@ def test_on_a_terminal_findings_are_set_apart_and_the_tested_request_stands_unde
     assert " 2/2 T-2  start " in rows[blank + 1]
     entry = [row[column:] for row in rows[done:blank]]
     assert all(row[:column].isspace() for row in rows[done + 1:blank]) and entry[-1] == "the rows flipped"
-    assert " ".join(entry[:-1]) == "! verified (high) · 0s · run $0.04 of $10.00"
+    assert " ".join(entry[:-1]) == "● verified (high) · 0s · run $0.04 of $10.00"
     assert entry[-2].endswith("run $0.04 of $10.00")                        # the spend stays whole
 
 
@@ -1525,7 +1525,7 @@ def test_compact_groups_variants_includes_review_time_and_shows_only_final_objec
                      target_base=scope["base_url"], authorization={}, progress=progress)
     progress.close()
     done = [row for row in _rows(out) if " done " in row]
-    assert len(done) == 1 and "high · ! verified · confidence medium · 33s" in done[0]
+    assert len(done) == 1 and "high · ● verified · confidence medium · 33s" in done[0]
     assert "Technical QA needs attention · 1 open evidence issue" in done[0]
     assert "2/2 variants tested" in done[0]
     assert not any(t in out.getvalue() for t in (HOSTILE, "Long review text", "Temporary objection"))
@@ -1541,7 +1541,7 @@ def test_compact_deferred_sibling_keeps_the_confirmation_and_skips_do_not_count_
     progress.close()
     done = [row for row in _rows(out) if " done " in row]
     assert len(done) == 2
-    assert sum("T-1" in row and "! verified" in row and "1/2 variants tested" in row for row in done) == 1
+    assert sum("T-1" in row and "● verified" in row and "1/2 variants tested" in row for row in done) == 1
     assert "2/2 findings · 2/3 variants attempted" in out.getvalue()
 
 
