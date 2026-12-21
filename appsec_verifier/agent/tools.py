@@ -252,6 +252,21 @@ def _strings(value):
             yield from _strings(v)
 
 
+def unmarked_controls(plan, marker: str, test_resources=()) -> list[str]:
+    """VER-014: the generated controls of a write plan whose request would carry no finding marker, by control name;
+    values the agent chose are never sent on a write, so they are not counted here (VER-011).
+    A write carries the marker in its path or a value, and every control shares the plan's path and fixed values, so
+    one of those suffices. [] for a read, a finding without a marker, or an operator-declared test resource, whose
+    writes are exempt; the controller checks each request again when it is sent."""
+    if not marker or plan.get("method", "GET") in SAFE_METHODS or agent_controls(plan) or any(
+            r.get("method", "GET") == plan.get("method") for r in test_resources):
+        return []
+    if any(marker in v for v in (plan.get("path") or "", *_strings(plan.get("fixed") or {})) if isinstance(v, str)):
+        return []
+    return [name for name, value in control_values(plan).items()
+            if not any(marker in v for v in _strings(value) if isinstance(v, str))]
+
+
 def _decoded(value: str) -> str:
     for _ in range(3):
         plain = unquote(value)
@@ -790,7 +805,16 @@ class AgentTools:
                         "control_path": comparison_path(plan["path"], "vrf" + secrets.token_hex(8))}
         # VER-054: on an input the engine-error form covers, the probe is the first experiment; nothing was sent or
         # asked of the operator for the refused plan.
-        if gate := probe_first(getattr(self.ctx.plan, "cwe", ""), plan, getattr(self.ctx, "accepted_plans", None)):
+        gate = probe_first(getattr(self.ctx.plan, "cwe", ""), plan, getattr(self.ctx, "accepted_plans", None))
+        part = (getattr(self.ctx, "marker", None) or ("",))[0]
+        resources = [r for r in self.ctx.scope.get("test_resources", []) if r.get("finding_id") == self.ctx.plan.id]
+        if unmarked := unmarked_controls(plan, part, resources):
+            # VER-014: every control would be refused when sent; say so before the plan is accepted, together with
+            # the probe reminder where both apply, so one revision settles both.
+            gate = ((f"{gate}; also, " if gate else "") + f"on a write every control must carry the finding marker "
+                    f"{part} (VER-014), and the generated controls {', '.join(unmarked[:4])} would not: put it in a "
+                    "fixed field of the request, or in the template outside the placeholder")
+        if gate:
             raise ToolError(gate)
         if needs_writes and not self._may_write(needs_writes, plan.get("owner") or plan.get("role") or ""):
             next_step = refused_write(self.ctx, plan.get("method", "GET"), urlsplit(plan.get("path") or "/").path)

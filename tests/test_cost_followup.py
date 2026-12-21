@@ -209,7 +209,8 @@ def test_another_form_is_accepted_once_the_probe_ran_on_that_input(tmp_path, pro
     sent = []
     ctx = _without_auth_checks(_login_ctx(tmp_path, sent))
     script = Script([_login_field_plan(error_probe=True), {"tool": "send_controls", "args": {}},
-                     _login_field_plan(pointer="/authentication/token", sql_template="x' OR {{predicate}} -- "),
+                     _login_field_plan(pointer="/authentication/token",
+                                       sql_template=f"{MARK}' OR {{{{predicate}}}} -- "),
                      {"tool": "send_controls", "args": {}}])
     AgentProbe("injection", lambda: script).run(ctx)
     accepted = [h["result"] for h in script.history if h.get("tool") == "plan_test"]
@@ -708,8 +709,14 @@ def test_controls_refused_before_sending_leave_the_plan_unsent(tmp_path):
     refusal instead of claiming the controls ran."""
     sent = []
     ctx = _login_ctx(tmp_path, sent)
-    ctx.marker = ("vrfzz", "bb")       # the controls carry another marker, so every write is refused (VER-014)
-    script = Script([_login_plan(), {"tool": "send_controls", "args": {}}, {"tool": "send_controls", "args": {}}])
+
+    def remarked(history):
+        # After the plan was accepted the finding's marker is another, so every write is refused (VER-014); the plan
+        # check at acceptance refuses such a plan before, so the marker changes only here.
+        ctx.marker = ("vrfzz", "bb")
+        return {"tool": "send_controls", "args": {}}
+
+    script = Script([_login_plan(), remarked, {"tool": "send_controls", "args": {}}])
     AgentProbe("injection", lambda: script).run(ctx)
     assert sent == []
     errors = [h["result"].get("error", "") for h in script.history if h.get("experiment")]

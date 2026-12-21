@@ -309,3 +309,33 @@ def test_a_file_that_also_registers_the_findings_handler_still_supplies_the_own_
                                reason="The POST stores the user name the profile evaluates")["request"]
     assert own["own_record"] and own["source_file"] == "server.ts"
     Controller(ctx).before("plan_test", {**_eval_plan(observe_path="/profile")["args"]})
+
+
+def test_a_write_plan_whose_controls_carry_no_marker_is_refused_before_it_is_accepted(tmp_path):
+    """T-050 (run 50750327209): the expression plan on the profile write was accepted, but its true and false controls
+    carried no finding marker, so each was refused when sent and the finding ran out of steps. The plan is refused at
+    once and says where the marker can go; with it in a fixed field or in the template outside the placeholder it is
+    accepted."""
+    ctx = _eval_ctx(tmp_path, [])
+    unmarked = {**_eval_plan(observe_path="/profile")["args"], "fixed": {}}
+    with pytest.raises(ToolError, match=r"every control must carry the finding marker vrfaa \(VER-014\), and the "
+                                        r"generated controls positive, negative.* would not: put it in a fixed field"):
+        AgentTools(ctx).plan_test(**unmarked)
+    for marked in ({**unmarked, "fixed": {"form": {"note": f"{MARK} test"}}},
+                   {**unmarked, "expression_template": MARK + "#{ {{expression}} }"}):
+        assert AgentTools(_eval_ctx(tmp_path, [])).plan_test(**marked)["accepted"]
+
+
+def test_the_marker_rule_of_a_plan_holds_for_every_control_form():
+    from appsec_verifier.agent.tools import unmarked_controls
+
+    sql = {"kind": "boolean", "method": "POST", "path": "/api/search", "input_location": "json", "input_name": "q",
+           "baseline": "vrfaa", "sql_template": "x' OR {{predicate}} -- ",
+           "positive": "x' OR 1=1 -- ", "negative": "x' OR 1=2 -- "}      # as generated from the template
+    assert unmarked_controls(sql, "vrfaa") == ["positive", "negative"]
+    own = {k: v for k, v in sql.items() if k != "sql_template"}
+    assert unmarked_controls(own, "vrfaa") == []      # the agent's own values are never sent on a write (VER-011)
+    assert unmarked_controls({**sql, "fixed": {"json": {"meta": {"tag": "vrfaa"}}}}, "vrfaa") == []
+    assert unmarked_controls({**sql, "path": "/api/search/vrfaa"}, "vrfaa") == []
+    assert unmarked_controls({**sql, "method": "GET"}, "vrfaa") == []       # a read carries no marker
+    assert unmarked_controls(sql, "vrfaa", [{"method": "POST", "path": "/api/search"}]) == []   # a test resource
