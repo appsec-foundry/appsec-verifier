@@ -685,6 +685,12 @@ def take_sink(values: dict, name: str, bracketed: bool):
     return found or None
 
 
+# What decides a JavaScript predicate experiment when true and false answer alike: joined with &&, the predicates can
+# only keep or suppress the record the baseline finds, so a baseline that finds none leaves both alike (VER-011).
+_JS_ANCHOR = ("With && the predicates only keep or suppress the record the baseline finds, so the baseline must find "
+              "one the identity can read, such as an id from a recorded answer")
+
+
 def js_controls(plan):
     """VER-011: fresh complementary JavaScript predicates for a NoSQL input spliced into a server-side JavaScript
     predicate such as $where (CWE-943). The template is the baseline that finds a record, joined with && to its one
@@ -695,7 +701,7 @@ def js_controls(plan):
         raise ValueError("a JavaScript predicate proof needs a template with exactly one {{predicate}} placeholder")
     if "||" in template:
         raise ValueError("the template contains no ||, so that no control widens the answer beyond the baseline's "
-                         "record; join {{predicate}} with && only")
+                         "record; join {{predicate}} with && only. " + _JS_ANCHOR)
     if not baseline or not template.startswith(baseline):
         start = template.split("{{predicate}}")[0].strip()[:40]
         raise ValueError(f"the template must start with the baseline {baseline!r} that finds a record, also in a "
@@ -1197,15 +1203,18 @@ def boolean_classes(plan, values: dict[str, list]) -> str | None:
             return "the selected observation reflects the test input"
         observed[name] = group[0]
     # A text is present for one class and absent for the other, either way round (VER-055).
+    js = bool(plan.get("js_predicate_template"))
     if not plan.get("text") and observed["positive"] in (None, "", [], {}):
-        return "the true predicates produced an empty observation; choose a signal present when the condition holds"
+        return ("the true predicates produced an empty observation; choose a signal present when the condition holds"
+                + ("; " + _JS_ANCHOR[0].lower() + _JS_ANCHOR[1:] if js else ""))
     if token(observed["positive"]) != token(observed["positive_other"]):
         return "the complementary true predicates did not produce the same observation"
     if token(observed["negative"]) != token(observed["negative_other"]):
         return "the complementary false predicates did not produce the same observation"
     if token(observed["positive"]) == token(observed["negative"]):
-        return "the true and false predicates did not separate the observation into two classes"
-    if plan.get("js_predicate_template") and token(observed["positive"]) != token(observed.get("baseline")):
+        return ("the true and false predicates did not separate the observation into two classes"
+                + ("; " + _JS_ANCHOR[0].lower() + _JS_ANCHOR[1:] if js else ""))
+    if js and token(observed["positive"]) != token(observed.get("baseline")):
         # VER-011: joined with && to the baseline's record, a true predicate repeats it and nothing beyond it.
         return "the true JavaScript predicates did not repeat the baseline's answer"
     return None
@@ -1309,6 +1318,12 @@ _STOPPED = {
                      "declare an observation whose false condition still answers successfully, such as a template "
                      "that keeps the baseline's request valid"),
     "no-answer": ("the controls stopped at step {n}, where {c} got no answer", "check the request"),
+    # VER-053, VER-054: a probe has no template, and its break is meant to fail; under observe_path it reads only the
+    # observing GET, so an error the carrying write raises itself is no observation of it (VER-011).
+    "probe-write": ("the probe stopped at step {n}, where the write carrying {c} got HTTP {s}{e}; with observe_path "
+                    "the probe reads only the observing GET, so the write's own answer is no observation of it",
+                    "to read the write's own answers, declare the probe again with error_probe and without "
+                    "observe_path"),
     # A returned-marker plan's candidates differ only in the column count; an engine error of another kind is not
     # one another count can change, so its remaining counts are not tried and the finding keeps its experiments.
     "not-width": ("the controls stopped at step {n}, where {c} got an engine error that is not a column-count "
@@ -1341,6 +1356,8 @@ def _stopped_feedback(ctx, plan, stop, history) -> tuple[str, str, dict]:
     template = stop["kind"] in ("server-error", "engine-error")
     if template and _width_unrelated(ctx, plan, n):
         kind = "not-width"
+    if plan.get("error_probe") and kind == "server-error":
+        kind, template = "probe-write", False
     fact, action = _STOPPED[kind]
     failed = {"step": n, "status": result.get("status"),
               "excerpt": (result.get("error") or result.get("body_excerpt") or "")[:300],
@@ -1348,7 +1365,8 @@ def _stopped_feedback(ctx, plan, stop, history) -> tuple[str, str, dict]:
               "template": template, "candidates": kind != "not-width"}
     if stop["kind"] == "redirect" and result.get("location"):
         failed["location"] = result["location"]
-    return (fact.format(n=n, c=f"control '{label}'" if label else "a control", s=result.get("status")),
+    engine = " and an engine error in its answer" if result.get("engine_error") is True else ""
+    return (fact.format(n=n, c=f"control '{label}'" if label else "a control", s=result.get("status"), e=engine),
             action + ", then revise the plan, or submit the verdict the evidence supports", failed)
 
 
