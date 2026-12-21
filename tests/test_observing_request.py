@@ -339,3 +339,40 @@ def test_the_marker_rule_of_a_plan_holds_for_every_control_form():
     assert unmarked_controls({**sql, "path": "/api/search/vrfaa"}, "vrfaa") == []
     assert unmarked_controls({**sql, "method": "GET"}, "vrfaa") == []       # a read carries no marker
     assert unmarked_controls(sql, "vrfaa", [{"method": "POST", "path": "/api/search"}]) == []   # a test resource
+
+
+def test_the_verifier_runs_the_probe_before_the_first_plan_on_a_write_input(tmp_path, probe_gate):
+    """VER-054, as T-050 needed in run 50752458559: the expression plan on the profile write is not refused for the
+    probe. In the same decision the Verifier runs the probe on that input, each control followed by the observing GET,
+    then accepts the declared plan; its controls follow on send_controls and confirm."""
+    sent = []
+    ctx = _eval_ctx(tmp_path, sent)
+    script = Script([_eval_plan(observe_path="/profile"), {"tool": "send_controls", "args": {}}, _confirm])
+    result = AgentProbe("injection", lambda: script).run(ctx)
+    plans = [h for h in script.history if h.get("tool") == "plan_test"]
+    assert [p["args"].get("error_probe") for p in plans] == [True, None] and plans[1]["result"]["accepted"]
+    assert plans[0]["args"]["observe_path"] == "/profile" and plans[0]["args"]["fixed"] == {"form": {"note": MARK}}
+    assert result.verdict == "confirmed"
+    first, second = (script.history.index(p) for p in plans)        # no step of the agent between them
+    assert all(h.get("tool") in ("http_request", "experiment") for h in script.history[first + 1:second])
+    probe_requests = len(sent) - 20                     # the declared plan's ten controls, each with its GET
+    assert probe_requests > 0 and [m for m, _, _ in sent[:probe_requests]] == ["POST", "GET"] * (probe_requests // 2)
+
+
+def test_a_probe_the_mode_does_not_allow_refuses_the_plan_and_sends_nothing(tmp_path, probe_gate):
+    """Refused case: in safe mode the probe on a write cannot run, so the declared plan is refused with the probe's
+    reason and nothing reaches the target; the same holds where the probe's controls would carry no marker."""
+    sent = []
+    ctx = _eval_ctx(tmp_path, sent)
+    ctx.safe = ctx.read_only = True
+    script = Script([_eval_plan(observe_path="/profile")])
+    AgentProbe("injection", lambda: script).run(ctx)
+    refused = next(h["result"] for h in script.history if h.get("tool") == "plan_test")
+    assert "probe the Verifier runs on this input before the plan (VER-054) was refused" in refused["error"]
+    assert sent == []
+    ctx = _eval_ctx(tmp_path, sent)
+    unmarked = {**_eval_plan(observe_path="/profile")["args"], "fixed": {}, "baseline": "plain"}
+    script = Script([{"tool": "plan_test", "args": unmarked}])
+    AgentProbe("injection", lambda: script).run(ctx)
+    refused = next(h["result"] for h in script.history if h.get("tool") == "plan_test")
+    assert "was refused" in refused["error"] and "finding marker" in refused["error"] and sent == []

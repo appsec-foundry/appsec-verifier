@@ -348,6 +348,19 @@ def probe_first(cwe, plan, accepted) -> str | None:
     return PROBE_FIRST
 
 
+
+_PROBE_KEYS = ("variant", "path", "method", "input_location", "input_name", "role", "baseline", "fixed", "observe_path")
+
+
+def probe_plan(plan) -> dict:
+    """VER-054: the control-character probe the Verifier runs on a declared plan's input before that plan, where
+    probe_first finds no accepted probe on the input yet: the same request, input, identity, baseline, fixed values
+    and observing GET, with error_probe."""
+    return {"kind": "boolean", "error_probe": True,
+            "hypothesis": "The Verifier's control-character probe on this input, run before the declared experiment "
+                          "(VER-054)",
+            **{k: plan[k] for k in _PROBE_KEYS if k in plan}}
+
 # Missing authentication and exposure: proven with an operator-declared resource, or the comparison without
 # credentials, compared in code, of which the model sees only the answer without credentials (VER-057,
 # verifiable-cwes.yaml); the agent's own requests reach only a declared resource (agent/tools.py).
