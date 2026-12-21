@@ -415,15 +415,15 @@ def test_a_file_that_also_registers_the_findings_handler_still_supplies_the_own_
 def test_a_write_plan_whose_controls_carry_no_marker_is_refused_before_it_is_accepted(tmp_path):
     """T-050 (run 50750327209): the expression plan on the profile write was accepted, but its true and false controls
     carried no finding marker, so each was refused when sent and the finding ran out of steps. The plan is refused at
-    once and says where the marker can go; with it in a fixed field or in the template outside the placeholder it is
-    accepted."""
+    once and says where the marker can go; with it in a fixed field, or in the template outside the placeholder and
+    apart from the evaluator's syntax, it is accepted."""
     ctx = _eval_ctx(tmp_path, [])
     unmarked = {**_eval_plan(observe_path="/profile")["args"], "fixed": {}}
     with pytest.raises(ToolError, match=r"every control must carry the finding marker vrfaa \(VER-014\), and the "
                                         r"generated controls positive, negative.* would not: put it in a fixed field"):
         AgentTools(ctx).plan_test(**unmarked)
     for marked in ({**unmarked, "fixed": {"form": {"note": f"{MARK} test"}}},
-                   {**unmarked, "expression_template": MARK + "#{ {{expression}} }"}):
+                   {**unmarked, "expression_template": MARK + "_#{ {{expression}} }"}):
         assert AgentTools(_eval_ctx(tmp_path, [])).plan_test(**marked)["accepted"]
 
 
@@ -631,6 +631,36 @@ def test_the_proof_image_of_an_observed_experiment_shows_the_computed_result_on_
     record = pres.repair_context(ctx, history, sent, SimpleNamespace(verdict="confirmed", proof=result.proof), [])
     excerpts = {i["step"]: i.get("body_excerpt", "") for i in record["recorded_evidence"]}
     assert all(f"Hello {result_of(n)}" in excerpts[n] for n in gets if result_of(n) is not None)
+
+
+def test_a_marker_directly_before_the_expression_is_refused_and_a_separated_one_confirms(tmp_path):
+    """VER-055 with VER-014, as T-008 in run 50877623864: the marker ended in a digit and stood directly before
+    the evaluator's syntax, so the page showed it joined to the computed result and the proof read no whole number.
+    Such a template is refused when the plan is declared and names the separator; with it the same plan confirms.
+    The rule does not depend on the marker's last character, so a plan is not accepted for one finding and
+    refused for the next."""
+    from appsec_verifier.agent.experiments import shows_number
+
+    digits = "vrf3f56e271"
+    assert not shows_number(f"<p>Hello {digits}45707739</p>", 45707739)          # the cause
+    assert shows_number(f"<p>Hello {digits}_45707739</p>", 45707739)
+    for marker in (digits, MARK):
+        sent = []
+        ctx = _eval_ctx(tmp_path, sent)
+        ctx.marker = (marker, "bb")
+        joined = _eval_plan(observe_path="/profile", baseline="plain", fixed={},
+                            expression_template=marker + "#{ {{expression}} }")
+        with pytest.raises(ToolError, match=f"follow {marker} with a letter, a space, _ or -"):
+            AgentTools(ctx).plan_test(**joined["args"])
+        assert sent == []
+    sent = []
+    ctx = _eval_ctx(tmp_path, sent)
+    ctx.marker = (digits, "bb")
+    apart = _eval_plan(observe_path="/profile", baseline=f"{digits}_plain", fixed={},
+                       expression_template=digits + "_#{ {{expression}} }")
+    script = Script([apart, {"tool": "send_controls", "args": {}}, _confirm])
+    result = AgentProbe("injection", lambda: script).run(ctx)
+    assert result.verdict == "confirmed" and result.proof["checked"] is True
 
 
 def test_a_plan_s_template_marker_and_fixed_mistakes_are_named_in_one_refusal(tmp_path):

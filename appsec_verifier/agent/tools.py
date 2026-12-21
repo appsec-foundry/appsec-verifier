@@ -291,12 +291,19 @@ def template_problems(plan, marker: str, test_resources=(), cwe: str = "") -> li
                 problems.append(str(exc))
             except (KeyError, TypeError, IndexError):
                 pass        # what else is missing is named by the check that needs it
+    if marker and any(re.search(re.escape(marker) + r"(?![A-Za-z_ -]|$)", t)
+                      for t in _strings(plan.get("expression_template")) if isinstance(t, str)):
+        # VER-055: the arithmetic proof reads each result as a whole number. What stands between the marker and the
+        # placeholder may be the evaluator's own syntax, which the answer drops, and a marker often ends in a digit.
+        problems.append(f"in expression_template, follow {marker} with a letter, a space, _ or -, as in {marker}_: "
+                        "directly before the expression it can join the computed result into a longer number, "
+                        "which the proof does not read (VER-055)")
     if (marker and templates and cwe != "CWE-78" and plan.get("method", "GET") not in SAFE_METHODS
             and not any(r.get("method", "GET") == plan.get("method") for r in test_resources)
             and not any(marker in v for v in (plan.get("path") or "", *_strings(plan.get("fixed") or {}),
                                               *_strings(templates)) if isinstance(v, str))):
         problems.append(f"on a write every control must carry the finding marker {marker} (VER-014): put it in a "
-                        "fixed field of the request, or in the template outside the placeholder")
+                        "fixed field of the request, or in the template outside the placeholder, followed by _")
     return problems
 
 
@@ -849,7 +856,7 @@ class AgentTools:
             # the probe reminder where both apply, so one revision settles both.
             gate = ((f"{gate}; also, " if gate else "") + f"on a write every control must carry the finding marker "
                     f"{part} (VER-014), and the generated controls {', '.join(unmarked[:4])} would not: put it in a "
-                    "fixed field of the request, or in the template outside the placeholder")
+                    "fixed field of the request, or in the template outside the placeholder, followed by _")
         if gate:
             raise ToolError(gate)
         if needs_writes and not self._may_write(needs_writes, plan.get("owner") or plan.get("role") or ""):
