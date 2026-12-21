@@ -226,6 +226,7 @@ class AgentProbe:
                 result.observations.append(EXPERIMENT_HELD + "steps " + ", ".join(map(str, held[-1])))
         for request in ctx.derived_requests:
             origin = (f"supported by recorded step {request['evidence_step']}" if request.get("evidence_step")
+                      else "resolved from the source for the plan that names it" if request.get("for_plan")
                       else "resolved from the source before the test")
             result.observations.append(
                 f"Derived request: {request['method']} {request['path']}, {origin}. Reason: {request['reason']}"

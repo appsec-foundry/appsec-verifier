@@ -392,3 +392,93 @@ def test_the_own_account_write_needs_the_identity_whose_account_it_changes(tmp_p
     with pytest.raises(ToolError, match=r"needs that identity: set role to one of customer-a"):
         controller.before("plan_test", {k: v for k, v in plan.items() if k != "role"})
     controller.before("plan_test", plan)
+
+
+def _registered_ctx(tmp_path, sent, **target):
+    """T-035 (run 50764095912): the finding names only the GET that evaluates the stored name; a handler file stores
+    it, and server.ts, far below its imports, registers that handler for POST /profile. Nothing is derived yet."""
+    ctx = _eval_ctx(tmp_path, sent, endpoints=(("GET", "/profile"),), **target)
+    (tmp_path / "routes").mkdir(exist_ok=True)
+    (tmp_path / "routes" / "updateUserProfile.ts").write_text(
+        "export function updateUserProfile () {\n"
+        "  return (req, res) => user.update({ username: req.body.username })\n}\n")
+    (tmp_path / "frontend.ts").write_text("this.http.get('/profile')\n")      # a read of the path, no POST
+    (tmp_path / "server.ts").write_text(
+        "import { updateUserProfile } from './routes/updateUserProfile'\n" + FILLER
+        + "app.post('/profile', updateUserProfile())\n")
+    return ctx
+
+
+def test_the_verifier_derives_the_own_account_write_a_plan_names(tmp_path, probe_gate):
+    """VER-008, as T-035 needed in run 50764095912: the agent's first step is the plan on POST /profile, which the
+    finding has not derived. The Verifier derives it from the line of server.ts that declares it, runs the probe and
+    accepts the plan, which names where the write came from; the controls confirm through the observing GET."""
+    sent = []
+    ctx = _registered_ctx(tmp_path, sent)
+    script = Script([_eval_plan(observe_path="/profile"), {"tool": "send_controls", "args": {}}, _confirm])
+    result = AgentProbe("injection", lambda: script).run(ctx)
+    assert result.verdict == "confirmed" and result.proof["checked"] is True
+    derived = [r for r in ctx.derived_requests if r.get("for_plan")]
+    assert len(derived) == 1 and derived[0]["source_file"] == "server.ts" and derived[0]["source_line"] == 302
+    assert derived[0]["own_record"] and derived[0]["evidence_step"] is None
+    probe = next(h for h in script.history if h.get("tool") == "plan_test")
+    assert "POST /profile derived by the Verifier: server.ts:302 declares it" in probe["result"]["note"]
+    assert any("Derived request: POST /profile, resolved from the source for the plan that names it" in o
+               for o in result.observations)
+
+
+def test_another_framework_declares_the_own_account_write_a_plan_names(tmp_path):
+    """The same for a Flask view whose route the decorator declares with its methods: no route or file name of one
+    target is assumed."""
+    ctx = _eval_ctx(tmp_path, [], endpoints=(("GET", "/account/settings"),))
+    ctx.plan = replace(ctx.plan, instance="app/views.py:12")
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "views.py").write_text(
+        "@bp.route('/account/settings', methods=['GET', 'POST'])\ndef settings():\n"
+        "    current_user.nickname = request.form['nickname']\n")
+    plan = {**_eval_plan(observe_path="/account/settings")["args"], "path": "/account/settings",
+            "input_name": "nickname"}
+    controller = Controller(ctx)
+    controller.before("plan_test", plan)
+    (derived,) = [r for r in ctx.derived_requests if r.get("for_plan")]
+    assert (derived["source_file"], derived["source_line"]) == ("app/views.py", 1)
+    assert AgentTools(ctx).plan_test(**plan)["accepted"]
+
+
+@pytest.mark.parametrize("change, message", [
+    (lambda ctx, plan: setattr(ctx, "source", None), "can be evidenced: read_source"),       # no source checkout
+    (lambda ctx, plan: plan.pop("observe_path"), "no matching route"),                       # not the carrier
+    (lambda ctx, plan: plan.update(input_location="query"), "no matching route"),           # steers, not stored
+    (lambda ctx, plan: plan.update(path="/profile/7", observe_path="/profile/7"), "no matching route"),   # a record
+    (lambda ctx, plan: plan.update(path="/settings", observe_path="/profile"), "can be evidenced"),  # undeclared
+    (lambda ctx, plan: plan.pop("role"), "needs that identity"),
+    (lambda ctx, plan: plan.update(input_name="password"), "sign-in uses"),
+])
+def test_a_plan_whose_write_the_verifier_may_not_derive_is_refused_as_before(tmp_path, change, message):
+    """Refused cases: without a source checkout, without the observing GET, for an input that is no body field, a
+    POST to a record, a path no file declares, a plan without an identity or on a sign-in field, nothing is
+    derived and the plan is refused."""
+    ctx = _registered_ctx(tmp_path, [])
+    plan = {**_eval_plan(observe_path="/profile")["args"]}
+    change(ctx, plan)
+    with pytest.raises(ToolError, match=message):
+        Controller(ctx).before("plan_test", plan)
+    assert not getattr(ctx, "derived_requests", [])
+
+
+def test_the_derivation_for_a_plan_keeps_the_class_mode_and_allowance_rules(tmp_path):
+    """Refused cases: another class derives no carrier for a plan; in read-only mode the write is refused for the
+    mode; once the finding's own record is derived, no second one is derived for a plan."""
+    ctx = _registered_ctx(tmp_path, [])
+    ctx.plan = replace(ctx.plan, cls="xss", cwe="CWE-79")
+    with pytest.raises(ToolError, match="no matching route"):
+        Controller(ctx).before("plan_test", {**_eval_plan(observe_path="/profile")["args"]})
+    ctx = _registered_ctx(tmp_path, [])
+    ctx.safe = ctx.read_only = True
+    with pytest.raises(ToolError, match="safe/read-only mode"):
+        Controller(ctx).before("plan_test", {**_eval_plan(observe_path="/profile")["args"]})
+    ctx = _registered_ctx(tmp_path, [])
+    ctx.derived_requests = [{"method": "POST", "path": "/notes", "inputs": [], "own_record": True}]
+    with pytest.raises(ToolError, match="no matching route"):
+        Controller(ctx).before("plan_test", {**_eval_plan(observe_path="/profile")["args"]})
+    assert len(ctx.derived_requests) == 1

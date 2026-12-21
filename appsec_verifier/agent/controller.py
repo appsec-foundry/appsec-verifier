@@ -38,7 +38,7 @@ from urllib.parse import parse_qsl, unquote, urlsplit
 from ..limits import LimitExceeded, execution_deadline
 from ..tools.http import SAFE_METHODS, same_origin
 from ..verification_context import path_values, planned_route, record_segment, record_segments
-from .derivation import own_record_request, refused_write, request_hint
+from .derivation import derive_for_plan, own_record_request, refused_write, request_hint
 from .experiments import (
     EXPOSURE_CWES,
     brackets,
@@ -220,6 +220,22 @@ class Controller:
         return (name == "http_request" and experiment and bool(plan.get("observe_path"))
                 and method == plan.get("method", "GET") and self._matches(plan.get("path", ""), path))
 
+    def _derive_for_plan(self, name, args, method, path) -> bool:
+        """VER-008: whether the write an injection plan with observe_path names, not derived yet, is now derived by
+        the Verifier from the source declaration of the own-record or own-account POST (derivation.derive_for_plan).
+        The plan's own refusals for that write come first (a sign-in field, no identity), so a plan that could not
+        use it derives nothing; a refused derivation is the plan's refusal."""
+        if (name != "plan_test" or method != "POST" or not isinstance(args.get("input_name"), str)
+                or not own_record_request(self.ctx, method, self._resolved(path))
+                or not self._own_carrier(name, args, method, path, False)):
+            return False
+        location = {"params": "query"}.get(args.get("input_location"), args.get("input_location"))
+        try:
+            return derive_for_plan(self.ctx, method=method, path=path,
+                                   inputs=[{"location": location, "name": args["input_name"]}]) is not None
+        except ValueError as exc:
+            raise ToolError(f"{exc} (VER-008)") from exc
+
     def _own_state(self, path) -> bool:
         """VER-047: whether a GET the finding does not name reads the record a POST of this finding created, by
         the identifier that POST's answer returned (ctx.written, agent/tools.py). Decided without the model."""
@@ -283,6 +299,11 @@ class Controller:
                                 f"allow it in this run; "
                                 f"{refused_write(self.ctx, method, route_path.split('?', 1)[0] or '/')}. "
                                 f"Requests this finding may send: {_route_list(routes)}")
+            if self._derive_for_plan(name, args, method, route_path):
+                matching = [r for r in self._routes(change) if r["method"] == method and r.get("for_plan")
+                            and self._matches(r["path"], route_path)]
+        if not matching:
+            routes = self._routes(change)
             hint = request_hint(self.ctx, getattr(self.ctx, "agent_history", [])) if not routes else None
             if (not hint and name == "http_request" and method == "GET" and len(self.prerequisites) < 3
                     and getattr(self.ctx.plan, "cwe", "") not in EXPOSURE_CWES):

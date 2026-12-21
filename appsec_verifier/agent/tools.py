@@ -848,6 +848,12 @@ class AgentTools:
                          "of this finding with a recorded response")
         if variant_note:
             notes.append(variant_note)
+        for request in getattr(self.ctx, "derived_requests", []):
+            # VER-008: the plan shows where a write the Verifier derived for it came from.
+            if (request.get("for_plan") and not request.get("shown") and request["method"] == plan.get("method")
+                    and planned_route(request["path"], plan["path"])):
+                notes.append(f"{request['method']} {request['path']} derived by the Verifier: {request['reason']}")
+                request["shown"] = True
         if needs_writes:
             notes.append("the operator allowed write requests for this finding (VER-052); every write carries the "
                          "finding's marker and creates, never changes what may belong to someone else (VER-014)")

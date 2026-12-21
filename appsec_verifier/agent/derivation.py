@@ -27,7 +27,9 @@ record, for a finding whose weakness shows where stored data is rendered or
 evaluated (`own_record_request`); it may name body fields its declaration does not show, such as
 the record model's. It anchors nothing and backs no test plan, except an injection plan
 with an observing GET, which may carry its controls in it (VER-011); the file that declares it
-may also register the finding's handlers. A derivation refused because the cited file shows no such request names
+may also register the finding's handlers. A plan that names such a POST before it is derived gets it derived by
+the Verifier from a file of the checkout that declares it (`derive_for_plan`), by the same declaration rule and
+without prefixes. A derivation refused because the cited file shows no such request names
 the file that registers it for a handler of the cited file, found by the rule of `source_registrations`. No
 request is sent here.
 """
@@ -125,6 +127,7 @@ _HASH_MARKERS = ("useHash: true", "withHashLocation(", "createWebHashHistory(", 
 OWN_RECORD_CLASSES = ("xss", "injection")   # weaknesses that show where stored data is rendered or evaluated
 MAX_REGISTERED = 4   # routes resolved from the source before the agent starts, within MAX_DERIVED
 _ROUTES_PER_TEXT = 1000   # registrations examined per text; a whole file is at most 1 MiB (source_reader)
+_SEARCH_FILES = 12   # files read to find the declaration of a plan's write (derive_for_plan)
 
 
 def resolve(ctx, path):
@@ -857,14 +860,11 @@ def _included_pages(ctx, history, path):
     return []
 
 
-def derive(ctx, *, evidence_step, method, path, inputs, reason):
-    """Validate a proposal against recorded evidence, not model-provided quotes."""
-    history = getattr(ctx, "agent_history", [])
-    if type(evidence_step) is not int or not 1 <= evidence_step <= len(history):
-        raise ValueError("cite a recorded source or HTTP step of this finding")
+def _admissible(ctx, method, url):
+    """The checks every derived request passes, whatever its evidence: the finding's allowance, the authorised
+    target, and write permission (VER-008, VER-052). Raises ValueError with the reason."""
     if len(getattr(ctx, "derived_requests", [])) >= MAX_DERIVED:
         raise ValueError("the finding's derived-request allowance is exhausted")
-    url = resolve(ctx, path)
     if not same_origin(url, ctx.target_base) or not ctx.guard.authorize(url, "target").allowed:
         raise ValueError("derived request is outside the authorised target")
     if method not in SAFE_METHODS and (ctx.safe or ctx.read_only or ctx.scope.get("allow_state_change") is False):
@@ -873,6 +873,73 @@ def derive(ctx, *, evidence_step, method, path, inputs, reason):
         if getattr(ctx, "ask_writes", None) is None or ctx.scope.get("allow_state_change") is False:
             raise ValueError("derived writes need intrusive mode and state-change permission; "
                              + refused_write(ctx, method, urlsplit(url).path or "/"))
+
+
+def _declaring(ctx, method, url) -> dict | None:
+    """The first declaration of the checkout, by file and line, of a `method` request to `url` with no placeholder:
+    a line holding the URL's path literally that the declaration rule of derive() reads as that request. No prefix
+    or mount is joined, so a route declared below one is not found. Candidate files come from the source reader's
+    search, under its confinement and bounds; None where none declares it."""
+    reader = getattr(ctx, "source", None)
+    literal = urlsplit(url).path.rstrip("/") or "/"
+    if reader is None or len(literal) < 3:
+        return None
+    from .source_reader import SourceAccessError
+
+    try:
+        hits = reader.search(literal, limit=40, file_limit=_SEARCH_FILES)
+    except SourceAccessError:
+        return None
+    files = list(dict.fromkeys([m["path"] for m in hits["matches"]]
+                               + [e["path"] for e in hits.get("more_files", []) if not e["path"].endswith("/")]))
+    found = []
+    for file in files[:_SEARCH_FILES]:
+        try:
+            text = reader.read_all(file)
+        except SourceAccessError:
+            continue
+        for number, line in enumerate(text.split("\n"), 1):
+            if literal.lower() not in line.lower():
+                continue
+            found += [{"source_file": file.replace("\\", "/"), "source_line": d["line"]}
+                      for d in _declarations(line, number) if d["method"] == method
+                      and not _PLACEHOLDER_NAME.search(_normalise(d["literal"]))
+                      and planned_route(resolve(ctx, _normalise(d["literal"])), url)]
+    return min(found, key=lambda f: (f["source_file"], f["source_line"])) if found else None
+
+
+def derive_for_plan(ctx, *, method, path, inputs) -> dict | None:
+    """VER-008: the write a plan names that the finding has not derived yet, derived by the Verifier where the
+    source checkout declares it and it is the request that creates the test's own record or stores a value in the
+    test identity's own account (own_record_request): what derive() accepts when the agent cites that file, without
+    the steps of reading and citing it. Only body fields, which the own-record request may name without evidence
+    (_own_body_field). Returns the derived request, or None where the plan's write is no such request or no file
+    declares it, so the plan is refused as before; raises ValueError where the request itself is refused
+    (allowance, scope, write permission)."""
+    url = resolve(ctx, path)
+    if (getattr(ctx, "source", None) is None or not own_record_request(ctx, method, url) or not inputs
+            or any(i.get("location") not in ("json", "form") for i in inputs)):
+        return None
+    _admissible(ctx, method, url)
+    origin = _declaring(ctx, method, url)
+    if origin is None:
+        return None
+    request = {"method": method, "path": path, "inputs": inputs, "evidence_step": None, "for_plan": True,
+               "reason": f"{origin['source_file']}:{origin['source_line']} declares it; derived by the Verifier for "
+                         "the plan that names it (VER-008)", **origin, "own_record": True}
+    if not hasattr(ctx, "derived_requests"):
+        ctx.derived_requests = []
+    ctx.derived_requests.append(request)
+    return request
+
+
+def derive(ctx, *, evidence_step, method, path, inputs, reason):
+    """Validate a proposal against recorded evidence, not model-provided quotes."""
+    history = getattr(ctx, "agent_history", [])
+    if type(evidence_step) is not int or not 1 <= evidence_step <= len(history):
+        raise ValueError("cite a recorded source or HTTP step of this finding")
+    url = resolve(ctx, path)
+    _admissible(ctx, method, url)
     h = history[evidence_step - 1]
     if h.get("result", {}).get("error"):
         raise ValueError("a failed action supplies no request evidence")
