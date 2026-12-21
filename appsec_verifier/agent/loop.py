@@ -20,7 +20,9 @@ enforces a step limit, which the first accepted plan raises to the steps its pro
 before every planner call), and never lets a bad tool call escape
 — errors go back to the planner as data. Every tool result is redacted of
 credential values before the planner sees it (VER-016). A planner that never
-submits ends inconclusive, not refuted (VER-024). A confirmed verdict stands
+submits ends inconclusive, not refuted (VER-024), unless an injection experiment
+with controls the Verifier generated held the proof: its steps, checked again,
+then carry the verdict (VER-043, held_verdict). A confirmed verdict stands
 only if the code finds the proof its class requires (proof.py). Every step —
 tool call with the planner's note and outcome, refused proposal, stopping limit, verdict — goes to
 `ctx.log`, the run's action log (VER-017), and to `ctx.progress`, the console.
@@ -82,7 +84,39 @@ EXPERIMENT_NO_PROOF = "Experiment without proof: "   # likewise, an experiment w
 EXPERIMENT_HELD = "Experiment proof held: "   # likewise, controls that gave the proof the agent did not confirm
 # Observations only the code adds, which the reason line reads (verify/report.py, why_not_confirmed); a model's
 # observation that starts like one is dropped, so the model cannot supply the reason (VER-024).
-_CODE_OBSERVATIONS = (MODEL_CALL_FAILED, EXPERIMENT_NO_PROOF, EXPERIMENT_HELD, "Runtime prerequisite ")
+VERIFIER_CONCLUDED = "Concluded by the Verifier: "   # likewise, a verdict the code gave from a proof that held
+_CODE_OBSERVATIONS = (MODEL_CALL_FAILED, EXPERIMENT_NO_PROOF, EXPERIMENT_HELD, VERIFIER_CONCLUDED,
+                      "Runtime prerequisite ")
+
+
+def held_verdict(ctx, history: list[dict], declined: int, stopped: ProbeResult) -> ProbeResult | None:
+    """VER-043: the verdict of a finding that ended without one from the agent, where an injection experiment whose
+    controls the Verifier generated met the proof: the steps of the latest such experiment, checked again like a
+    citation (proof.check_proof), carry the verdict their form supports. None where no such experiment holds, where
+    the agent gave a verdict after it (`declined` is the history length at the agent's last verdict), which stands,
+    or where the check fails. No request and no model call."""
+    if getattr(ctx.plan, "cls", None) != "injection":
+        return None
+    held = next((n for n in range(len(history), declined, -1)
+                 if history[n - 1].get("tool") == "experiment"
+                 and isinstance(history[n - 1].get("result"), dict)
+                 and history[n - 1]["result"].get("proof") == "holds"
+                 and isinstance(history[n - 1]["result"].get("steps"), list)), None)
+    if held is None:
+        return None
+    steps = [n for n in history[held - 1]["result"]["steps"] if isinstance(n, int)]
+    why = "the test ended without a verdict from the test agent" + (
+        f" ({stopped.rationale})" if stopped.rationale else "")
+    result = check_proof(ctx, history, ProbeResult(verdict="confirmed", confidence="low", rationale=why), steps)
+    if (result.proof or {}).get("checked") is not True or result.verdict not in ("confirmed",
+                                                                                "shown-without-exploit"):
+        return None
+    cited = ", ".join(map(str, result.proof["steps"]))
+    result.rationale = f"The controls the Verifier generated met the proof (steps {cited}); {why}."
+    result.observations = [*result.observations,
+                           f"{VERIFIER_CONCLUDED}{result.verdict} from steps {cited}; {why}."]
+    result.limits_hit = stopped.limits_hit
+    return result
 
 
 def _result_from_verdict(v: dict) -> ProbeResult:
@@ -267,6 +301,7 @@ class AgentProbe:
         presentation_requested = presentation_repaired = False
         presented = None
         qa_candidate = None
+        declined = 0   # VER-043: the history length at the agent's last verdict; a later held proof may conclude
 
         def conclude(step: int, result, verdict, *, live: bool = True):
             """Record the verdict's evidence and end the finding (VER-034, VER-035, VER-059). Without `live`, a limit
@@ -313,6 +348,9 @@ class AgentProbe:
                     from .access_policy import apply_intent_review
 
                     stopped = apply_intent_review(stopped, qa.state)
+            elif (concluded := held_verdict(ctx, history, declined, stopped)) is not None:
+                # VER-043: the proof held and the agent gave no verdict after it; the checked steps conclude.
+                stopped, cited = concluded, concluded.proof["steps"]
             from ..verify.presentation import present
 
             result = poc.attach(ctx, history, sent, stopped, cited)
@@ -520,6 +558,17 @@ class AgentProbe:
                         proposal=json.dumps(proposal, default=str)[:_PROPOSAL_CAP],
                     )
                 verdict = action["verdict"]
+                # VER-043: a verdict the step contract or a failed model call put in the agent's place is not the
+                # agent's; a proof that held before it concludes the finding.
+                if presented is None and (action != proposal or (
+                        getattr(ctx, "model_call_failed", None) is not None
+                        and verdict.get("rationale") == ctx.model_call_failed)):
+                    concluded = held_verdict(ctx, history, declined, ProbeResult(
+                        verdict="inconclusive", rationale=verdict.get("rationale")))
+                    if concluded is not None:
+                        return conclude(step, concluded, {"proof_steps": concluded.proof["steps"]}, live=False)
+                if verdict.get("verdict") not in ("confirmed", "shown-without-exploit"):
+                    declined = len(history)     # VER-043: a verdict the agent gave stands over an earlier held proof
                 from ..verify.presentation import assess
 
                 if presented is not None:

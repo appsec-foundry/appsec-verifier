@@ -596,6 +596,16 @@ class AgentTools:
             if cwe == "CWE-943" and plan.get("input_location") != "json":
                 raise ToolError("a NoSQL engine-error proof needs a JSON input; for a value spliced into a server-side "
                                 "JavaScript predicate, declare a boolean plan with js_predicate_template instead")
+            part = (getattr(self.ctx, "marker", None) or ("",))[0]
+            base = "" if plan.get("baseline") is None else plan["baseline"]
+            if (cwe != "CWE-943" and isinstance(base, str) and unmarked_controls(
+                    {**plan, "error_set": [{"name": "", "break": base, "balance": base}]}, part,
+                    [r for r in self.ctx.scope.get("test_resources", []) if r.get("finding_id") == self.ctx.plan.id])):
+                # VER-054, VER-014: the probe has no template, so on a write its controls carry the finding marker
+                # only from the path, a fixed value or the baseline. Where none does and the baseline is text, the
+                # Verifier puts the marker before it, as the refusal used to ask of the agent; text before a break
+                # stays literal data for the interpreter.
+                plan = {**plan, "baseline": part + base}
             if cwe != "CWE-943" and not isinstance(plan.get("baseline"), str | int | float):
                 raise ToolError("the engine-error proof needs a baseline value to append the break metacharacter to")
             try:
@@ -853,7 +863,12 @@ class AgentTools:
         gate = probe_first(getattr(self.ctx.plan, "cwe", ""), plan, getattr(self.ctx, "accepted_plans", None))
         part = (getattr(self.ctx, "marker", None) or ("",))[0]
         resources = [r for r in self.ctx.scope.get("test_resources", []) if r.get("finding_id") == self.ctx.plan.id]
-        if unmarked := unmarked_controls(plan, part, resources):
+        unmarked = unmarked_controls(plan, part, resources)
+        if unmarked == ["baseline"] and isinstance(plan.get("baseline"), str):
+            # VER-014: every control built from the template carries the marker and only the plain baseline does
+            # not; the Verifier puts the marker before it instead of refusing the plan for it.
+            plan, unmarked = {**plan, "baseline": part + plan["baseline"]}, []
+        if unmarked:
             # VER-014: every control would be refused when sent; say so before the plan is accepted, together with
             # the probe reminder where both apply, so one revision settles both.
             gate = ((f"{gate}; also, " if gate else "") + f"on a write every control must carry the finding marker "

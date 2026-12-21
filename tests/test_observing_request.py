@@ -462,7 +462,8 @@ def test_the_verifier_runs_the_probe_before_the_first_plan_on_a_write_input(tmp_
 
 def test_a_probe_the_mode_does_not_allow_refuses_the_plan_and_sends_nothing(tmp_path, probe_gate):
     """Refused case: in safe mode the probe on a write cannot run, so the declared plan is refused with the probe's
-    reason and nothing reaches the target; the same holds where the probe's controls would carry no marker."""
+    reason and nothing reaches the target; the same holds where the probe's controls would carry no marker and its
+    baseline is no text the Verifier could put the marker before."""
     sent = []
     ctx = _eval_ctx(tmp_path, sent)
     ctx.safe = ctx.read_only = True
@@ -472,7 +473,7 @@ def test_a_probe_the_mode_does_not_allow_refuses_the_plan_and_sends_nothing(tmp_
     assert "probe the Verifier runs on this input before the plan (VER-054) was refused" in refused["error"]
     assert sent == []
     ctx = _eval_ctx(tmp_path, sent)
-    unmarked = {**_eval_plan(observe_path="/profile")["args"], "fixed": {}, "baseline": "plain"}
+    unmarked = {**_eval_plan(observe_path="/profile")["args"], "fixed": {}, "baseline": 7}
     script = Script([{"tool": "plan_test", "args": unmarked}])
     AgentProbe("injection", lambda: script).run(ctx)
     refused = next(h["result"] for h in script.history if h.get("tool") == "plan_test")
@@ -704,26 +705,40 @@ def test_a_refused_probe_also_names_what_the_declared_plan_would_be_refused_for(
     assert refused.count("finding marker") == 1 and sent == []
 
 
-def test_a_probe_refused_for_its_marker_names_only_where_its_own_controls_can_carry_it(tmp_path, probe_gate):
-    """VER-014 with VER-054, as T-035 in run 50882236470: the declared plan carried the marker in its template, but
-    the probe the Verifier runs first has no template, so its controls carried none. The refusal named the template,
-    the agent put the marker there three times, and the finding was stopped. The probe's refusal names the baseline
-    and a fixed field; with the marker in the baseline the probe runs. A NoSQL probe's breaks are objects, so only
-    a fixed field is named there; a plan with a template keeps its own advice."""
+def test_the_verifier_puts_the_marker_before_the_baseline_of_a_probe_on_a_write(tmp_path, probe_gate):
+    """VER-054 with VER-014, as T-035 in runs 50882236470 and 50887060062: the declared plan carried the marker in
+    its template, but the probe the Verifier runs first has no template, so its controls carried none; the probe
+    was refused until the agent moved the marker, and no wording of that refusal worked. The Verifier now puts the
+    marker before the probe's text baseline itself, so the probe runs and the declared plan after it. A request
+    that already carries the marker is left as declared. Refused as before: a baseline that is no text; a NoSQL
+    probe's breaks are objects, so only a fixed field is named there; a plan with a template keeps its own advice."""
     from appsec_verifier.agent.tools import _marker_place
 
+    def probe_of(script):
+        return next(h for h in script.history if h.get("tool") == "plan_test" and h["args"].get("error_probe"))
+
     sent = []
-    ctx = _eval_ctx(tmp_path, sent)
     plan = {**_eval_plan(observe_path="/profile")["args"], "baseline": "plain", "fixed": {},
             "expression_template": MARK + "_#{ {{expression}} }"}
-    script = Script([{"tool": "plan_test", "args": plan}])
-    AgentProbe("injection", lambda: script).run(ctx)
-    refused = next(h["result"]["error"] for h in script.history if h.get("tool") == "plan_test")
+    script = Script([{"tool": "plan_test", "args": plan}, {"tool": "send_controls", "args": {}}, _confirm])
+    result = AgentProbe("injection", lambda: script).run(_eval_ctx(tmp_path, sent))
+    probe = probe_of(script)
+    assert probe["result"].get("run_by") == "verifier" and probe["result"]["experiment"]["baseline"] == MARK + "plain"
+    writes = [h["args"] for h in script.history if h.get("experiment") and h["args"].get("method") == "POST"]
+    assert writes and all(MARK in str(w) for w in writes)           # VER-014: no write without the marker
+    assert not any("error" in h["result"] for h in script.history if h.get("tool") == "plan_test")
+    assert result.verdict == "confirmed"
+
+    declared = Script([_eval_plan(observe_path="/profile", baseline="plain")])     # the marker is in a fixed field
+    AgentProbe("injection", lambda: declared).run(_eval_ctx(tmp_path, []))
+    assert probe_of(declared)["result"]["experiment"]["baseline"] == "plain"
+
+    sent = []
+    number = Script([{"tool": "plan_test", "args": {**plan, "baseline": 7}}])
+    AgentProbe("injection", lambda: number).run(_eval_ctx(tmp_path, sent))
+    refused = next(h["result"]["error"] for h in number.history if h.get("tool") == "plan_test")
     assert "was refused: on a write every control must carry the finding marker" in refused
     assert "put it in a fixed field of the request, or in the baseline" in refused
     assert "template" not in refused and sent == []
-    marked = Script([{"tool": "plan_test", "args": {**plan, "baseline": f"{MARK}_plain"}}])
-    AgentProbe("injection", lambda: marked).run(_eval_ctx(tmp_path, sent))
-    assert sent and marked.history[0]["result"].get("run_by") == "verifier"
     assert _marker_place({"error_probe": True}, "CWE-943") == "fixed field of the request"
     assert "template outside the placeholder" in _marker_place({"expression_template": "x"}, "CWE-95")

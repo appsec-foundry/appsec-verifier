@@ -1231,3 +1231,59 @@ def test_a_break_whose_counterpart_also_fails_does_not_confirm(tmp_path):
     assert result.verdict != "confirmed"
     feedback = next(h["result"] for h in script.history if h.get("tool") == "experiment")
     assert feedback["proof"] == "missing" and "counterpart did too" in feedback["reason"]
+
+
+_IDLE = {"tool": "http_request", "args": {"bogus": 1}}     # a refused step; it costs a decision and sends nothing
+_HELD = _page_plan(sql_marker={"prefix": "'))", "columns": 1, "column": 0})
+
+
+def test_a_held_proof_concludes_a_finding_that_ends_without_a_verdict(tmp_path):
+    """Run 50887060062, T-007: the Verifier's controls met the proof, the agent went on and was stopped without
+    ever submitting a verdict, so the finding ended undecided. The held steps, checked again, now carry the
+    verdict, and the result says that the Verifier concluded it (VER-043)."""
+    sent = []
+    script = Script([_HELD] + [_IDLE] * 40)
+    result = AgentProbe("injection", lambda: script).run(_search_ctx(tmp_path, sent))
+    held = _holding_steps(script.history)
+    assert held and result.limits_hit                              # stopped, never a verdict from the agent
+    assert result.verdict == "confirmed" and result.proof["checked"] is True and result.proof["steps"] == held
+    assert any(o.startswith("Concluded by the Verifier: confirmed from steps ") for o in result.observations)
+    assert "without a verdict from the test agent" in result.rationale
+    assert not any(o.startswith("Experiment proof held: ") for o in result.observations)
+    assert len(sent) == 4                                          # the plan's controls; concluding sent nothing
+
+
+def test_a_held_text_proof_concludes_when_the_step_contract_ends_the_finding(tmp_path):
+    """Another proof form and another end: a boolean plan read from a page's text holds, then the agent proposes
+    an action the step contract knows no tool for, which ends the finding with the contract's own verdict."""
+    sent = []
+    script = Script([_page_plan(baseline="zzz", text="apple", sql_template=_GOOD),
+                     {"tool": "no_such_tool", "args": {}}])
+    result = AgentProbe("injection", lambda: script).run(_page_ctx(tmp_path, sent))
+    assert _holding_steps(script.history) and result.verdict == "confirmed" and result.proof["checked"] is True
+    assert "unknown action" in result.rationale and result.limits_hit is None
+
+
+def test_a_verdict_the_agent_gave_after_the_held_proof_stands(tmp_path):
+    """Refused case: the agent judged the held controls itself. Its negative verdict fails the proof check and it
+    then runs out of steps; the Verifier does not put its own verdict in the agent's place."""
+    sent = []
+    negative = {"verdict": {"verdict": "not-reproducible", "rationale": "the marker is ordinary output"}}
+    script = Script([_HELD, negative] + [_IDLE] * 40)
+    result = AgentProbe("injection", lambda: script).run(_search_ctx(tmp_path, sent))
+    assert _holding_steps(script.history) and result.verdict == "inconclusive"
+    assert not any(o.startswith("Concluded by the Verifier: ") for o in result.observations)
+    assert any(o.startswith("Experiment proof held: ") for o in result.observations)
+
+
+def test_a_finding_without_a_held_proof_ends_undecided_as_before(tmp_path):
+    """Refused case: controls that gave no proof conclude nothing, and a model's observation with the Verifier's
+    prefix is dropped."""
+    sent = []
+    wrong = _page_plan(sql_marker={"prefix": "'", "columns": 1, "column": 0})
+    result = AgentProbe("injection", lambda: Script([wrong] + [_IDLE] * 40)).run(_search_ctx(tmp_path, sent))
+    assert result.verdict == "inconclusive" and not (result.proof or {}).get("checked")
+    claimed = {"verdict": {"verdict": "inconclusive", "rationale": "nothing shown",
+                           "observations": ["Concluded by the Verifier: confirmed from steps 1"]}}
+    result = AgentProbe("injection", lambda: Script([claimed])).run(_search_ctx(tmp_path, []))
+    assert not any(o.startswith("Concluded by the Verifier: ") for o in result.observations)
