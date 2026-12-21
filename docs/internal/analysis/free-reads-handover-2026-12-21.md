@@ -34,7 +34,7 @@ Steps 1 to 4 are done on branch `claude/youthful-lamport-056za0`, which holds `c
 
 1. The maintainer decides: keep (pull request from `claude/youthful-lamport-056za0`, confirm the requirement wording with the merge), extend to the write side first, or discard.
 2. If kept or extended, the next build by the evidence of both runs: a change of the test's own record by any sender, and the create of the own record without derivation. Both are features and need their requirement wording agreed (design document, Requirement drafts).
-3. Not measured: whether findings that spend their decisions on reading (T-050, T-035) read more. T-090 has no proof method and belongs in no selection.
+3. Measured in run 50913386612 (improvement log): T-050 and T-035 sent no unnamed read and confirmed; T-034 confirmed a second time with its read; T-081 stays undecided at the target's "already liked" answer. T-090 has no proof method and belongs in no selection.
 4. `graphify update .` is still to run where it is installed.
 
 ## Practical notes
