@@ -43,6 +43,21 @@ Run 50864788542 (17m32s, USD 4.27, 100 model calls, 305 requests; published unde
 
 Reading of both repeat runs: the SQL findings, T-033 and the stored eval findings are stable over three full runs. T-049 is confirmed once and shown without exploit twice; both verdicts are correct, which one falls depends on whether the balanced counterpart of the break also raises an error. T-062 lost to the observed-probe gap in all three full runs and the agent used the corrected hint in neither repeat run, so the condition for option A is met; A changes what VER-011 promises and needs a draft and the maintainer's approval. T-034 shows a cause that is not Juice Shop's: the boolean proof needs a stored record of the baseline, the test identity has no order, and the one confirmation (run 50850088292) anchored on another user's order the agent had read with a plain `||` GET. Its refusals did not decide a run. On any application a test identity may own no record the injected lookup can match, and the Verifier then ends with a plain undecided verdict. Seeding an order in the suite, recommended first and withdrawn after the maintainer's correction, would raise the Juice Shop count without changing the Verifier. The widening predicate of the improvement log's Ideas would read other users' records and is not recommended.
 
+## Runs on `claude/intelligent-brahmagupta-isepq8` (2026-12-21, evening)
+
+All against `juice-shop-verify-browser`; detail per run in the improvement log, Findings. Cost of the four runs: USD 10.82.
+
+| Run | Verifier | Findings | Time, cost | Result |
+| --- | --- | --- | --- | --- |
+| 50877623864 | `ab2ba1c` | T-062, T-034, T-008, T-033 | 7m56s, USD 2.01 | T-062 and T-033 confirmed; T-034 undecided with the missing record named; T-008 undecided, the marker joined to the computed result |
+| 50881537239 | `3d38da9` | T-008 | 1m17s, USD 0.37 | confirmed, the marker separated by `_` |
+| 50882236470 | `19b60a5` | all 10 | 18m44s, USD 4.07 | 5 confirmed (T-006, T-007, T-033, T-034, T-062), T-049 shown without exploit; T-008, T-035, T-050, T-081 undecided |
+| 50887060062 | `b0c1f08` | all 10 | 18m27s, USD 4.37 | 5 confirmed (T-006, T-008, T-033, T-050, T-062), T-049 shown without exploit; T-007, T-034, T-035, T-081 undecided |
+
+Per finding over the three full runs on `main` (50826819920, 50864768635, 50864788542) and the two on the branch: T-006 and T-033 confirmed in all five. T-062 confirmed in none on `main` and in both on the branch. T-034 confirmed in one of the branch runs, in none on `main`. T-008 and T-050 confirmed in all on `main` and in the second branch run, lost in the first to the marker rule of `3d38da9`, since removed. T-007 confirmed in four, undecided in the last although its proof held. T-035 confirmed on `main`, undecided in both branch runs at the marker of the automatic probe. T-049 confirmed once, otherwise shown without exploit. T-081 undecided in all.
+
+What the session concluded, for the next one: a count of 5 or 6 confirmed is within the variation between runs and decides nothing. Changes the Verifier makes in code held in every run that reached them (the engine error at the write, the marker before a result). Advice in a refusal or feedback held in none reliably (the probe without `observe_path`, the marker's place, the record to anchor on). So the next changes belong in code, with a requirement each: the two under Open problems in the improvement log. Further runs against Juice Shop add little; a second target is the next measurement.
+
 ## What was built (commit `8c8ccd2`)
 
 - VER-011, draft 1: the plan field `observe_path` (`agent/experiments.py` schema). `AgentTools.plan_test` accepts it only for a boolean injection plan on a write whose controls the Verifier generates, without `auth_artifact` or `oob_template`, as one concrete GET path in scope. `experiment_requests` sends after each control a GET marked `observing` with the control's label; only the Verifier can set that mark (the step schema has no such argument; `http_request` and the controller check it against the accepted plan). `experiment_groups` pairs each GET with the control right before it and the proof reads the GET's answer; the carrying write stops the controls only when `carrier_failed` (4xx, 5xx, no answer).
