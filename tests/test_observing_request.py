@@ -415,15 +415,15 @@ def test_a_file_that_also_registers_the_findings_handler_still_supplies_the_own_
 def test_a_write_plan_whose_controls_carry_no_marker_is_refused_before_it_is_accepted(tmp_path):
     """T-050 (run 50750327209): the expression plan on the profile write was accepted, but its true and false controls
     carried no finding marker, so each was refused when sent and the finding ran out of steps. The plan is refused at
-    once and says where the marker can go; with it in a fixed field, or in the template outside the placeholder and
-    apart from the evaluator's syntax, it is accepted."""
+    once and says where the marker can go; with it in a fixed field or in the template outside the placeholder it is
+    accepted."""
     ctx = _eval_ctx(tmp_path, [])
     unmarked = {**_eval_plan(observe_path="/profile")["args"], "fixed": {}}
     with pytest.raises(ToolError, match=r"every control must carry the finding marker vrfaa \(VER-014\), and the "
                                         r"generated controls positive, negative.* would not: put it in a fixed field"):
         AgentTools(ctx).plan_test(**unmarked)
     for marked in ({**unmarked, "fixed": {"form": {"note": f"{MARK} test"}}},
-                   {**unmarked, "expression_template": MARK + "_#{ {{expression}} }"}):
+                   {**unmarked, "expression_template": MARK + "#{ {{expression}} }"}):
         assert AgentTools(_eval_ctx(tmp_path, [])).plan_test(**marked)["accepted"]
 
 
@@ -633,34 +633,36 @@ def test_the_proof_image_of_an_observed_experiment_shows_the_computed_result_on_
     assert all(f"Hello {result_of(n)}" in excerpts[n] for n in gets if result_of(n) is not None)
 
 
-def test_a_marker_directly_before_the_expression_is_refused_and_a_separated_one_confirms(tmp_path):
-    """VER-055 with VER-014, as T-008 in run 50877623864: the marker ended in a digit and stood directly before
-    the evaluator's syntax, so the page showed it joined to the computed result and the proof read no whole number.
-    Such a template is refused when the plan is declared and names the separator; with it the same plan confirms.
-    The rule does not depend on the marker's last character, so a plan is not accepted for one finding and
-    refused for the next."""
+def test_a_marker_directly_before_the_computed_result_does_not_hide_it(tmp_path):
+    """VER-055 with VER-014, as T-008 in run 50877623864: the marker ended in a digit and stood directly before the
+    evaluator's syntax, so the page showed it joined to the computed result. The Verifier's own marker is no part
+    of that number, so the plan confirms wherever the agent put the marker."""
     from appsec_verifier.agent.experiments import shows_number
 
     digits = "vrf3f56e271"
-    assert not shows_number(f"<p>Hello {digits}45707739</p>", 45707739)          # the cause
-    assert shows_number(f"<p>Hello {digits}_45707739</p>", 45707739)
-    for marker in (digits, MARK):
+    for template in (digits + "#{ {{expression}} }", digits + "_#{ {{expression}} }"):
         sent = []
         ctx = _eval_ctx(tmp_path, sent)
-        ctx.marker = (marker, "bb")
-        joined = _eval_plan(observe_path="/profile", baseline="plain", fixed={},
-                            expression_template=marker + "#{ {{expression}} }")
-        with pytest.raises(ToolError, match=f"follow {marker} with a letter, a space, _ or -"):
-            AgentTools(ctx).plan_test(**joined["args"])
-        assert sent == []
-    sent = []
-    ctx = _eval_ctx(tmp_path, sent)
-    ctx.marker = (digits, "bb")
-    apart = _eval_plan(observe_path="/profile", baseline=f"{digits}_plain", fixed={},
-                       expression_template=digits + "_#{ {{expression}} }")
-    script = Script([apart, {"tool": "send_controls", "args": {}}, _confirm])
-    result = AgentProbe("injection", lambda: script).run(ctx)
-    assert result.verdict == "confirmed" and result.proof["checked"] is True
+        ctx.marker = (digits, "bb")
+        plan = _eval_plan(observe_path="/profile", baseline=f"{digits}_plain", fixed={},
+                          expression_template=template)
+        script = Script([plan, {"tool": "send_controls", "args": {}}, _confirm])
+        result = AgentProbe("injection", lambda s=script: s).run(ctx)
+        assert result.verdict == "confirmed" and result.proof["checked"] is True, template
+    page = f"<p>Hello {digits}45707739</p>"
+    assert shows_number(page, 45707739, (digits + "bb", digits))
+
+
+def test_only_the_verifiers_own_marker_bounds_a_computed_result():
+    """Refused case: a result inside a longer number is still none, whatever stands before it: other digits, a
+    marker of another finding, or the marker with further digits after it; and a result followed by a digit."""
+    from appsec_verifier.agent.experiments import shows_number
+
+    own = ("vrf3f56e271bb", "vrf3f56e271")
+    for page in ("total 945707739", "id vrf9999999945707739", "vrf3f56e271 945707739", "vrf3f56e271457077391",
+                 "vrf3f56e271945707739"):
+        assert not shows_number(page, 45707739, own), page
+    assert not shows_number("vrf3f56e27145707739", 45707739)          # without the marker, as before
 
 
 def test_a_plan_s_template_marker_and_fixed_mistakes_are_named_in_one_refusal(tmp_path):
@@ -700,3 +702,28 @@ def test_a_refused_probe_also_names_what_the_declared_plan_would_be_refused_for(
     assert "fixed must not set the injected input" in refused
     assert "the declared plan also: expression proof needs exactly one {{expression}} placeholder" in refused
     assert refused.count("finding marker") == 1 and sent == []
+
+
+def test_a_probe_refused_for_its_marker_names_only_where_its_own_controls_can_carry_it(tmp_path, probe_gate):
+    """VER-014 with VER-054, as T-035 in run 50882236470: the declared plan carried the marker in its template, but
+    the probe the Verifier runs first has no template, so its controls carried none. The refusal named the template,
+    the agent put the marker there three times, and the finding was stopped. The probe's refusal names the baseline
+    and a fixed field; with the marker in the baseline the probe runs. A NoSQL probe's breaks are objects, so only
+    a fixed field is named there; a plan with a template keeps its own advice."""
+    from appsec_verifier.agent.tools import _marker_place
+
+    sent = []
+    ctx = _eval_ctx(tmp_path, sent)
+    plan = {**_eval_plan(observe_path="/profile")["args"], "baseline": "plain", "fixed": {},
+            "expression_template": MARK + "_#{ {{expression}} }"}
+    script = Script([{"tool": "plan_test", "args": plan}])
+    AgentProbe("injection", lambda: script).run(ctx)
+    refused = next(h["result"]["error"] for h in script.history if h.get("tool") == "plan_test")
+    assert "was refused: on a write every control must carry the finding marker" in refused
+    assert "put it in a fixed field of the request, or in the baseline" in refused
+    assert "template" not in refused and sent == []
+    marked = Script([{"tool": "plan_test", "args": {**plan, "baseline": f"{MARK}_plain"}}])
+    AgentProbe("injection", lambda: marked).run(_eval_ctx(tmp_path, sent))
+    assert sent and marked.history[0]["result"].get("run_by") == "verifier"
+    assert _marker_place({"error_probe": True}, "CWE-943") == "fixed field of the request"
+    assert "template outside the placeholder" in _marker_place({"expression_template": "x"}, "CWE-95")
