@@ -41,6 +41,7 @@ from ..verification_context import path_values, planned_route, record_segment, r
 from .derivation import derive_for_plan, own_record_request, refused_write, request_hint
 from .experiments import (
     EXPOSURE_CWES,
+    body_id,
     brackets,
     comparison_plan,
     control_values,
@@ -351,6 +352,12 @@ class Controller:
         if name == "http_request" and method not in SAFE_METHODS and not any(
                 r["finding_id"] == self.ctx.plan.id and r["path"] == path and r.get("method", "GET") == method
                 for r in self.ctx.scope.get("test_resources", [])):
+            named = change_write and isinstance(change, dict) and change.get("id_field")
+            if named and body_id(args, named) not in (getattr(self.ctx, "owned", None) or set()):
+                # VER-010, VER-014: a change that names its record in the body may name only the owner's.
+                raise ToolError("the change may name only the record the owner created: put the identifier its "
+                                f"creating answer returned, and the owner's read showed with the marker, in the "
+                                f"{named!r} body field (VER-010, VER-014)")
             self._write_allowed(path, args, matching, created=change_write and self._created(change, path, "owned"))
         # Under an own-resource plan the owner, and only the owner, may also write to the finding's routes (VER-010).
         owner_write = (name == "http_request" and self.plan and self.plan.get("owner") and method not in SAFE_METHODS
@@ -463,7 +470,8 @@ class Controller:
         """VER-014: a write carries the finding's marker, so what it changes can be found and attributed, and
         names no existing record by its identifier in the URL path, since that record may belong to someone
         else. An operator-declared test resource is exempt, and `created`: the change of a record the owner's
-        write created in this finding (VER-010). Identifiers in a body are not recognised."""
+        write created in this finding (VER-010). An identifier in a body is checked only for a change plan's
+        id_field (before); elsewhere identifiers in a body are not recognised."""
         part = (getattr(self.ctx, "marker", None) or ("",))[0]
         if not part:
             raise ToolError("this finding has no marker, so it sends no write (VER-014)")

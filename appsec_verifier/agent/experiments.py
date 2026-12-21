@@ -150,7 +150,10 @@ PLAN_SCHEMA = {
             "additionalProperties": False,
             "required": ["method", "path"],
             "properties": {"method": {"enum": ["POST", "PUT", "PATCH"]},
-                           "path": {"type": "string", "minLength": 1, "maxLength": 2000}},
+                           "path": {"type": "string", "minLength": 1, "maxLength": 2000},
+                           # The body field that holds the record's identifier where the change's path names no
+                           # record, such as PATCH /reviews with {"id": …} (VER-010).
+                           "id_field": {"type": "string", "minLength": 1, "maxLength": 128}},
         },
         "reference": {"type": "string", "minLength": 1, "maxLength": 80},
         # VER-057: the account whose answer a request without credentials must receive; the Verifier sends both and
@@ -1853,11 +1856,45 @@ def existing_check(ctx, history, cited, *, negative=False, blocked=False, plan=N
     return problem
 
 
+def body_id(args, field) -> str | None:
+    """The identifier a request names in the top-level body field `field`, as text, or None (VER-010)."""
+    for key in ("json", "form"):
+        body = args.get(key)
+        value = body.get(field) if isinstance(body, dict) else None
+        if isinstance(value, int | str) and not isinstance(value, bool) and str(value):
+            return str(value)
+    return None
+
+
+def shown_ids(text: str, ids, marker: str, field: str) -> set[str]:
+    """The identifiers of `ids` that a JSON answer shows as the `field` or id of a record that also holds `marker`
+    (VER-010): the owner's read of a collection ties the created identifier to the marked record, as a path that
+    names the record does for a single one. Nothing for an answer that is no JSON."""
+    try:
+        answer = json.loads(text)
+    except (ValueError, RecursionError):
+        return set()
+    found, stack, seen = set(), [answer], 0
+    while stack and seen < 5000:
+        node, seen = stack.pop(), seen + 1
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if (isinstance(key, str) and key.lower() in ("id", field.lower()) and isinstance(value, int | str)
+                        and not isinstance(value, bool) and str(value) in ids
+                        and any(isinstance(v, str) and marker in v for v in node.values())):
+                    found.add(str(value))
+            stack.extend(v for v in node.values() if isinstance(v, dict | list))
+        elif isinstance(node, list):
+            stack.extend(v for v in node if isinstance(v, dict | list))
+    return found
+
+
 def changed_check(ctx, history, cited, *, negative=False, blocked=False):
     """A write on a resource the owner created (VER-010, VER-014): the owner writes the marker and reads it back,
     another normal account writes the second marker to that record by the identifier its creation returned and
-    the owner's read confirmed (ctx.owned), and the owner's next read decides: the second marker confirms, the
-    first alone after a 403 or 404 gives blocked-by-control."""
+    the owner's read confirmed (ctx.owned), in the path or, with change.id_field, in that body field, and the
+    owner's next read decides: the second marker confirms, the first alone after a 403 or 404 gives
+    blocked-by-control."""
     _, plan = latest_plan(history)
     owner, change = plan["owner"], plan["change"]
     first, second = "".join(getattr(ctx, "marker", None) or ()), plan.get("second_marker") or ""
@@ -1889,9 +1926,14 @@ def changed_check(ctx, history, cited, *, negative=False, blocked=False):
                 and (args.get("method") or "GET").upper() == change["method"]
                 and route_matches(change["path"], args.get("path", ""))):
             return "a cited write is neither the owner's creation nor the other account's change"
-        segments = record_segments(change["path"], args.get("path", ""))
-        if not segments or any(unquote(s) not in created for s in segments):
-            return "the change must name the record the owner's write created"
+        if change.get("id_field"):
+            # VER-010: the change names the record in a body field; it must be the one the owner created.
+            if body_id(args, change["id_field"]) not in created:
+                return "the change must name the record the owner's write created in its id field"
+        else:
+            segments = record_segments(change["path"], args.get("path", ""))
+            if not segments or any(unquote(s) not in created for s in segments):
+                return "the change must name the record the owner's write created"
         if responses.get(n, {}).get("identity") in owner_ids:
             return "the change came from the owner's own session"
         changes.append((n, res))

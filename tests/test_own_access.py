@@ -830,3 +830,104 @@ def test_a_plan_without_any_access_form_names_the_forms(tmp_path):
     with pytest.raises(ToolError, match="names exactly one of resource, owner, reference, signed_in, existing; this "
                                         "one names none"):
         _tools(tmp_path).plan_test(**args)
+
+
+# ── A change that names its record in a body field (VER-010) ──────────────────────────────────────
+
+BODY_CHANGE = {"method": "PATCH", "path": "/rest/products/reviews", "id_field": "id"}
+
+
+def _body_controller(tmp_path, *, owned=(), created=None):
+    ctx = _ctx(tmp_path, lambda *a, **k: Resp(), safe=False, read_only=False, env=ENV, idents=IDENTITIES)
+    ctx.plan = replace(ctx.plan, endpoints=(Endpoint("POST", "/rest/products/reviews", None),
+                                            Endpoint("PATCH", "/rest/products/reviews", None),
+                                            Endpoint("GET", "/rest/products/reviews", None)))
+    ctx.marker, ctx.owned = MARKER, set(owned)
+    ctx.created = set(owned) if created is None else set(created)
+    c = Controller(ctx)
+    c.plan = {"kind": "access-control", "path": "/rest/products/reviews", "owner": "account-1",
+              "change": BODY_CHANGE, "second_marker": SECOND}
+    return c
+
+
+def test_a_change_plan_takes_the_record_identifier_in_a_body_field(tmp_path):
+    """Run 50674876591, T-053: the finding's PATCH names the review in its body, the write proof knew identifiers
+    in the path only, and the agent looped through eleven refused plans. The plan now takes change.id_field.
+    Refused: id_field beside a path that names the record, and a change that names no record at all, whose refusal
+    says what a write proof covers."""
+    args = {**_plan_args(owner="account-1", change=BODY_CHANGE), "path": "/rest/products/reviews"}
+    assert _tools(tmp_path).plan_test(**args)["accepted"] is True
+    with pytest.raises(ToolError, match="names the record in its path"):
+        _tools(tmp_path).plan_test(**{**_plan_args(owner="account-1", change={
+            "method": "PUT", "path": "/api/Feedbacks/:id", "id_field": "id"}), "path": "/api/Feedbacks/:id"})
+    with pytest.raises(ToolError, match="in a body field given as change.id_field; no write proof covers"):
+        _tools(tmp_path).plan_test(**{**args, "change": {"method": "PATCH", "path": "/rest/products/reviews"}})
+
+
+def test_a_body_identified_change_touches_only_the_record_the_owner_created(tmp_path):
+    """Refused cases (VER-010, VER-014): another record's identifier, an identifier the creating answer returned
+    but no read of the owner showed with the marker, no identifier, and a change without the marker."""
+    def change(c, **body):
+        c.before("http_request", {"path": "/rest/products/reviews", "method": "PATCH", "role": "account-2",
+                                  "json": body})
+
+    change(_body_controller(tmp_path, owned={"7"}), id="7", message=SECOND)
+    change(_body_controller(tmp_path, owned={"7"}), id=7, message=SECOND)          # a number names it as well
+    for body in ({"id": "8", "message": SECOND}, {"message": SECOND}, {"id": {"$ne": "x"}, "message": SECOND}):
+        with pytest.raises(ToolError, match="only the record the owner created"):
+            change(_body_controller(tmp_path, owned={"7"}), **body)
+    with pytest.raises(ToolError, match="only the record the owner created"):
+        change(_body_controller(tmp_path, created={"7"}), id="7", message=SECOND)
+    with pytest.raises(ToolError, match="must carry"):
+        change(_body_controller(tmp_path, owned={"7"}), id="7", message="x")
+
+
+def _body_history(after=f'{{"id":7,"message":"{SECOND}"}}', change_id=7):
+    """The owner creates a review (id 7) and reads the collection, the other account PATCHes the collection naming
+    the id in the body with the second marker, the owner reads the collection again."""
+    return [_plan_step(owner="account-1", change=BODY_CHANGE, second_marker=SECOND, path="/rest/products/reviews"),
+            _req("account-1", '{"id":7}', 201, "POST", "/rest/products/reviews", json={"message": M}),
+            _req("account-1", f'[{{"id":7,"message":"{M}"}}]', path="/rest/products/reviews"),
+            _req("account-2", '{"status":"ok"}', 200, "PATCH", "/rest/products/reviews",
+                 json={"id": change_id, "message": SECOND}),
+            _req("account-1", f"[{after}]", path="/rest/products/reviews")]
+
+
+def test_a_body_identified_change_confirms_and_another_identifier_does_not(tmp_path):
+    ok = _check(_body_history(), owned={"7"}, assume=True)
+    assert ok.verdict == "confirmed" and ok.proof["second_marker"] == SECOND
+    other = _check(_body_history(change_id=8), owned={"7"}, assume=True)
+    assert other.verdict == "inconclusive" and "created in its id field" in other.rationale
+
+
+def test_only_a_record_that_shows_the_marker_ties_a_created_identifier_to_the_owner():
+    """The owner's read of a collection: the created identifier counts where its record holds the marker, by `id`
+    or the declared field, also in a wrapper. Refused: the identifier in a record without the marker, an
+    identifier the creation did not return, and an answer that is no JSON."""
+    from appsec_verifier.agent.experiments import shown_ids
+
+    listing = json.dumps({"data": [{"_id": "a7", "message": M}, {"_id": "b8", "message": "other"},
+                                   {"id": 9, "message": M}]})
+    assert shown_ids(listing, {"a7", "b8"}, M, "_id") == {"a7"}
+    assert shown_ids(listing, {"9"}, M, "_id") == {"9"}
+    assert shown_ids(listing, {"zz"}, M, "_id") == set()
+    assert shown_ids(f"a7 {M}", {"a7"}, M, "_id") == set()
+
+
+def test_a_refused_delete_says_at_once_that_no_proof_sends_one(tmp_path):
+    """Run 50674876591, T-051: a finding whose only request deletes tried five plans before it gave up. DELETE is
+    still refused in a plan, a change and a request, and nothing is sent; the refusal now says that none ever is."""
+    from appsec_verifier.agent.steps import check_action
+
+    plan = _plan_args(owner="account-1")
+    for args in ({**plan, "method": "DELETE"}, {**plan, "change": {"method": "DELETE", "path": "/api/F/:id"}}):
+        refused = check_action({"tool": "plan_test", "args": args})
+        assert refused["refused"] == "plan_test" and "tool" not in refused
+        assert "never sends a DELETE (VER-014)" in refused["error"]
+    other = check_action({"tool": "plan_test", "args": {**plan, "method": "TRACE"}})
+    assert "refused" in other and "DELETE (VER-014)" not in other["error"]
+    sent = []
+    tools = _tools(tmp_path, transport=lambda *a, **k: sent.append(a) or Resp())
+    with pytest.raises(ToolError, match="DELETE is never sent.*no proof covers a DELETE"):
+        tools.http_request(path="/api/Feedbacks/7", method="DELETE", role="account-1")
+    assert sent == []

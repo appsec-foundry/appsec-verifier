@@ -771,9 +771,17 @@ class AgentTools:
                     raise ToolError("the owner must be a normal account; a privileged account only reads (VER-041)")
                 marker = "".join(self.ctx.marker)
                 if plan.get("change"):
+                    named = plan["change"].get("id_field")
                     if not record_segments(plan["change"]["path"]):
-                        raise ToolError("change is the finding's write that changes a record by its identifier in "
-                                        "the path, such as PUT /items/:id")
+                        if not named:
+                            # VER-010: say what the write proof covers, so one revision settles it.
+                            raise ToolError("change is the finding's write that changes a record by its identifier: "
+                                            "in the path, such as PUT /items/:id, or, where the path names no "
+                                            "record, in a body field given as change.id_field; no write proof "
+                                            "covers a write that names no single record")
+                    elif named:
+                        raise ToolError("change.id_field is for a change whose path names no record; this one "
+                                        "names the record in its path")
                     # The Verifier's, like the first; its marker part keeps the change attributable (VER-014).
                     second = marker
                     while second == marker:
@@ -1495,7 +1503,9 @@ class AgentTools:
                                 "Verifier sends it as the account and without credentials and compares the answers "
                                 "without showing the account's (VER-057)")
         if m not in ALLOWED_METHODS:
-            raise ToolError(f"{m} is never sent; allowed methods are {', '.join(ALLOWED_METHODS)} (VER-014)")
+            raise ToolError(f"{m} is never sent; allowed methods are {', '.join(ALLOWED_METHODS)} (VER-014)"
+                            + ("; no proof covers a DELETE: where the finding's only request deletes, submit "
+                               "not-attempted and say so" if m == "DELETE" else ""))
         if m not in SAFE_METHODS and (self.ctx.safe or self.ctx.read_only) and self._ask_writes() is None:
             raise ToolError(f"{m} is disabled in safe/read-only mode (VER-014/030); use --allow-intrusive; "
                             + refused_write(self.ctx, m, urlsplit(path).path or "/"))
@@ -1710,6 +1720,13 @@ class AgentTools:
                 segments = [unquote(s) for s in record_segments(plan["path"], path)]
                 if segments and all(s in self.ctx.created for s in segments):
                     self.ctx.owned.update(segments)
+                elif plan["change"].get("id_field"):
+                    # A change that names its record in the body: the read must show the created identifier in
+                    # the record that holds the marker.
+                    from .experiments import shown_ids
+
+                    self.ctx.owned.update(shown_ids(text, self.ctx.created, "".join(self.ctx.marker),
+                                                    plan["change"]["id_field"]))
         elapsed = _elapsed_ms(resp)
         if elapsed is not None:
             out["elapsed_ms"] = elapsed  # transport time, without the rate limit's wait (VER-011)
