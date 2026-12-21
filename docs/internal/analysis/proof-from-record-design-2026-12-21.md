@@ -214,3 +214,18 @@ Reading, which corrects three statements above. T-013 was misread from the refer
 ## Measuring stage 1
 
 The same six findings on the branch, compared finding by finding with the baseline: first whether the read-backs were sent and the proof state was reported, then decisions and refusals per finding, then the verdict. Expected if it works: T-058 and T-107 confirmed with three to four decisions, T-053 and T-004 unchanged with fewer refused steps, no confirmed finding lost. One run shows whether the mechanism works, not a rate; the target is still the only one.
+
+## Measuring run of the free reads 50909924756 (`claude/youthful-lamport-056za0` at `e6d157b`, T-005, T-090, T-034, T-068, T-058)
+
+Section 1a's read part only, built as the [handover](free-reads-handover-2026-12-21.md) describes. 9m42s, USD 1.80 at API prices, 60 model calls; published under `verify-20261221-220356/`. 2 confirmed, 3 undecided, 1 not attempted; 6 refused steps, none for a read.
+
+| Finding | What happened | What it says about free reads |
+| --- | --- | --- |
+| T-034 | read `GET /rest/order-history`, took an order id as the baseline, confirmed after one refused plan (`\|\|`) | the read supplied the anchor record; the finding confirmed in 3 of 9 earlier runs, so no proof of a gain |
+| T-058/variant-002 | read `/rest/basket/1` and `/rest/basket/2`, then both accounts' identical answers on the finding's GET; undecided | the agent learns the owner, the proof check cannot use it (stage 2 a) |
+| T-058/variant-001 | plan refused once for a test resource; product created, the PUT without credentials refused twice | unchanged from the baseline; the own-record rule by sender |
+| T-068 | derivation of `POST /api/Products` refused once, then sent and the payload stored; decisions ran out before the page | not reached; VER-009 would not count the page |
+| T-005 | confirmed on `/#/search`, as in the reference | not used |
+| T-090 | not attempted, no proof method for CWE-798 | a wrong selection |
+
+Three unnamed reads in 44 agent calls: the agent does not read for its own sake on these findings. The order of what the baseline supports stands: the two write items first, then the proof rules for the owner and the stored page; free reads remove a class of refusals at no measured cost.

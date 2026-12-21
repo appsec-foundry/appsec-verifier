@@ -30,11 +30,12 @@ The maintainer's interest is points 1 and 2 of the direction: a narrow, fixed sa
 
 ## Next steps
 
-1. Done: suite and ruff pass. The maintainer wants to continue in a new session; start there with step 2.
-2. Add the approved-for-build wording to `requirements.md` on the branch (design document, Requirement drafts: first replacement in VER-008, adjusted to "at most three as a privileged identity", and VER-047), update `docs/specification.md` and the controller docstring, state prompt lengths, commit and push.
-3. Start the measuring run, approved by the maintainer with 12 minutes: `gh api -X POST repos/matthiasrohr/appsec-analyzer-test/actions/workflows/scan-suite.yml/dispatches -f ref=main -f 'inputs[target]=juice-shop-verify-browser' -f 'inputs[verify_minutes]=12' -f 'inputs[verify_findings]=T-005,T-090,T-034,T-068,T-058' -f 'inputs[verifier]=claude/compassionate-pasteur-kxqqdr'`. Check first that no run is in progress. Findings: T-005 and T-090 stopped at a page the finding does not name, T-034 at a record to anchor on, T-068 at the page that shows its stored record (expected to stay undecided, VER-009), T-058 is the control from the baseline (its `whoami` was refused).
-4. Read the result: first whether unnamed reads were sent and how many decisions went into reading, then refusals, then verdicts. Record it in the improvement log and the design document.
-5. Then the maintainer decides: keep, extend to the write side, or discard.
+Steps 1 to 4 are done on branch `claude/youthful-lamport-056za0`, which holds `claude/compassionate-pasteur-kxqqdr` and adds the wording in `requirements.md` (VER-008, VER-047, VER-056) and `docs/specification.md`; the system prompt is 116 characters shorter than on `main`. Suite 3386 passed, 14 skipped; ruff clean. Measuring run 50909924756: result in the improvement log (Findings) and the design document. No pull request.
+
+1. The maintainer decides: keep (pull request from `claude/youthful-lamport-056za0`, confirm the requirement wording with the merge), extend to the write side first, or discard.
+2. If kept or extended, the next build by the evidence of both runs: a change of the test's own record by any sender, and the create of the own record without derivation. Both are features and need their requirement wording agreed (design document, Requirement drafts).
+3. Not measured: whether findings that spend their decisions on reading (T-050, T-035) read more. T-090 has no proof method and belongs in no selection.
+4. `graphify update .` is still to run where it is installed.
 
 ## Practical notes
 
