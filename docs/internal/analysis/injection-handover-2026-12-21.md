@@ -24,7 +24,7 @@ The maintainer set getting injection findings (SQL, NoSQL, code evaluation, temp
 
 ## Waiting for the maintainer
 
-Four drafts, not approved (1 to 3 shown to the maintainer, 4 from the measuring run), not in `requirements.md`. Full wording with risks, model cost and simpler variants of 1 to 3: agent-latitude handover, section "Drafts"; of 4: below.
+Four drafts. The maintainer approved 1 and 4 as worded on 2026-12-21; both are in `requirements.md` (VER-011, VER-008) and implemented on `claude/wonderful-meitner-ssyb4s` (`observe_path` in the plan; the derived own-account POST may carry the controls of such a plan). 2 and 3 are not approved. Full wording with risks, model cost and simpler variants of 1 to 3: agent-latitude handover, section "Drafts"; of 4: below.
 
 1. VER-011: an experiment may name an observing GET that the Verifier sends after each control as the same identity; the proof applies to its answers. Closes the gap T-008 shows. Simpler variant: only a GET on the same path.
 2. VER-054: the Verifier runs the control-character probe itself before the first other experiment on an input instead of refusing the plan. Saves a step per input.
@@ -36,5 +36,6 @@ The maintainer's direction: more planning room for the agent rather than one pro
 ## Next steps
 
 1. Done 2026-12-21: run 50741153757 compared and recorded above and in the improvement log; T-035 and T-050 disproved the expectation (draft 4); T-081 and T-049 read; T-033 explained by the flag.
-2. Show draft 4 to the maintainer with drafts 1 to 3. T-008, T-035 and T-050 need draft 1; T-035 and T-050 also draft 4.
-3. After the maintainer approves a draft: add it to `requirements.md`, then implement only if asked, with tests for the refused case, and measure it with a selective run on the findings it concerns (T-008, T-035, T-050 for drafts 1 and 4; any injection finding for draft 2), before the merge with the `verifier` input of `scan-suite.yml`.
+2. Done 2026-12-21: drafts 1 and 4 approved, added to `requirements.md` and implemented with offline tests (`tests/test_observing_request.py`). The injection system prompt grew by 380 characters per call (22,477 to 22,857 in safe mode).
+3. Measure drafts 1 and 4 with a selective run on T-008, T-035 and T-050 with the `verifier` input set to the branch (maintainer's limit: 15 minutes, USD 5), and record the result here and in the improvement log. Then decide the merge.
+4. Drafts 2 and 3 still wait for the maintainer.

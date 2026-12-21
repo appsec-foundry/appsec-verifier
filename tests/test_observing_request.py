@@ -1,0 +1,250 @@
+"""The observing request of an injection experiment (VER-011) and the write to the test identity's own account that
+may carry its controls (VER-008), each with the refused case. Offline: a fake profile stands in for a target that
+stores a user name with POST and evaluates it on the following GET, a fake planner for the model."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import replace
+from urllib.parse import urlsplit
+
+import pytest
+from test_agent_tools import SCOPE, Resp, _ctx
+from test_cost_followup import Script, _confirm
+
+from appsec_verifier.agent.controller import Controller, sign_in_fields
+from appsec_verifier.agent.experiments import injection_check
+from appsec_verifier.agent.loop import AgentProbe
+from appsec_verifier.agent.steps import check_action
+from appsec_verifier.agent.tools import AgentTools, ToolError
+from appsec_verifier.endpoints import Endpoint
+from appsec_verifier.scope import ScopeGuard
+
+MARK = "vrfaa"   # the finding's marker part; a write must carry it (VER-014)
+
+
+def _profile_target(sent, *, write_status=302):
+    """A profile whose POST stores the user name and redirects, and whose GET evaluates a name of the form #{…} as
+    arithmetic, as a server-side eval sink does; a break of the expression raises a SyntaxError page."""
+    stored = {"name": "plain"}
+
+    def target(m, u, h, **kw):
+        path = urlsplit(u).path
+        sent.append((m, path, h.get("Authorization")))
+        if path != "/profile":
+            return Resp(404, "not found")
+        if m == "POST":
+            if write_status < 400:
+                stored["name"] = str((kw.get("data") or {}).get("username", ""))
+            reply = Resp(write_status, "")
+            reply.headers = {"location": "/profile"}
+            return reply
+        expressions = re.findall(r"#\{([^}]*)\}", stored["name"])
+        rest = re.sub(r"#\{[^}]*\}", "", stored["name"])
+        if any(d in rest for d in ("${", "{{", "<%", "#{")) or not all(re.fullmatch(r"[\d+* ]+", e)
+                                                                        for e in expressions):
+            return Resp(500, "SyntaxError: Unexpected token")
+        values = [str(eval(e)) for e in expressions]   # noqa: S307 (digits, + and * only)
+        return Resp(200, f"<p>Hello {' '.join(values) or stored['name']}</p>")
+
+    return target
+
+
+def _eval_ctx(tmp_path, sent, *, endpoints=(("POST", "/profile"), ("GET", "/profile")), **target):
+    ctx = _ctx(tmp_path, _profile_target(sent, **target), safe=False, read_only=False)
+    ctx.plan = replace(ctx.plan, cls="injection", cwe="CWE-95", instance="routes/userProfile.ts:65",
+                       endpoints=tuple(Endpoint(m, p, None) for m, p in endpoints))
+    ctx.marker = (MARK, "bb")
+    return ctx
+
+
+def _eval_plan(**extra):
+    return {"tool": "plan_test", "args": {
+        "kind": "boolean", "hypothesis": "The stored user name is evaluated when the profile is shown",
+        "path": "/profile", "method": "POST", "input_location": "form", "input_name": "username",
+        "baseline": f"{MARK}_plain", "expression_template": "#{ {{expression}} }", "role": "customer-a",
+        "fixed": {"form": {"note": MARK}}, **extra}}
+
+
+def test_an_observing_get_after_each_control_confirms_a_stored_evaluation(tmp_path):
+    """T-008: the value is set with POST, which answers with a redirect, and evaluated on GET. Each control is sent
+    with the POST and read with the GET right after it, as the same identity, and the proof reads the GET's
+    answers."""
+    sent = []
+    ctx = _eval_ctx(tmp_path, sent)
+    script = Script([_eval_plan(observe_path="/profile"), {"tool": "send_controls", "args": {}}, _confirm])
+    result = AgentProbe("injection", lambda: script).run(ctx)
+    assert result.verdict == "confirmed" and result.proof["checked"] is True
+    assert [m for m, _, _ in sent] == ["POST", "GET"] * 10
+    assert {a for _, _, a in sent} == {"Bearer A"}
+    labels = [h["control"] for h in script.history if h.get("experiment")]
+    assert labels[:4] == ["baseline #1", "baseline #1, read", "true #1", "true #1, read"]
+
+
+def test_without_an_observing_get_the_redirect_of_the_write_stops_the_controls(tmp_path):
+    """Refused case: the same plan without observe_path reads the POST's redirect and stops at the first control,
+    as in the measuring run, so nothing is confirmed."""
+    sent = []
+    ctx = _eval_ctx(tmp_path, sent)
+    script = Script([_eval_plan(), {"tool": "send_controls", "args": {}}, _confirm])
+    result = AgentProbe("injection", lambda: script).run(ctx)
+    assert result.verdict != "confirmed"
+    assert sent == [("POST", "/profile", "Bearer A")]
+
+
+def test_a_write_that_refuses_the_value_stops_the_controls_before_its_read(tmp_path):
+    """Refused case: when the request that carries a control is refused (4xx), the value was not stored, so the GET
+    would show an earlier one; the controls stop there and nothing is confirmed."""
+    sent = []
+    ctx = _eval_ctx(tmp_path, sent, write_status=400)
+    script = Script([_eval_plan(observe_path="/profile"), {"tool": "send_controls", "args": {}}, _confirm])
+    result = AgentProbe("injection", lambda: script).run(ctx)
+    assert result.verdict != "confirmed"
+    assert sent == [("POST", "/profile", "Bearer A")]
+    feedback = [h["result"] for h in script.history if h.get("tool") == "experiment"]
+    assert feedback and feedback[-1]["failed_control"]["status"] == 400
+
+
+def test_the_engine_error_probe_reads_the_error_on_the_observing_get(tmp_path):
+    """VER-053 with VER-011: the break of the stored expression raises the evaluator's error only when the profile
+    is shown, so the probe confirms through the GET after each control."""
+    sent = []
+    ctx = _eval_ctx(tmp_path, sent)
+    plan = _eval_plan(observe_path="/profile", error_probe=True)
+    del plan["args"]["expression_template"]
+    script = Script([plan, {"tool": "send_controls", "args": {}}, _confirm])
+    result = AgentProbe("injection", lambda: script).run(ctx)
+    assert result.verdict == "confirmed" and result.proof["checked"] is True
+    reads = [h["result"].get("engine_error") for h in script.history if h.get("experiment")
+             and h["args"].get("observing", "").startswith("break #{")]
+    assert reads == [True, True]
+
+
+@pytest.mark.parametrize("extra, message", [
+    ({"method": "GET", "input_location": "params"}, "on a write"),            # a read shows its own answer
+    ({"observe_path": "/users/:id"}, "one concrete GET path"),
+    ({"observe_path": "/profile?tab=1"}, "one concrete GET path"),
+    ({"observe_path": "/profile", "auth_artifact": True, "pointer": "/token"}, "without auth_artifact"),
+])
+def test_an_observing_get_is_refused_where_it_does_not_apply(tmp_path, extra, message):
+    """Refused cases: observe_path belongs to a boolean injection experiment on a write whose controls the
+    Verifier generates, and names one concrete GET path."""
+    ctx = _eval_ctx(tmp_path, [])
+    plan = {**_eval_plan(observe_path="/profile")["args"], **extra}
+    with pytest.raises(ToolError, match=message):
+        AgentTools(ctx).plan_test(**plan)
+
+
+def test_an_observing_get_outside_the_scope_is_refused(tmp_path):
+    ctx = _eval_ctx(tmp_path, [])
+    ctx.guard = ScopeGuard({**SCOPE, "path_prefixes": ["/profile"]})
+    with pytest.raises(ToolError, match="out of scope"):
+        AgentTools(ctx).plan_test(**_eval_plan(observe_path="/admin")["args"])
+
+
+def test_only_the_verifier_sends_an_observing_get(tmp_path):
+    """Refused case: the agent's step schema has no observing argument, and the tool and the controller admit one
+    only for the accepted plan's observe_path."""
+    action = check_action({"tool": "http_request", "args": {"path": "/profile", "observing": "true #1"}})
+    assert "refused" in action
+    ctx = _eval_ctx(tmp_path, [])
+    with pytest.raises(ToolError, match="observe_path"):
+        AgentTools(ctx).http_request(path="/profile", observing="true #1")
+    controller = Controller(ctx)
+    with pytest.raises(ToolError, match="observe_path"):
+        controller.before("http_request", {"method": "GET", "path": "/profile", "observing": "true #1"})
+
+
+def test_the_proof_reads_an_observing_get_only_right_after_its_control(tmp_path):
+    """Refused case: an observing GET's answer counts for the control it directly follows; cited alone, the GETs
+    belong to no control."""
+    sent = []
+    ctx = _eval_ctx(tmp_path, sent)
+    script = Script([_eval_plan(observe_path="/profile"), {"tool": "send_controls", "args": {}}, _confirm])
+    AgentProbe("injection", lambda: script).run(ctx)
+    history = script.history
+    controls = [n for n, h in enumerate(history, 1) if h.get("experiment")]
+    reads = [n for n in controls if history[n - 1]["args"].get("observing")]
+    assert injection_check(ctx, history, controls) is None
+    assert "right after its control" in injection_check(ctx, history, reads)
+
+
+# ── VER-008: a write to the test identity's own account carries the controls ──────────────────────────────────
+
+
+SERVER = "import { updateUserProfile } from './routes/updateUserProfile'\napp.post('/profile', updateUserProfile())\n"
+
+
+def _stored_ctx(tmp_path, sent, **target):
+    """T-035, T-050: the finding names only the GET that evaluates the stored name; another file declares the POST
+    that stores it."""
+    ctx = _eval_ctx(tmp_path, sent, endpoints=(("GET", "/profile"),), **target)
+    (tmp_path / "server.ts").write_text(SERVER)
+    return ctx
+
+
+_DERIVE = [{"tool": "read_source", "args": {"path": "server.ts"}},
+           {"tool": "derive_request", "args": {"evidence_step": 1, "method": "POST", "path": "/profile",
+                                               "inputs": [{"location": "form", "name": "username"}],
+                                               "reason": "The POST stores the user name the profile evaluates"}}]
+
+
+def test_the_write_to_the_own_account_carries_the_controls_its_get_shows(tmp_path):
+    """VER-008 with VER-011: the derived POST another file declares stores the value in the test identity's own
+    profile; with observe_path it carries the controls, each followed by the finding's GET, and is no longer
+    limited to one send."""
+    sent = []
+    ctx = _stored_ctx(tmp_path, sent)
+    script = Script([*_DERIVE, _eval_plan(observe_path="/profile"), {"tool": "send_controls", "args": {}}, _confirm])
+    result = AgentProbe("injection", lambda: script).run(ctx)
+    assert result.verdict == "confirmed" and result.proof["checked"] is True
+    assert [m for m, _, _ in sent] == ["POST", "GET"] * 10
+
+
+def test_without_an_observing_get_the_own_account_write_backs_no_plan(tmp_path):
+    """Refused case: without observe_path the derived POST stays preparation, sent once and backing no plan."""
+    sent = []
+    ctx = _stored_ctx(tmp_path, sent)
+    script = Script([*_DERIVE, _eval_plan(), {"tool": "send_controls", "args": {}}])
+    AgentProbe("injection", lambda: script).run(ctx)
+    errors = [h["result"].get("error", "") for h in script.history if h.get("tool") == "plan_test"]
+    assert errors and "only with observe_path" in errors[0]
+    assert sent == []
+
+
+@pytest.mark.parametrize("name", ["email", "password", "newPassword", "login"])
+def test_the_own_account_write_never_changes_a_sign_in_field(tmp_path, name):
+    """Refused case: a field the sign-in uses, by its name or as the run's form login named it, is not changed, so
+    the test identity keeps its session."""
+    ctx = _stored_ctx(tmp_path, [])
+    ctx.identities[0]["auth"] = {**ctx.identities[0].get("auth", {}), "username_field": "login"}
+    tools, controller = AgentTools(ctx), Controller(ctx)
+    ctx.agent_history = [{"tool": "read_source", "args": {"path": "server.ts"},
+                          "result": {"text": SERVER, "start_line": 1}}]
+    tools.derive_request(evidence_step=1, method="POST", path="/profile",
+                         inputs=[{"location": "form", "name": name}], reason="The POST stores the account's fields")
+    plan = {**_eval_plan(observe_path="/profile", input_name=name)["args"]}
+    with pytest.raises(ToolError, match="sign-in uses"):
+        controller.before("plan_test", plan)
+    with pytest.raises(ToolError, match="sign-in uses"):
+        controller.before("plan_test", {**_eval_plan(observe_path="/profile")["args"],
+                                        "fixed": {"form": {"note": MARK, name: "x"}}})
+
+
+def test_sign_in_fields_are_the_form_logins_fields():
+    idents = [{"role": "a", "method": "form", "auth": {"username_field": "Email", "password_field": "pw"}},
+              {"role": "b", "method": "bearer", "auth": {"token_env": "T"}}]
+    assert sign_in_fields(idents) == {"email", "pw"}
+
+
+def test_another_class_gets_no_own_account_carrier(tmp_path):
+    """Refused case: only an injection plan carries its controls in the derived write; for XSS it stays the one
+    preparation request that creates the test's own record."""
+    ctx = _stored_ctx(tmp_path, [])
+    ctx.plan = replace(ctx.plan, cls="xss", cwe="CWE-79")
+    ctx.agent_history = [{"tool": "read_source", "args": {"path": "server.ts"},
+                          "result": {"text": SERVER, "start_line": 1}}]
+    AgentTools(ctx).derive_request(evidence_step=1, method="POST", path="/profile",
+                                   inputs=[{"location": "form", "name": "username"}], reason="It stores the name")
+    with pytest.raises(ToolError, match="no test plan"):
+        Controller(ctx).before("plan_test", {**_eval_plan(observe_path="/profile")["args"]})

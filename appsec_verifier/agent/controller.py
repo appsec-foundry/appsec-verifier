@@ -23,7 +23,10 @@ the agent declaring it; any other read the finding does not name needs the
 agent's declaration, at most three reads per finding together (VER-047). For a finding whose weakness
 shows where stored data is rendered or evaluated, one derived POST may create the
 test's own record although another file declares it; it is sent once and is no
-route of the finding (VER-008).
+route of the finding (VER-008), unless an injection plan names an observing GET:
+then that write may carry the plan's controls into a field of the test
+identity's own account that the sign-in does not use, and the Verifier's GET after
+each control needs no route of the finding (VER-011).
 """
 
 from __future__ import annotations
@@ -74,6 +77,20 @@ def _failure_key(name, kind: str, error) -> tuple:
     numbers, case and spacing ignored. A refusal for another reason is a correction, not a repetition."""
     return name or "step", kind, re.sub(r"\d+", "#", " ".join(str(error).lower().split()))[:300]
 
+
+
+# VER-008: field names a sign-in commonly uses, which a write to the test identity's own account never changes, in
+# addition to the fields its form login named (sign_in_fields).
+_SIGN_IN = re.compile(r"(?i)pass|pwd|secret|token|e-?mail|login|otp|totp|mfa|credential")
+
+
+def sign_in_fields(identities) -> set[str]:
+    """VER-008: the field names the run's form logins use, in lower case, as the login named or resolved them."""
+    fields = set()
+    for ident in identities or []:
+        auth = (ident.get("auth") or {}) if isinstance(ident, dict) else {}
+        fields.update(str(auth[k]).lower() for k in ("username_field", "password_field") if auth.get(k))
+    return fields
 
 class Controller:
     def __init__(self, ctx):
@@ -175,13 +192,34 @@ class Controller:
             self.prerequisites.append(key)
         args["prerequisite"] = True
 
+    def _own_carrier(self, name, args, method, path, experiment) -> bool:
+        """VER-008, VER-011: whether the derived write declared outside the finding's file (own_record) is used as
+        the request that carries an injection experiment's controls: the plan that names it with observe_path, or
+        a control the Verifier sends under that accepted plan. The plan's fields must not be ones the sign-in uses,
+        so the test identity keeps its session; ToolError names such a field."""
+        if getattr(self.ctx.plan, "cls", None) != "injection":
+            return False
+        if name == "plan_test":
+            if not args.get("observe_path"):
+                return False
+            names = [args.get("input_name"), *(k for v in (args.get("fixed") or {}).values() for k in (v or {}))]
+            used = sign_in_fields(self.ctx.identities)
+            refused = [n for n in names if isinstance(n, str) and (n.lower() in used or _SIGN_IN.search(n))]
+            if refused:
+                raise ToolError(f"{refused[0]!r} looks like a field the sign-in uses; a write to the test identity's "
+                                "own account may change only another field (VER-008)")
+            return True
+        plan = self.plan or {}
+        return (name == "http_request" and experiment and bool(plan.get("observe_path"))
+                and method == plan.get("method", "GET") and self._matches(plan.get("path", ""), path))
+
     def _own_state(self, path) -> bool:
         """VER-047: whether a GET the finding does not name reads the record a POST of this finding created, by
         the identifier that POST's answer returned (ctx.written, agent/tools.py). Decided without the model."""
         return (urlsplit(self._resolved(path)).path.rstrip("/")
                 in (getattr(self.ctx, "written", None) or set()))
 
-    def _target(self, name, args):
+    def _target(self, name, args, experiment=False):
         path = args.get("path", "/")
         method = args.get("method", "GET").upper()
         try:
@@ -208,6 +246,13 @@ class Controller:
         if name == "http_request" and args.get("comparison") and plan.get("control_path") == path:
             if method != "GET" or args.get("role") or not comparison_plan(plan):
                 raise ToolError("the random path of a comparison is read once without credentials (VER-057)")
+            return
+        # VER-011: the GET an accepted experiment reads after each control, which only the Verifier sends
+        # (tools.experiment_requests); in scope and on the target origin (checked above), it authorises no route.
+        if name == "http_request" and args.get("observing") is not None:
+            if method != "GET" or not plan.get("observe_path") or plan["observe_path"] != path:
+                raise ToolError("an observing request is the GET the accepted experiment names in observe_path "
+                                "(VER-011)")
             return
         route_path = path
         change = args.get("change") if name == "plan_test" else (self.plan or {}).get("change")
@@ -246,19 +291,25 @@ class Controller:
                 # so no plan and no proof uses it. An exposure finding reads nothing of its own (agent/tools.py).
                 self._prerequisite(args, method, path)
                 return
-            if (not hint and name == "http_request" and method == "POST"
+            if (not hint and method == "POST" and (name == "http_request" or name == "plan_test"
+                                                   and args.get("observe_path"))
                     and own_record_request(self.ctx, method, self._resolved(route_path))):
-                hint = ("the POST that creates this finding's own test record can be evidenced: read_source the "
-                        "file that declares it, then derive_request citing that step (VER-008)")
+                hint = ("the POST that creates this finding's own test record, or stores a value in the test "
+                        "identity's own account, can be evidenced: read_source the file that declares it, then "
+                        "derive_request citing that step (VER-008)")
             raise ToolError("request has no matching route in this finding or its operator-declared resources; "
                             f"allowed: {_route_list(routes)}" + (f"; {hint}" if hint else ""))
         # VER-008: the request that creates the test's own record, declared outside the finding's file, is sent
         # once with http_request; it is no route of the finding, so no plan and no rendered page uses it.
         own_write = all(r.get("own_record") for r in matching)
-        if own_write:
+        # VER-008, VER-011: under an injection plan with an observing GET, the derived write may carry the controls
+        # into a field of the test identity's own account; then it is the experiment's request, not preparation.
+        carrier = own_write and self._own_carrier(name, args, method, route_path, experiment)
+        if own_write and not carrier:
             if name != "http_request":
                 raise ToolError("the request that creates the test's own record is sent with http_request; it is "
-                                "no test plan and no page to render (VER-008)")
+                                "no test plan and no page to render (VER-008); an injection plan may carry its "
+                                "controls in it only with observe_path, the GET that shows what it stored (VER-011)")
             if self.own_records:
                 raise ToolError("the finding's own test record is created once (VER-008)")
             self._own_record = f"{method} {urlsplit(route_path).path}, declared in {matching[0].get('source_file')}"
@@ -435,7 +486,7 @@ class Controller:
         self._counted = self._preparing = self._own_record = None
         self.check()
         if name in ("http_request", "browser_check", "plan_test"):
-            self._target(name, self._rendered(args) if name == "browser_check" else args)
+            self._target(name, self._rendered(args) if name == "browser_check" else args, experiment)
         key = self._key(name, args)
         if experiment:
             # The accepted plan's generated controls keep their own repetition namespace, scoped to that plan's

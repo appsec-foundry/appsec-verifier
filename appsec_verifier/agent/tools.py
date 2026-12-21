@@ -54,6 +54,8 @@ injection experiment, http_request reports only the `engine_error` class and
 withholds the response body from the model, the recorded body and the hash; the
 error text stays in the owner-only proof of concept (VER-053, VER-016). The name
 test of code evaluation does the same with its `name_error` class (VER-066).
+A write experiment may name an observing GET (`observe_path`): the Verifier sends
+it after each control as the same identity, and only the Verifier can (VER-011).
 """
 
 from __future__ import annotations
@@ -403,6 +405,8 @@ class AgentTools:
             elif is_write and asking:
                 needs_writes.append(f"{plan.get('method')} {plan.get('path')}, each control twice")
         if problem := observation_problem(plan):
+            problems.append(problem)
+        if plan.get("observe_path") is not None and (problem := self._observing_problem(plan)):
             problems.append(problem)
         if plan.get("fixed") and not (plan["kind"] == "access-control" and plan.get("signed_in")):
             # A comparison without credentials (VER-057) takes its query inputs from fixed; checked below.
@@ -833,6 +837,27 @@ class AgentTools:
             **({"note": "; ".join(notes)} if notes else {}),
         }
 
+    def _observing_problem(self, plan) -> str | None:
+        """VER-011: why a plan's observing GET is not one the Verifier may send after each control, or None. It
+        reads what the write's input left, so it belongs to a boolean injection experiment on a write whose
+        controls the Verifier generates, and it is one concrete GET path within the scope on the target origin."""
+        reader = plan["observe_path"]
+        if (self.ctx.plan.cls != "injection" or plan["kind"] != "boolean"
+                or plan.get("method", "GET") in SAFE_METHODS or plan.get("auth_artifact") or plan.get("oob_template")
+                or not generates_controls(plan)):
+            return ("observe_path names the GET that shows what a write's input left; it applies to a boolean "
+                    "injection experiment on a write (POST, PUT, PATCH) whose controls the Verifier generates, "
+                    "without auth_artifact or oob_template")
+        if "?" in reader or "#" in reader or any(_PLACEHOLDER.fullmatch(s) for s in reader.split("/")):
+            return "observe_path is one concrete GET path, such as /profile, without query, fragment or placeholder"
+        url = self.ctx.target_base.rstrip("/") + "/" + reader.lstrip("/")
+        decision = self.ctx.guard.authorize(url, "target")
+        if not decision.allowed:
+            return f"observe_path is out of scope: {decision.reason}"
+        if not same_origin(url, self.ctx.target_base):
+            return "observe_path must stay on the target origin"
+        return None
+
     def next_candidate(self):
         """The next candidate template of the accepted plan, declared and checked like the first (VER-011), as
         (the declaration, the plan_test result); None when there is none left. A candidate the checks refuse is
@@ -914,14 +939,25 @@ class AgentTools:
             for _ in range(1 if plan.get("auth_artifact") else 2)
             for value in control_values(plan).values()
         ]
+        if plan.get("observe_path"):
+            # VER-011: right after each control, the GET that shows what it left, as the same identity; each names
+            # the control it reads, so the repetition allowance counts it as its own request.
+            labels = self.control_labels(observed=False)
+            requests = [r for position, request in enumerate(requests) for r in (
+                request, {"method": "GET", "path": plan["observe_path"],
+                          **({"role": request["role"]} if request.get("role") else {}),
+                          "observing": labels[position] if position < len(labels) else str(position)})]
         if write:
             self._controls_sent.add(token(plan))
         return requests
 
-    def control_labels(self) -> list[str]:
+    def control_labels(self, *, observed: bool = True) -> list[str]:
         """What each request of experiment_requests is, in its order, for the console and the action log: the
-        comparison's three reads, or each generated control by its group and its round, such as `true #1`."""
+        comparison's three reads, or each generated control by its group and its round, such as `true #1`, and
+        under an observing GET (VER-011) that GET after each, such as `true #1, read`."""
         plan = getattr(self, "_experiment", {})
+        if observed and plan.get("observe_path"):
+            return [label for name in self.control_labels(observed=False) for label in (name, f"{name}, read")]
         if plan.get("exposure"):
             return ["anonymous #1", "anonymous #2", "neighbouring path"]
         if plan.get("kind") == "access-control" and plan.get("compare"):
@@ -1289,6 +1325,7 @@ class AgentTools:
         path_inputs: dict | None = None,
         prerequisite: bool = False,
         comparison: bool = False,
+        observing: str | None = None,
     ) -> dict:
         # `prerequisite` (VER-047) is read by the controller to authorise a harmless read the finding's own
         # request needs but the assessment never names; the request itself is sent and recorded normally.
@@ -1304,6 +1341,14 @@ class AgentTools:
                     and (path, role or None) in (*((plan["path"], r) for r in roles), (plan["path"], None),
                                                  (plan.get("control_path"), None))):
                 raise ToolError("a comparison request must be one the accepted comparison sends (VER-057)")
+        # `observing` (VER-011) marks the GET an accepted experiment reads after each control, which likewise only
+        # the Verifier sends.
+        if observing is not None:
+            plan = getattr(self, "_experiment", None) or {}
+            if not (plan.get("observe_path") and m == "GET" and path == plan["observe_path"] and not params
+                    and json is None and form is None and path_inputs is None):
+                raise ToolError("an observing request is the GET the accepted experiment names in observe_path "
+                                "(VER-011)")
         # VER-057: what anyone can read, the answer without credentials to the finding's path, is kept and shown.
         exposed = bool(comparison) and not role and path == (getattr(self, "_experiment", None) or {}).get("path")
         original_path = path

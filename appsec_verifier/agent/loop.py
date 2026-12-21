@@ -39,7 +39,7 @@ from ..limits import LimitExceeded
 from ..verify import poc
 from ..verify.probes import ProbeContext, ProbeResult
 from .controller import Controller
-from .experiments import control_failed
+from .experiments import carrier_failed, control_failed, observed_by
 from .proof import check_proof, retain_login_observations
 from .steps import check_action
 from .tools import AgentTools, ToolError
@@ -366,7 +366,11 @@ class AgentProbe:
                 _log(ctx, step_n, tool="http_request", args=request,
                      result={k: result[k] for k in _LOGGED_RESULT if k in result}, **label)
                 sent_steps.append(step_n)
-                if control_failed(getattr(tools, "_experiment", None), result):
+                # VER-011: under an observing GET the answer to the request that carries a control is not its
+                # observation; that request stops the controls only when it did not take the value.
+                plan_now = getattr(tools, "_experiment", None)
+                if (carrier_failed(result) if observed_by(plan_now) and request.get("observing") is None
+                        else control_failed(plan_now, result)):
                     break
             if write and not any(type(history[n - 1]["result"].get("status")) is int for n in sent_steps):
                 tools.release_controls()

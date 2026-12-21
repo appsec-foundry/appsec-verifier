@@ -25,7 +25,8 @@ framework syntax or relationships stay unresolved. One request per finding may c
 from a source file outside these relations: the POST that creates the test's own
 record, for a finding whose weakness shows where stored data is rendered or
 evaluated (`own_record_request`); it may name body fields its declaration does not show, such as
-the record model's. It anchors nothing and backs no test plan. No
+the record model's. It anchors nothing and backs no test plan, except an injection plan
+with an observing GET, which may carry its controls in it (VER-011). No
 request is sent here.
 """
 
@@ -910,9 +911,11 @@ def derive(ctx, *, evidence_step, method, path, inputs, reason):
 
 def covers(ctx, plan):
     """Whether independently checked derivation covers this plan's route and input. The request that creates the
-    test's own record (VER-008) covers none."""
+    test's own record (VER-008) covers none, except an injection plan with an observing GET, which may carry its
+    controls in it (VER-011)."""
     location = {"params": "query"}.get(plan.get("input_location"), plan.get("input_location"))
     return any(r["method"] == plan.get("method", "GET")
                and planned_route(resolve(ctx, r["path"]), resolve(ctx, plan["path"]))
                and (not location or {"location": location, "name": plan.get("input_name")} in r["inputs"])
-               for r in getattr(ctx, "derived_requests", []) if not r.get("own_record"))
+               for r in getattr(ctx, "derived_requests", [])
+               if not r.get("own_record") or plan.get("observe_path") and getattr(ctx.plan, "cls", None) == "injection")
