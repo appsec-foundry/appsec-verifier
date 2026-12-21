@@ -635,6 +635,28 @@ def test_a_javascript_predicate_template_joins_the_baseline_with_and_only(templa
     assert reason in str(refused.value)
 
 
+def test_a_javascript_predicate_that_cannot_separate_names_the_baseline_s_record_as_what_decides():
+    """VER-011, as T-034 in run 50826819920: the identity had no record, so the baseline found none, true and false
+    answered alike, and the agent tried ||. The || refusal and the proof's reason say what helps instead: a baseline
+    that finds a record the identity can read. A SQL predicate, which is not bound to the baseline's record, does
+    not get that sentence."""
+    from appsec_verifier.agent.experiments import boolean_classes, js_controls
+
+    with pytest.raises(ValueError) as refused:
+        js_controls({"baseline": "1", "js_predicate_template": "1 || {{predicate}}"})
+    assert "contains no ||" in str(refused.value) and "the baseline must find one" in str(refused.value)
+    alike = {k: [[], []] for k in ("baseline", "positive", "negative", "positive_other", "negative_other")}
+    plan = {"baseline": "1", "pointer": "/data", "positive": "p1", "negative": "n1", "positive_other": "p2",
+            "negative_other": "n2"}
+    js = boolean_classes({**plan, "js_predicate_template": "1 && {{predicate}}"}, alike)
+    sql = boolean_classes({**plan, "sql_template": "1 AND {{predicate}}"}, alike)
+    assert js.startswith("the true predicates produced an empty observation") and "baseline must find one" in js
+    assert "baseline must find one" not in sql
+    alike = {k: [{"n": 0}, {"n": 0}] for k in alike}
+    js = boolean_classes({**plan, "js_predicate_template": "1 && {{predicate}}"}, alike)
+    assert js.startswith("the true and false predicates did not separate") and "baseline must find one" in js
+
+
 def test_a_refused_quoted_javascript_template_points_to_a_control_pair_for_the_second_context():
     """VER-043, VER-013: run 132's T-033 tried a quoted template as a negative verdict's second context; the
     refusal names what counts instead, the agent's own positive and negative values."""

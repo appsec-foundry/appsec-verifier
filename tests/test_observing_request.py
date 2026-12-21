@@ -23,9 +23,10 @@ from appsec_verifier.scope import ScopeGuard
 MARK = "vrfaa"   # the finding's marker part; a write must carry it (VER-014)
 
 
-def _profile_target(sent, *, write_status=302, padding=""):
+def _profile_target(sent, *, write_status=302, padding="", write_error=False):
     """A profile whose POST stores the user name and redirects, and whose GET evaluates a name of the form #{…} as
-    arithmetic, as a server-side eval sink does; a break of the expression raises a SyntaxError page."""
+    arithmetic, as a server-side eval sink does; a break of the expression raises a SyntaxError page. With
+    write_error the POST itself parses the name, as a write that runs its query does, and a break fails there."""
     stored = {"name": "plain"}
 
     def target(m, u, h, **kw):
@@ -34,6 +35,9 @@ def _profile_target(sent, *, write_status=302, padding=""):
         if path != "/profile":
             return Resp(404, "not found")
         if m == "POST":
+            name = str((kw.get("data") or {}).get("username", ""))
+            if write_error and any(d in name for d in ("${", "{{", "<%", "#{")):
+                return Resp(500, "SyntaxError: Unexpected token")
             if write_status < 400:
                 stored["name"] = str((kw.get("data") or {}).get("username", ""))
             reply = Resp(write_status, "")
@@ -120,6 +124,42 @@ def test_the_engine_error_probe_reads_the_error_on_the_observing_get(tmp_path):
     reads = [h["result"].get("engine_error") for h in script.history if h.get("experiment")
              and h["args"].get("observing", "").startswith("break #{")]
     assert reads == [True, True]
+
+
+def test_an_observed_probe_stopped_by_its_write_s_engine_error_says_so_and_a_probe_without_get_reads_it(tmp_path):
+    """VER-053, VER-054 with VER-011, as T-062 in run 50826819920: the write runs the interpreter itself, so the
+    break fails at the write, which under observe_path stops the probe. The feedback names the engine error at the
+    write and the probe without observe_path instead of a template the probe does not have; that probe reads the
+    write's own answers and confirms."""
+    sent = []
+    ctx = _eval_ctx(tmp_path, sent, write_error=True)
+    observed = _eval_plan(observe_path="/profile", error_probe=True)
+    direct = _eval_plan(error_probe=True)
+    for plan in (observed, direct):
+        del plan["args"]["expression_template"]
+    script = Script([observed, {"tool": "send_controls", "args": {}}, direct, {"tool": "send_controls", "args": {}},
+                     _confirm])
+    result = AgentProbe("injection", lambda: script).run(ctx)
+    first = next(h["result"] for h in script.history if h.get("tool") == "experiment")
+    assert "the write carrying control" in first["reason"] and "engine error in its answer" in first["reason"]
+    assert "without observe_path" in first["next"] and "template" not in first["reason"] + first["next"]
+    assert first["failed_control"]["template"] is False
+    assert "SyntaxError" not in str(first)                       # the error text never reaches the model (VER-016)
+    assert result.verdict == "confirmed" and result.proof["checked"] is True
+
+
+def test_an_observed_probe_stopped_by_a_generic_server_error_names_no_engine_error(tmp_path):
+    """The differing case: a write that fails without an engine error is named as the probe's stop at the write,
+    without an engine error and without a template."""
+    from appsec_verifier.agent.experiments import _stopped_feedback
+
+    history = [{"tool": "http_request", "args": {}, "control": "break #{"}]
+    stop = {"step": 1, "kind": "server-error", "result": {"status": 500, "engine_error": False}}
+    fact, action, failed = _stopped_feedback(None, {"error_probe": True, "observe_path": "/p"}, stop, history)
+    assert fact.startswith("the probe stopped at step 1, where the write carrying control 'break #{' got HTTP 500;")
+    assert "engine error" not in fact and "without observe_path" in action and failed["template"] is False
+    fact, _, failed = _stopped_feedback(None, {"sql_template": "1 AND {{predicate}}"}, stop, history)
+    assert "does not form a valid statement" in fact and failed["template"] is True   # a template form keeps its text
 
 
 @pytest.mark.parametrize("extra, message", [
