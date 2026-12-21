@@ -26,7 +26,9 @@ from a source file outside these relations: the POST that creates the test's own
 record, for a finding whose weakness shows where stored data is rendered or
 evaluated (`own_record_request`); it may name body fields its declaration does not show, such as
 the record model's. It anchors nothing and backs no test plan, except an injection plan
-with an observing GET, which may carry its controls in it (VER-011). No
+with an observing GET, which may carry its controls in it (VER-011); the file that declares it
+may also register the finding's handlers. A derivation refused because the cited file shows no such request names
+the file that registers it for a handler of the cited file, found by the rule of `source_registrations`. No
 request is sent here.
 """
 
@@ -481,6 +483,49 @@ def _registered(reg_file, text, start_line, finding_file, finding_text, enclosin
     return routes
 
 
+def _importing_files(reader, file) -> list[str]:
+    """The other files of the checkout whose lines end an import of `file`'s module name (`/payment'`), or for a
+    Python module import it (`import views`, `views import`, `.views as`); found by the source reader's search, under
+    its confinement. Raises SourceAccessError as the reader does."""
+    stem = PurePosixPath(file).stem
+    python = (f"import {stem}", f"{stem} import", f".{stem} as ") if file.endswith(".py") else ()
+    name = PurePosixPath(file).name      # a page component may be imported with its suffix (.vue)
+    needles = list(dict.fromkeys([f"/{stem}'", f'/{stem}"', f"/{name}'", f'/{name}"', *python]))
+    hits = [h for needle in needles for h in reader.search(needle, limit=40)["matches"]]
+    return [f for f in dict.fromkeys(h["path"].replace("\\", "/") for h in hits) if f != file]
+
+
+def _registering_hint(ctx, file, method, url) -> str:
+    """For a derivation refused because the cited source file shows no `method` request to `url`: where another
+    file of the checkout registers that request for a handler `file` defines, by the rule of source_registrations
+    without mounts, so the agent reads and cites that registration next; '' where none is found or the run has no
+    source checkout. A hint only: the cited registration is checked as any other source step."""
+    reader = getattr(ctx, "source", None)
+    if reader is None or not file:
+        return ""
+    from .source_reader import SourceAccessError
+
+    try:
+        text = reader.read_all(file)
+        importing = _importing_files(reader, file)
+    except SourceAccessError:
+        return ""
+    found = []
+    for reg_file in importing:
+        try:
+            registered = _registered(reg_file, reader.read_all(reg_file), 1, file, text)
+        except SourceAccessError:
+            continue
+        found += [f"{reg_file}:{r['source_line']}" for r in registered if not r.get("page")
+                  and r["method"] == method and planned_route(resolve(ctx, r["path"]), url)]
+        if len(found) >= 2:
+            break
+    if not found:
+        return ""
+    return (f"; {' and '.join(found[:2])} registers this {method} request for a handler of {file}: read it with "
+            "read_source around_line and cite that step")
+
+
 def source_registrations(ctx) -> list[dict]:
     """With a source checkout and no route in the assessment, the routes other files register for a handler of
     the finding's file, resolved in code before the agent starts (VER-008): the rule of registration_routes
@@ -494,21 +539,15 @@ def source_registrations(ctx) -> list[dict]:
         return []
     from .source_reader import SourceAccessError
 
-    stem = PurePosixPath(finding_file).stem
     try:
         finding_text = reader.read_all(finding_file)
-        python = (f"import {stem}", f"{stem} import", f".{stem} as ") if finding_file.endswith(".py") else ()
-        name = PurePosixPath(finding_file).name      # a page component may be imported with its suffix (.vue)
-        needles = list(dict.fromkeys([f"/{stem}'", f'/{stem}"', f"/{name}'", f'/{name}"', *python]))
-        hits = [h for needle in needles for h in reader.search(needle, limit=40)["matches"]]
+        importing = _importing_files(reader, finding_file)
     except SourceAccessError:
         return []
     line = _evidence_line(ctx)
     enclosing = _enclosing(finding_text, 1, line) if line is not None else set()
     routes, seen = [], set()
-    for reg_file in dict.fromkeys(h["path"].replace("\\", "/") for h in hits):
-        if reg_file == finding_file:
-            continue
+    for reg_file in importing:
         try:
             text = reader.read_all(reg_file)
         except SourceAccessError:
@@ -773,8 +812,12 @@ def _source_candidates(ctx, history, h, method=None, url=None):
         # URLs differ. No transitive expansion through other source functions or application links.
         if enclosing & _enclosing(text, start, candidate["source_line"]):
             candidate["workflow_source"] = True
-    return (list(registrations) + _declared(history, path, text, start) + clients
-            + _included_pages(ctx, history, path))
+    declared = _declared(history, path, text, start)
+    # VER-008: a file outside the finding's that also registers its handlers may still declare the own-record POST,
+    # whichever of the two files the agent read first; derive prefers the plain candidate where both match.
+    own = ([{**c, "own_record": True} for c in declared if c["method"] == "POST" and not c["placeholders"]]
+           if url is not None and path != file and own_record_request(ctx, method, url) else [])
+    return list(registrations) + declared + own + clients + _included_pages(ctx, history, path)
 
 
 def _included_pages(ctx, history, path):
@@ -890,6 +933,9 @@ def derive(ctx, *, evidence_step, method, path, inputs, reason):
                      "fields its derivation does not name" if droppable else "") if unshown
                   else ": no single form, link or declaration of the cited step carries these inputs together"
                   if not matching else "")      # a matching request that is not related to the finding's own
+        if not routed and source:
+            # A handler file declares no route; the file that registers its handler does (VER-008).
+            detail += _registering_hint(ctx, h["args"].get("path"), method, url)
         raise ValueError(_hinted("request or inputs lack recorded evidence for the finding's original resource"
                                  + detail, ctx, history))
     if source:

@@ -248,3 +248,64 @@ def test_another_class_gets_no_own_account_carrier(tmp_path):
                                    inputs=[{"location": "form", "name": "username"}], reason="It stores the name")
     with pytest.raises(ToolError, match="no test plan"):
         Controller(ctx).before("plan_test", {**_eval_plan(observe_path="/profile")["args"]})
+
+
+FILLER = "".join(f"// line {n}\n" for n in range(300))   # imports far above the registrations, as in server.ts
+
+
+def test_a_handler_file_names_the_file_that_registers_its_post(tmp_path):
+    """T-050 (run 50746235456): after the finding's file the agent read the handler that stores the user name, which
+    declares no route, and cited it for POST /profile. The refusal names the line of the file that registers that
+    handler; cited in turn, that file supplies the write to the own account, and the plan confirms through the
+    observing GET."""
+    sent = []
+    ctx = _eval_ctx(tmp_path, sent, endpoints=(("GET", "/profile"),))
+    (tmp_path / "routes").mkdir(exist_ok=True)
+    finding = "export function getUserProfile () {\n  return (req, res) => res.send(eval(req.user.username))\n}\n"
+    handler = ("export function updateUserProfile () {\n"
+               "  return (req, res) => user.update({ username: req.body.username })\n}\n")
+    (tmp_path / "routes" / "userProfile.ts").write_text(finding)
+    (tmp_path / "routes" / "updateUserProfile.ts").write_text(handler)
+    (tmp_path / "server.ts").write_text(
+        "import { getUserProfile } from './routes/userProfile'\n"
+        "import { updateUserProfile } from './routes/updateUserProfile'\n" + FILLER
+        + "app.get('/profile', getUserProfile())\napp.post('/profile', updateUserProfile())\n")
+    derive = {"tool": "derive_request", "args": {"method": "POST", "path": "/profile",
+                                                 "inputs": [{"location": "form", "name": "username"}],
+                                                 "reason": "The POST stores the user name the profile evaluates"}}
+    script = Script([{"tool": "read_source", "args": {"path": "routes/userProfile.ts"}},
+                     {"tool": "read_source", "args": {"path": "routes/updateUserProfile.ts"}},
+                     {**derive, "args": {**derive["args"], "evidence_step": 2}},
+                     {"tool": "read_source", "args": {"path": "server.ts", "around_line": 304}},
+                     {**derive, "args": {**derive["args"], "evidence_step": 4}},
+                     _eval_plan(observe_path="/profile"), {"tool": "send_controls", "args": {}}, _confirm])
+    result = AgentProbe("injection", lambda: script).run(ctx)
+    refusal = script.history[2]["result"]["error"]
+    assert "shows no POST request to this path; server.ts:304 registers this POST request for a handler of " \
+           "routes/updateUserProfile.ts: read it with read_source around_line" in refusal
+    assert script.history[4]["result"]["request"]["own_record"]
+    assert result.verdict == "confirmed" and result.proof["checked"] is True
+    assert [m for m, _, _ in sent] == ["POST", "GET"] * 10
+
+
+def test_a_file_that_also_registers_the_findings_handler_still_supplies_the_own_account_write(tmp_path):
+    """VER-008: the write is declared outside the finding's file. Where the window the agent read shows that file
+    also registering the finding's GET, the write keeps the fields the own-account write may name, as it does when
+    the window shows only the POST; without those fields it is derived as a request of the finding's own route."""
+    ctx = _stored_ctx(tmp_path, [])
+    server = ("import { getUserProfile } from './routes/userProfile'\n" + SERVER
+              + "app.get('/profile', getUserProfile())\n")
+    finding = "export function getUserProfile () { return (req, res) => res.send(eval(req.user.username)) }\n"
+    ctx.agent_history = [{"tool": "read_source", "args": {"path": "routes/userProfile.ts"},
+                          "result": {"text": finding, "start_line": 1}},
+                         {"tool": "read_source", "args": {"path": "server.ts"},
+                          "result": {"text": server, "start_line": 1}}]
+    tools = AgentTools(ctx)
+    plain = tools.derive_request(evidence_step=2, method="POST", path="/profile", inputs=[],
+                                 reason="The POST stores the account's fields")["request"]
+    assert not plain.get("own_record")
+    own = tools.derive_request(evidence_step=2, method="POST", path="/profile",
+                               inputs=[{"location": "form", "name": "username"}],
+                               reason="The POST stores the user name the profile evaluates")["request"]
+    assert own["own_record"] and own["source_file"] == "server.ts"
+    Controller(ctx).before("plan_test", {**_eval_plan(observe_path="/profile")["args"]})

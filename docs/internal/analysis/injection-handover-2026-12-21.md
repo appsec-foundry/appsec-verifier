@@ -32,6 +32,12 @@ The maintainer set getting injection findings (SQL, NoSQL, code evaluation, temp
 - Prompt: one sentence in `_injection_rules` plus the schema field, 380 characters more per injection call (22,477 to 22,857 in safe mode, bound 23,000 in `tests/test_hosts.py` unchanged).
 - Tests: `tests/test_observing_request.py` (19, with the refused cases). Whole suite 3344 passed, 14 skipped; `ruff check .` clean. `docs/specification.md` describes both.
 
+## Derivation fix (after `296bbc8`)
+
+- A `derive_request` refused because the cited source file shows no such request now names the file and line that registers that request for a handler of the cited file (`_registering_hint` in `agent/derivation.py`), found by the rule of `source_registrations` (literal import of the cited file, registration call naming its handler), without mounts. Generic: tested with an Express `server.ts` far below its imports and a Django `urls.py`; no route or file name of a target is in the code.
+- Restored VER-008 as worded ("also where the creating request is declared outside the finding's file"): a source window that shows both the import of the finding's file and the own-record POST used to lose the own-record allowance for body fields, so the outcome depended on what the agent had read before. Such a file now supplies the own-record POST too; where the plain candidate also matches, it wins. In Juice Shop the window around `app.post('/profile', …)` does not show the imports, so T-050 did not depend on this part.
+- No prompt change; the hint adds about 150 characters to that one refusal. Tests: 3 new in `tests/test_observing_request.py` and `tests/test_request_derivation.py`; suite 3347 passed, 14 skipped; ruff clean.
+
 ## Drafts
 
 1. VER-011, observing GET: approved and implemented (above).
@@ -45,7 +51,7 @@ The maintainer's direction: more planning room for the agent rather than one pro
 
 Proposed to the maintainer on 2026-12-21, who asked to continue in a fresh session; the order is not yet confirmed. Each step needs the approvals `AGENTS.md` names.
 
-1. T-050, a message fix without a new requirement: when `derive_request` is refused because the cited step shows no request to the path, and the cited file is a handler file whose function another file of the checkout registers (as `server.ts` registers `updateUserProfile` for `POST /profile`), name that file in the refusal, so the agent reads it next. Fix the cause, not the case: find the registration by the existing rules for registrations (`registration_routes`, `source_registrations` in `agent/derivation.py`), not by Juice Shop's file names; test the triggering case and one other framework. Ask the maintainer before the first edit whether to stay on this branch (recommended: yes, it is not merged).
+1. Done, see "Derivation fix" below. T-050, a message fix without a new requirement: when `derive_request` is refused because the cited step shows no request to the path, and the cited file is a handler file whose function another file of the checkout registers (as `server.ts` registers `updateUserProfile` for `POST /profile`), name that file in the refusal, so the agent reads it next. Fix the cause, not the case: find the registration by the existing rules for registrations (`registration_routes`, `source_registrations` in `agent/derivation.py`), not by Juice Shop's file names; test the triggering case and one other framework. Ask the maintainer before the first edit whether to stay on this branch (recommended: yes, it is not merged).
 2. Show draft 2 (VER-054) with its wording from the agent-latitude handover and wait for explicit approval of the wording; then add it to `requirements.md` and implement it, with tests for the refused case.
 3. With the maintainer's go and a time limit: one selective run on T-035 and T-050, with T-008 as control (estimated 7 to 10 minutes, about USD 2). It is the first run that can show whether draft 4 helps. Record it here and in the improvement log.
 4. Then the maintainer decides the merge of `claude/wonderful-meitner-ssyb4s`, all changes together.
