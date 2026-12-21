@@ -124,7 +124,9 @@ _DYNAMIC_IMPORT = re.compile(r"""\bimport\(\s*['"](\.[^'"\s]{1,200})['"]\s*\)"""
 _HASH_ROUTING = re.compile(r"""\buseHash\s*:\s*true\b|\bwithHashLocation\(|\bcreateWebHashHistory\(
                                |\bmode\s*:\s*['"]hash['"]|\bHashRouter\b|\bcreateHashRouter\(""", re.X)
 _HASH_MARKERS = ("useHash: true", "withHashLocation(", "createWebHashHistory(", "HashRouter", "createHashRouter(")
-OWN_RECORD_CLASSES = ("xss", "injection")   # weaknesses that show where stored data is rendered or evaluated
+# Weaknesses that show where stored data is rendered or evaluated, or whose boolean proof needs a stored record
+# its baseline matches (VER-008).
+OWN_RECORD_CLASSES = ("xss", "injection")
 MAX_REGISTERED = 4   # routes resolved from the source before the agent starts, within MAX_DERIVED
 _ROUTES_PER_TEXT = 1000   # registrations examined per text; a whole file is at most 1 MiB (source_reader)
 _SEARCH_FILES = 12   # files read to find the declaration of a plan's write (derive_for_plan)

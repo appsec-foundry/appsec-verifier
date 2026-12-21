@@ -56,6 +56,9 @@ error text stays in the owner-only proof of concept (VER-053, VER-016). The name
 test of code evaluation does the same with its `name_error` class (VER-066).
 A write experiment may name an observing GET (`observe_path`): the Verifier sends
 it after each control as the same identity, and only the Verifier can (VER-011).
+The engine-error probe counts an engine error in either answer and is not
+stopped by a failed write; `revise_observation` with `answers: write` moves a
+completed experiment's observation to the write's own answers (VER-055).
 """
 
 from __future__ import annotations
@@ -1076,18 +1079,22 @@ class AgentTools:
         from .experiments import OBSERVATION_SCHEMA, experiment_steps, revisable_observation
 
         if not Draft202012Validator(OBSERVATION_SCHEMA).is_valid(args):
-            raise ToolError("give plan_step and exactly one of text or pointer; no request fields may change")
+            raise ToolError("give plan_step and exactly one of text or pointer, and answers write only to read the "
+                            "write's own answers of an experiment with observe_path; no request fields may change")
         if self.ctx.plan.cls != "injection":
             raise ToolError("observation correction applies only to injection experiments")
         start = args["plan_step"]
         plan = self.ctx.accepted_plans.get(start)
         if not plan or not revisable_observation(plan):
             raise ToolError("the plan has no revisable text or response-field observation in this finding")
+        if args.get("answers") and not plan.get("observe_path"):
+            raise ToolError("answers write applies to an experiment with observe_path; this plan's requests are "
+                            "already read from their own answers")
         steps = experiment_steps(self.ctx.agent_history, start)
         if not steps:
             raise ToolError("the plan has no completed control experiment in this finding")
         return {"accepted": True, "plan_step": start, "steps": steps,
-                "observation": {k: args[k] for k in ("text", "pointer") if k in args}}
+                "observation": {k: args[k] for k in ("text", "pointer", "answers") if k in args}}
 
     def read_response(self, *, steps: list[int], pointer: str | None = None, offset: int = 0) -> dict:
         out = []

@@ -97,7 +97,8 @@ def _tool_defs(cls: str | None = None) -> list[dict]:
         {
             "name": "revise_observation",
             "description": "Correct only the text or JSON pointer of a completed injection experiment. Give its "
-            "plan_step and exactly one of text or pointer. Rechecks every recorded control without target requests; "
+            "plan_step and exactly one of text or pointer; answers write reads the write's answers, not the "
+            "observing GET's. Rechecks every recorded control without target requests; "
             "the request plan, identities and controls stay fixed. Withheld observations cannot be changed. "
             "A missing or incomplete response remains insufficient. The correction is recorded separately.",
             "input_schema": OBSERVATION_SCHEMA,
