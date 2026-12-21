@@ -8,6 +8,7 @@ The maintainer wants the test agent to get the test and decision room it needs, 
 
 ## State
 
+- 2026-12-21: Maintainer asked about injection. Reference run: 11 injection findings tested, 3 confirmed (SQL 2 of 2, NoSQL 1 of 4, code evaluation 0 of 4); causes in "Injection" below. Proposed next: a selective run of the injection findings without code change, since the reference ran before the target ran with `NODE_ENV=unsafe` (appsec-analyzer-test pull request 9) and the code-evaluation findings may have been blocked by disabled challenges. Waiting for the maintainer's go.
 - 2026-12-20, second update: reference run classified (51 inconclusive results, see below). Result: reads and pages are not the bottleneck; writes are (23 of 51), then proof rules for reads (12). Next: show the maintainer the numbers and decide which block to open a requirement for; the readback page draft is a small part of the stored-XSS block.
 - 2026-12-20: Analysis started. Data source decided (see Sources). First run evaluated: the stopped run with the reasoning log (workflow run 50658628521, 16 findings). Next: classify its refusals (below, done), then read the rationales of the reference run (55 tested findings) for the stop reasons, since its console shows no refusals.
 - Done before: own-record POST may name body fields (appsec-verifier pull request 39, merged); its measuring run (workflow run 50671984111) showed the next block, no page to render the stored record (improvement log, Findings). A draft for that page as a sentence in VER-008 was shown to the maintainer and put on hold in favour of this analysis; it is in "Drafts" below.
@@ -54,6 +55,10 @@ Reading (assumed, to check against more runs): plan-form and plan-order refusals
 | Unclear | 3 | T-003, T-048, T-107 | tools unavailable mid-run, repetition allowance without a logged cause |
 
 Reading: no result of the reference run stopped on a refused read of an API route, and only one on a page (T-072, which loaded but did not render in time). Writes stop 23 of 51, the larger part access-control write proofs. Together with the stopped run (T-005 and T-090 refused a page the finding does not name) pages and reads explain about 3 of 61 undecided results across both runs; the readback page for stored XSS adds the five findings of the first group once their write passes. A principle that frees reads alone would change little; the room the agent lacks is mostly in writes and in the proof forms for them.
+
+### Injection in the reference run
+
+11 injection findings tested: confirmed T-006, T-007 (SQL), T-062 (NoSQL operator); inconclusive T-033 (two variants), T-034, T-081 (NoSQL), T-008, T-035, T-049, T-050 (code evaluation, template). Causes from the rationales: T-033 and T-034 true and false `$where` predicates answered alike because no record matched the baseline and the template may join the predicate with `&&` only (the OR-predicate idea in the improvement log); T-081 the `$regex` probe raised no engine error and the operator baseline got 404; T-050 and T-035 the eval sink sits behind a challenge flag the rationale calls disabled in Docker, which `NODE_ENV=unsafe` changed after this run; T-049 the error probe gave no split in the `notevil` sandbox; T-008 stagnated because a write must carry the marker (VER-014) and the injection payload left no room for it. In the stopped run every injection finding first lost one or two steps to plan refusals (prefix pattern, control-character probe first, VER-054) and was then confirmed or not for other reasons; these cost steps, not verdicts.
 
 ## Drafts (not approved)
 
