@@ -17,10 +17,12 @@ no read. Both come from the target's answers (agent/tools.py), never from the
 model. A comparison without credentials (VER-057) may also read the random path
 next to the finding's that plan_test generated, without credentials. Under an
 existing-record plan (VER-067) any identity may GET the record's collection, the
-planned path before its placeholder, whose lists show whose record it is. A GET of the
-record a POST of this finding created is admitted as a prerequisite read without
-the agent declaring it; any other read the finding does not name needs the
-agent's declaration, at most three reads per finding together (VER-047). For a finding whose weakness
+planned path before its placeholder, whose lists show whose record it is. A GET
+the finding does not name is admitted without a declaration or evidence, as a
+normal test identity or without credentials, also as a page of the proof browser
+with scripts that send no write: at most READ_ALLOWANCE different ones per
+finding, of which a privileged identity sends at most three. It is marked in the
+recorded arguments, so no plan and no proof uses it (VER-008, VER-047). For a finding whose weakness
 shows where stored data is rendered or evaluated, one derived POST may create the
 test's own record although another file declares it; it is sent once and is no
 route of the finding (VER-008), unless an injection plan names an observing GET:
@@ -47,6 +49,7 @@ from .experiments import (
     control_values,
     existing_collection,
     normal_roles,
+    privileged_roles,
     take_sink,
     token,
 )
@@ -93,6 +96,10 @@ def sign_in_fields(identities) -> set[str]:
         fields.update(str(auth[k]).lower() for k in ("username_field", "password_field") if auth.get(k))
     return fields
 
+READ_ALLOWANCE = 20   # different GETs per finding beyond the requests it names (VER-047)
+PRIVILEGED_READS = 3  # of those, as a privileged identity
+
+
 class Controller:
     def __init__(self, ctx):
         self.ctx = ctx
@@ -103,7 +110,8 @@ class Controller:
         self.plan = None
         self.source_routes = []
         self.deviations = []  # preparation routes the owner used outside the finding's own (VER-008, VER-043)
-        self.prerequisites = []  # harmless reads the finding's test needs but the assessment never names (VER-047)
+        self.prerequisites = []  # reads beyond the requests the finding names (VER-008, VER-047)
+        self._privileged_reads = set()  # those a privileged identity sent
         self.own_records = []  # the request that created the test's own record, declared outside its file (VER-008)
         self._own_record = None  # that request while the action before() last allowed is answered (observe)
         self._counted = None  # the repetition key the last before() call charged
@@ -182,15 +190,23 @@ class Controller:
         return planned_route(self._resolved(template), self._resolved(path))
 
     def _prerequisite(self, args, method, path):
-        """VER-047: admit a read the finding's test needs, at most three different ones per finding, and mark it
-        in the recorded arguments so that later checks know it is none of the finding's requests."""
+        """VER-008, VER-047: admit a read the finding does not name, at most READ_ALLOWANCE different ones per
+        finding and PRIVILEGED_READS of them as a privileged identity, and mark it in the recorded arguments so
+        that later checks know it is none of the finding's requests."""
         if method != "GET":
             raise ToolError("a prerequisite read is a GET only (VER-047)")
         key = f"{method} {path}"
+        privileged = args.get("role") in privileged_roles(self.ctx.identities)
         if key not in self.prerequisites:
-            if len(self.prerequisites) >= 3:
-                raise ToolError("the prerequisite-read allowance for this finding is exhausted (VER-047)")
+            if len(self.prerequisites) >= READ_ALLOWANCE:
+                raise ToolError(f"the allowance of {READ_ALLOWANCE} reads beyond this finding's requests is "
+                                "exhausted (VER-047)")
+            if privileged and key not in self._privileged_reads and len(self._privileged_reads) >= PRIVILEGED_READS:
+                raise ToolError(f"a privileged identity reads at most {PRIVILEGED_READS} requests the finding does "
+                                "not name; send this read as a normal identity (VER-047)")
             self.prerequisites.append(key)
+        if privileged:
+            self._privileged_reads.add(key)
         args["prerequisite"] = True
 
     def _own_carrier(self, name, args, method, path, experiment) -> bool:
@@ -236,12 +252,6 @@ class Controller:
                                    inputs=[{"location": location, "name": args["input_name"]}]) is not None
         except ValueError as exc:
             raise ToolError(f"{exc} (VER-008)") from exc
-
-    def _own_state(self, path) -> bool:
-        """VER-047: whether a GET the finding does not name reads the record a POST of this finding created, by
-        the identifier that POST's answer returned (ctx.written, agent/tools.py). Decided without the model."""
-        return (urlsplit(self._resolved(path)).path.rstrip("/")
-                in (getattr(self.ctx, "written", None) or set()))
 
     def _target(self, name, args, experiment=False):
         path = args.get("path", "/")
@@ -305,21 +315,15 @@ class Controller:
                             and self._matches(r["path"], route_path)]
         if not matching:
             routes = self._routes(change)
-            hint = request_hint(self.ctx, getattr(self.ctx, "agent_history", [])) if not routes else None
-            if (not hint and name == "http_request" and method == "GET" and len(self.prerequisites) < 3
+            if (name in ("http_request", "browser_check") and method == "GET"
                     and getattr(self.ctx.plan, "cwe", "") not in EXPOSURE_CWES):
-                # VER-047: the read the agent most often needs and does not think of, the id of a record it owns
-                # for a lookup that must find one; an exposure finding reads nothing of its own (agent/tools.py).
-                hint = ("a harmless GET the finding's request needs, such as the id of a record an identity of the "
-                        "run owns, can be sent as that identity with prerequisite: true (VER-047), at most three "
-                        "per finding")
-            if (name == "http_request" and method == "GET" and self._own_state(route_path)
-                    and getattr(self.ctx.plan, "cwe", "") not in EXPOSURE_CWES):
-                # VER-047: the read of the record a write of this finding created is the state its own request
-                # left, whether or not the agent declared it: bounded per finding, and no route of the finding,
-                # so no plan and no proof uses it. An exposure finding reads nothing of its own (agent/tools.py).
+                # VER-008, VER-047: a read the finding does not name needs no declaration and no evidence. It is
+                # in scope and on the target origin (checked above), bounded per finding, and no route of the
+                # finding, so no plan and no proof uses it. An exposure finding reads nothing of its own
+                # (agent/tools.py).
                 self._prerequisite(args, method, path)
                 return
+            hint = request_hint(self.ctx, getattr(self.ctx, "agent_history", [])) if not routes else None
             if (not hint and method == "POST" and (name == "http_request" or name == "plan_test"
                                                    and args.get("observe_path"))
                     and own_record_request(self.ctx, method, self._resolved(route_path))):
@@ -343,7 +347,13 @@ class Controller:
                 raise ToolError("the finding's own test record is created once (VER-008)")
             self._own_record = f"{method} {urlsplit(route_path).path}, declared in {matching[0].get('source_file')}"
         if name != "plan_test" and all(r.get("derived") for r in matching) and not self._created(change, path):
-            raise ToolError("a GET the finding does not name may read only the record the owner created (VER-010)")
+            # The GET on a change's path counts for the write proof only on the record the owner created
+            # (VER-010); on any other record it is a read the finding does not name (VER-047).
+            if getattr(self.ctx.plan, "cwe", "") in EXPOSURE_CWES:
+                raise ToolError("a GET the finding does not name may read only the record the owner created "
+                                "(VER-010)")
+            self._prerequisite(args, method, path)
+            return
         # Under a change plan another normal account writes the second marker to what the owner created (VER-010).
         plan = self.plan or {}
         change_write = bool(name == "http_request" and change and method == change["method"]

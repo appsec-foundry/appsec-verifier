@@ -112,6 +112,16 @@ def redirect_host(marker) -> str | None:
     return "".join(marker) + ".invalid" if marker and all(marker) else None
 
 
+_UNNAMED = ("a cited step is a read the finding does not name; it prepares or observes and is no proof (VER-047): "
+            "send the request on a route of this finding")
+
+
+def _unnamed(step: dict) -> bool:
+    """Whether a step is a read the finding does not name (VER-008, VER-047), which the controller marked in its
+    recorded arguments. It prepares or observes and is never a proof, whatever its answer shows."""
+    return bool((step.get("args") or {}).get("prerequisite"))
+
+
 def _holding_experiment_steps(history: list[dict]):
     """The steps of the latest experiment the Verifier ran that reported the injection proof holds (VER-011), or
     None. Those are read controls the code generated and sent itself, so the verdict can rest on them even when
@@ -163,7 +173,7 @@ def _xss_steps(ctx, history: list[dict]) -> list[int]:
     steps = []
     for n, h in enumerate(history, 1):
         result = h.get("result")
-        if (h.get("tool") == "browser_check" and isinstance(result, dict)
+        if (h.get("tool") == "browser_check" and isinstance(result, dict) and not _unnamed(h)
                 and result.get("executed") is True and result.get("context_verified") is True
                 and (not routes or any(planned_route(rp, h.get("args", {}).get("path") or "") for rp in routes))
                 and not (joined and joined in _decoded(h.get("args", {}).get("path") or ""))):
@@ -182,16 +192,19 @@ def proof_ready(ctx, history: list[dict]):
         steps = _xss_steps(ctx, history)
     elif cls == "ssrf":
         steps = [n for n, h in enumerate(history, 1)
-                 if h.get("tool") == "http_request" and (h.get("result") or {}).get("callback_hit") is True]
+                 if h.get("tool") == "http_request" and not _unnamed(h)
+                 and (h.get("result") or {}).get("callback_hit") is True]
     elif cls == "open-redirect":
         host = redirect_host(getattr(ctx, "marker", None))
         steps = [n for n, h in enumerate(history, 1)
-                 if h.get("tool") == "http_request" and (h.get("result") or {}).get("status") in _REDIRECTS
+                 if h.get("tool") == "http_request" and not _unnamed(h)
+                 and (h.get("result") or {}).get("status") in _REDIRECTS
                  and host is not None and _location_host(ctx, (h.get("result") or {}).get("location")) == host]
     elif cls == "path-traversal" and not any(
             r["finding_id"] == ctx.plan.id for r in (getattr(ctx, "scope", None) or {}).get("archive_checks", [])):
         steps = [n for n, h in enumerate(history, 1)
-                 if h.get("tool") == "http_request" and (h.get("result") or {}).get("marker_read") is True]
+                 if h.get("tool") == "http_request" and not _unnamed(h)
+                 and (h.get("result") or {}).get("marker_read") is True]
     else:
         return None
     return sorted(steps) or None
@@ -687,7 +700,7 @@ def _xss(ctx, history: list[dict], result: ProbeResult) -> ProbeResult:
     proof_steps = [
         h
         for h in history
-        if h.get("tool") == "browser_check"
+        if h.get("tool") == "browser_check" and not _unnamed(h)
         and (not routes or any(planned_route(rp, h.get("args", {}).get("path") or "") for rp in routes))
         and isinstance(h.get("result"), dict)
         and h["result"].get("executed") is True
@@ -698,7 +711,7 @@ def _xss(ctx, history: list[dict], result: ProbeResult) -> ProbeResult:
         # VER-009: no execution, but a browser_check on the route may still have seen the marker break out of its
         # HTML context — a stronger indicative signal than plain reflection, still not a confirmation.
         broke = any(
-            h.get("tool") == "browser_check"
+            h.get("tool") == "browser_check" and not _unnamed(h)
             and (not routes or any(planned_route(rp, h.get("args", {}).get("path") or "") for rp in routes))
             and isinstance(h.get("result"), dict)
             and h["result"].get("markup_break") is True
@@ -768,7 +781,7 @@ def _cited_exchanges(ctx, history: list[dict], cited, minimum: int) -> tuple[lis
         exchange = {
             "step": n, "method": str(args.get("method") or "GET").upper(), "path": args.get("path"),
             "params": args.get("params") or {}, "json": args.get("json"), "form": args.get("form"),
-            "role": args.get("role"),
+            "role": args.get("role"), **({"unnamed": True} if _unnamed(step) else {}),
             "status": res["status"], "length": res.get("length"), "body_sha256": res.get("body_sha256"),
         }
         if args.get("comparison") and step.get("experiment") is True:
@@ -798,8 +811,11 @@ def _redirect(ctx, exchanges: list[dict]) -> str | None:
     host = redirect_host(getattr(ctx, "marker", None))
     if host is None:
         return "this run has no redirect marker for the finding"
-    if any(e["status"] in _REDIRECTS and e.get("location_host") == host for e in exchanges):
+    if any(e["status"] in _REDIRECTS and e.get("location_host") == host and not e.get("unnamed")
+           for e in exchanges):
         return None
+    if any(e.get("unnamed") for e in exchanges):
+        return _UNNAMED
     return f"no cited step was answered with a redirect (301, 302, 303, 307, 308) to {host}"
 
 
@@ -809,8 +825,10 @@ def _traversal(ctx, exchanges: list[dict]) -> str | None:
         return "the scope names no marker file to read"
     for e in exchanges:
         sent = json.dumps([e["path"], e["params"], e["json"], e.get("form")], default=str)
-        if e.get("marker_read") and content not in sent:     # an echo of the content is not a read
+        if e.get("marker_read") and content not in sent and not e.get("unnamed"):   # an echo is not a read
             return None
+    if any(e.get("unnamed") for e in exchanges):
+        return _UNNAMED
     return "no cited step returned the content of the scope's marker file"
 
 
@@ -821,7 +839,7 @@ def _ssrf(ctx, result: ProbeResult, history=None) -> ProbeResult:
     attempts = {
         h.get("result", {}).get("callback_attempt")
         for h in history or []
-        if h.get("tool") == "http_request" and h.get("result", {}).get("callback_hit") is True
+        if h.get("tool") == "http_request" and not _unnamed(h) and h.get("result", {}).get("callback_hit") is True
     }
     hits = [hit for attempt in attempts for hit in getattr(ctx, "callback_records", {}).get(attempt, [])]
     if not hits:

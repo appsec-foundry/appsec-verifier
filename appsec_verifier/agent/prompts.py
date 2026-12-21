@@ -187,9 +187,7 @@ def _tool_defs(cls: str | None = None) -> list[dict]:
                     },
                     "prerequisite": {
                         "type": "boolean",
-                        "description": "true marks a GET that fetches a value this finding's own request needs "
-                        "but the assessment does not name — a CSRF token, a CAPTCHA id, a nonce. Read-only, "
-                        "on the target origin, never a proof; then send the finding's request with the value.",
+                        "description": "set by the Verifier on a GET the finding does not name; never a proof.",
                     },
                 },
                 "required": ["path"],
@@ -374,14 +372,14 @@ def _common(ctx, mode, roles) -> str:
         "The controller permits at most two executions of an identical read action or control, and one of a write. "
         "Three tool failures of one category or six mixed failures without progress stop this finding; "
         "HTTP error statuses are observations, not tool failures. "
-        "Rewording a plan does not reset these allowances. Requests must match the finding's declared routes, "
+        "Rewording a plan does not reset these allowances. Any GET in scope may be sent without declaring it, as "
+        "a normal identity or without a role, 20 different ones per finding beyond its requests: to learn a "
+        "token, an id of a record an identity owns, or where a stored value shows. Such a read is never proof. "
+        "Writes, plans and proof steps must match the finding's declared routes, "
         "literal routes read from its evidenced source file, or independently checked derive_request evidence. "
         "Assessment variants guide investigation: use derive_request to evidence other related routes or inputs. "
         "Read relevant source and its local imports or inspect recorded links/forms to resolve missing details. "
-        "Fetch required CSRF tokens, CAPTCHA ids, nonces, or the id of a record an identity of the run owns "
-        "when the request must find an existing record, with http_request prerequisite=true (GET) as that "
-        "identity, then use them in the finding's request. Without an evidenced route, report the missing "
-        "prerequisite. "
+        "Without an evidenced route for a write the test needs, report the missing prerequisite. "
         "A filter rejection tests only that attempt: inspect the evidenced filter behavior and decoding "
         "order before choosing a justified follow-up. Do not spray payloads. Use read_response to inspect "
         "or compare recorded answers beyond the excerpt; a generated control's step shows none. "

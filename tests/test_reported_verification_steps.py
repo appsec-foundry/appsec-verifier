@@ -15,6 +15,7 @@ from test_text_observation import _arithmetic
 from appsec_verifier.agent.controller import Controller
 from appsec_verifier.agent.experiments import injection_check
 from appsec_verifier.agent.loop import AgentProbe
+from appsec_verifier.agent.proof import proof_ready
 from appsec_verifier.agent.steps import check_action
 from appsec_verifier.agent.tools import AgentTools, ToolError
 from appsec_verifier.endpoints import Endpoint
@@ -132,6 +133,10 @@ def test_reported_post_xss_reflection_does_not_supply_browser_execution(tmp_path
     assert AgentTools(ctx).http_request(**args)["status"] == 200 and len(calls) == 1
     invalid = check_action({"tool": "browser_check", "args": {"method": "POST", "path": path}})
     assert invalid["refused"] == "browser_check" and "method" in invalid["error"]
-    with pytest.raises(ToolError, match="no matching route"):
-        controller.before("browser_check", {"path": path})
+    page = {"path": path}
+    controller.before("browser_check", page)       # a GET page the finding does not name: read-only, never proof
+    assert page["prerequisite"] is True
+    ctx.agent_history = [{"tool": "browser_check", "args": page,
+                          "result": {"executed": True, "context_verified": True}}]
+    assert proof_ready(ctx, ctx.agent_history) is None
     assert len(calls) == 1

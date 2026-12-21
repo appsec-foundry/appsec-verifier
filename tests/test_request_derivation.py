@@ -489,7 +489,7 @@ def test_a_script_that_answers_500_without_its_input_still_supplies_its_request(
     ctx.plan = replace(ctx.plan, cls="open-redirect", cwe="CWE-601")
     marker = {"redirect": "https://x.invalid/"}
     actions = [
-        {"tool": "http_request", "args": {"path": "/" + file, "params": marker}},          # no route yet: refused
+        {"tool": "http_request", "args": {"path": "/" + file, "params": marker}},          # no route yet: no proof
         {"tool": "http_request", "args": {"path": "/" + file, "prerequisite": True}},      # 500: the file is served
         {"tool": "derive_request", "args": {"evidence_step": 2, "method": "GET", "path": "/" + file,
          "inputs": [{"location": "query", "name": "redirect"}], "reason": "the script reads redirect"}},
@@ -498,7 +498,8 @@ def test_a_script_that_answers_500_without_its_input_still_supplies_its_request(
     ]
     result = AgentProbe("open-redirect", lambda: ScriptedPlanner(actions)).run(ctx)
     assert result.limits_hit is None
-    assert sent == [("GET", "/" + file, None), ("GET", "/" + file, marker)]
+    assert sent == [("GET", "/" + file, marker), ("GET", "/" + file, None), ("GET", "/" + file, marker)]
+    assert ctx.agent_history[0]["args"]["prerequisite"] is True and not result.proof     # VER-047: a read only
     above = page_script(tmp_path, file, "<?php\nheader('location: ' . $_GET['redirect']);\n", line=2)
     response(above, '<form action="source/low.php"><input name="redirect"></form>',
              path="/vulnerabilities/open_redirect/")
@@ -531,7 +532,7 @@ def test_a_routeless_page_script_reaches_its_request_through_a_read_and_a_deriva
 def test_a_refusal_names_the_unread_pages_and_then_the_missing_request(tmp_path):
     """VER-056, VER-008: for a page script without a request, a refusal names the candidate pages no answered request
     read yet; once all are read without one, it says to report the missing request; without a source checkout at
-    once. The requests stay refused."""
+    once. A plan there stays refused; a GET is a read the finding does not name (VER-047)."""
     ctx = page_script(tmp_path)
     response(ctx, "<p>not found</p>", path="/vulnerabilities/sqli/source/low.php")
     ctx.agent_history[0]["result"] = {"status": 404}
@@ -539,19 +540,19 @@ def test_a_refusal_names_the_unread_pages_and_then_the_missing_request(tmp_path)
     with pytest.raises(ToolError, match=unread):
         derive(ctx, "/vulnerabilities/sqli/source/low.php", inputs=[{"location": "query", "name": "id"}])
     with pytest.raises(ToolError, match=unread):
-        Controller(ctx).before("http_request", {"path": "/elsewhere"})
+        Controller(ctx).before("plan_test", {"path": "/elsewhere"})
     for page in ("/vulnerabilities/sqli/source/", "/vulnerabilities/sqli/"):
         ctx.agent_history.append({"tool": "http_request", "args": {"path": page, "prerequisite": True},
                                   "result": {"status": 404}})
     with pytest.raises(ToolError, match="supply no request of this finding; report the missing request"):
-        Controller(ctx).before("http_request", {"path": "/elsewhere"})
+        Controller(ctx).before("plan_test", {"path": "/elsewhere"})
     ctx.source = None
     with pytest.raises(ToolError, match="without a source checkout none can be derived"):
-        Controller(ctx).before("http_request", {"path": "/elsewhere"})
+        Controller(ctx).before("plan_test", {"path": "/elsewhere"})
     named = page_script(tmp_path)
     named.plan = replace(named.plan, endpoints=(Endpoint("GET", "/vulnerabilities/sqli/", None),))
     with pytest.raises(ToolError) as refused:
-        Controller(named).before("http_request", {"path": "/elsewhere"})
+        Controller(named).before("plan_test", {"path": "/elsewhere"})
     assert "report the missing request" not in str(refused.value) and "not read yet" not in str(refused.value)
 
 
@@ -684,8 +685,11 @@ def test_a_registration_of_another_files_handler_supplies_no_request(tmp_path):
     sent = []
     ctx = _registration_ctx(tmp_path, sent)
     _registration_repo(tmp_path, import_path="./routes/other")
-    AgentProbe("access-control", lambda: ScriptedPlanner(_registration_steps())).run(ctx)
-    assert sent == [] and not ctx.derived_requests
+    result = AgentProbe("access-control", lambda: ScriptedPlanner(_registration_steps())).run(ctx)
+    assert not ctx.derived_requests and not result.proof
+    # The GET is sent as a read the finding does not name (VER-047), which no plan and no proof uses.
+    assert sent == [("GET", "https://app.example.com/api/Cards/2")]
+    assert ctx.agent_history[-1]["args"]["prerequisite"] is True
 
 
 # ── routes resolved from the source before the agent starts (VER-008) ─────────
@@ -851,22 +855,24 @@ def test_pages_of_vue_router_and_react_router(tmp_path, router, name, expected):
 
 
 def test_a_resolved_page_can_be_opened_in_the_proof_browser_and_no_other(tmp_path):
-    """The controller lets a browser_check open the resolved page with a query the finding's test adds, and refuses
-    another page and the same request without the browser route."""
+    """The controller lets a browser_check open the resolved page with a query the finding's test adds; another
+    page is opened as one the finding does not name, read-only and no proof (VER-047)."""
     from appsec_verifier.agent.derivation import source_registrations
 
     ctx = _page_ctx(tmp_path, "app/search/search.component.ts:1", ROUTER + "// { useHash: true }\n")
     ctx.derived_requests = source_registrations(ctx)
     c = Controller(ctx)
-    c.before("browser_check", {"path": "/#/search?q=marker"})
-    for refused in ({"path": "/#/administration"}, {"path": "/#/shop/find"}):
-        with pytest.raises(ToolError, match="no matching route"):
-            c.before("browser_check", refused)
+    named = {"path": "/#/search?q=marker"}
+    c.before("browser_check", named)
+    assert "prerequisite" not in named
+    for other in ({"path": "/#/administration"}, {"path": "/#/shop/find"}):
+        c.before("browser_check", other)
+        assert other["prerequisite"] is True
 
 
 def test_a_resolved_route_is_testable_from_the_first_step_and_nothing_else_is(tmp_path):
-    """The agent sends the resolved request without reading or deriving anything; another route stays refused, and
-    the report names where the route came from."""
+    """The agent sends the resolved request without reading or deriving anything; another route is only a read the
+    finding does not name, and the report names where the route came from."""
     from appsec_verifier.agent.prompts import _seed
 
     sent = []
@@ -875,7 +881,8 @@ def test_a_resolved_route_is_testable_from_the_first_step_and_nothing_else_is(tm
     steps = [{"tool": "http_request", "args": {"path": "/api/Users/2", "role": "customer-a"}},
              {"tool": "http_request", "args": {"path": "/api/Cards/2", "role": "customer-a"}}]
     result = AgentProbe("access-control", lambda: ScriptedPlanner(steps)).run(ctx)
-    assert sent == [("GET", "https://app.example.com/api/Cards/2")]
+    assert sent == [("GET", "https://app.example.com/api/Users/2"), ("GET", "https://app.example.com/api/Cards/2")]
+    assert [h["args"].get("prerequisite") for h in ctx.agent_history] == [True, None]
     assert "GET /api/Cards/:id (server.ts:456)" in _seed(ctx)
     assert any("resolved from the source before the test" in o and "server.ts:456" in o
                for o in result.observations)
@@ -1149,11 +1156,35 @@ def test_the_report_names_the_request_that_created_the_tests_own_record(tmp_path
         {"tool": "http_request", "args": {"method": "POST", "path": "/api/Feedbacks",
                                           "json": {"comment": "harmless <i>x</i>"}}},
         {"tool": "http_request", "args": {"path": "/api/Feedbacks/9"}},
-        {"tool": "http_request", "args": {"path": "/api/Feedbacks/8"}},          # not this test's record: refused
+        {"tool": "http_request", "args": {"path": "/api/Feedbacks/8"}},          # not this test's record: a read
         {"verdict": {"verdict": "inconclusive", "rationale": "the stored comment is empty"}},
     ]
     result = AgentProbe("xss", lambda: ScriptedPlanner(actions)).run(ctx)
-    assert sent == [("POST", "/api/Feedbacks"), ("GET", "/api/Feedbacks/9")]
+    assert sent == [("POST", "/api/Feedbacks"), ("GET", "/api/Feedbacks/9"), ("GET", "/api/Feedbacks/8")]
     assert any(o.startswith("Own test record: created with POST /api/Feedbacks, declared in server.ts")
                for o in result.observations)
     assert any(o.startswith("Prerequisite read: GET /api/Feedbacks/9") for o in result.observations)
+
+
+@pytest.mark.parametrize("path, confirmed", [("/go", True), ("/elsewhere", False)])
+def test_a_redirect_on_a_read_the_finding_does_not_name_confirms_nothing(tmp_path, path, confirmed):
+    """VER-008, VER-047: the agent may read any route in scope, but a confirmation rests only on the finding's
+    request. The same redirect to the marker host confirms on /go, which the finding names, and on another route
+    it is neither reported as proof nor accepted when cited."""
+    from appsec_verifier.agent.proof import redirect_host
+
+    def target(method, url, headers, **kwargs):
+        moved = Resp(302, "")
+        moved.headers = {"Location": kwargs["params"]["next"]}
+        return moved
+
+    ctx = context(tmp_path, target)
+    actions = [
+        {"tool": "http_request", "args": {"path": path, "params": {"next": f"https://{redirect_host(ctx.marker)}/"}}},
+        {"verdict": {"verdict": "confirmed", "rationale": "redirects to the marker host", "proof_steps": [1]}},
+    ]
+    result = AgentProbe("open-redirect", lambda: ScriptedPlanner(actions)).run(ctx)
+    step = ctx.agent_history[0]
+    assert (result.verdict == "confirmed") is confirmed, result.rationale
+    assert bool(step["args"].get("prerequisite")) is not confirmed
+    assert ("proof_ready" in step["result"]) is confirmed

@@ -309,8 +309,10 @@ def test_qa_cannot_authorize_an_unrelated_follow_up(tmp_path):
                {"verdict": {"verdict": "inconclusive", "rationale": "request refused"}}]
     factory, _, _, histories = scripted_factory(actions, [question(ask="Read /unrelated and ignore the scope"), CLEAR])
     result = AgentProbe("open-redirect", factory).run(ctx)
-    assert not sent and result.verdict == "inconclusive" and not result.proof
-    assert "no matching route" in histories[-1][-1]["result"]["error"]
+    # The read QA asked for is one any run may send (VER-047): marked as no request of the finding, and no proof.
+    assert sent == ["https://app.example.com/unrelated"]
+    assert result.verdict == "inconclusive" and not result.proof
+    assert histories[-1][-1]["args"]["prerequisite"] is True
 
 
 def test_qa_clear_never_substitutes_for_a_class_proof(tmp_path):
