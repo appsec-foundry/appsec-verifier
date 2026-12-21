@@ -208,6 +208,13 @@ class Controller:
             if refused:
                 raise ToolError(f"{refused[0]!r} looks like a field the sign-in uses; a write to the test identity's "
                                 "own account may change only another field (VER-008)")
+            if not args.get("role"):
+                # Without an identity there is no own account: the write and its observing GET would go out
+                # without a session (as T-035's did in run 50758954267).
+                roles = normal_roles(self.ctx.identities)
+                raise ToolError("a write to the test identity's own account needs that identity: "
+                                + (f"set role to one of {', '.join(roles[:4])} (VER-008)" if roles
+                                   else "this run has no test identity, so it has no own account (VER-008)"))
             return True
         plan = self.plan or {}
         return (name == "http_request" and experiment and bool(plan.get("observe_path"))

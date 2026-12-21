@@ -376,3 +376,19 @@ def test_a_probe_the_mode_does_not_allow_refuses_the_plan_and_sends_nothing(tmp_
     AgentProbe("injection", lambda: script).run(ctx)
     refused = next(h["result"] for h in script.history if h.get("tool") == "plan_test")
     assert "was refused" in refused["error"] and "finding marker" in refused["error"] and sent == []
+
+
+def test_the_own_account_write_needs_the_identity_whose_account_it_changes(tmp_path):
+    """Refused case, as T-035 in run 50758954267: the plan on the derived own-account POST named no role, so the
+    probe's writes went out without a session and the target refused them. Without an identity there is no own
+    account, so the plan is refused and names the run's normal identities; with one it is accepted."""
+    ctx = _stored_ctx(tmp_path, [])
+    ctx.agent_history = [{"tool": "read_source", "args": {"path": "server.ts"},
+                          "result": {"text": SERVER, "start_line": 1}}]
+    AgentTools(ctx).derive_request(evidence_step=1, method="POST", path="/profile",
+                                   inputs=[{"location": "form", "name": "username"}], reason="It stores the name")
+    plan = _eval_plan(observe_path="/profile")["args"]
+    controller = Controller(ctx)
+    with pytest.raises(ToolError, match=r"needs that identity: set role to one of customer-a"):
+        controller.before("plan_test", {k: v for k, v in plan.items() if k != "role"})
+    controller.before("plan_test", plan)
