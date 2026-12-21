@@ -56,6 +56,9 @@ error text stays in the owner-only proof of concept (VER-053, VER-016). The name
 test of code evaluation does the same with its `name_error` class (VER-066).
 A write experiment may name an observing GET (`observe_path`): the Verifier sends
 it after each control as the same identity, and only the Verifier can (VER-011).
+The engine-error probe counts an engine error in either answer and is not
+stopped by a failed write; `revise_observation` with `answers: write` moves a
+completed experiment's observation to the write's own answers (VER-055).
 """
 
 from __future__ import annotations
@@ -265,6 +268,15 @@ def unmarked_controls(plan, marker: str, test_resources=()) -> list[str]:
         return []
     return [name for name, value in control_values(plan).items()
             if not any(marker in v for v in _strings(value) if isinstance(v, str))]
+
+
+def _marker_place(plan, cwe) -> str:
+    """Where a write plan's generated controls can carry the finding marker (VER-014), for the refusal that asks
+    for it: only what that plan's own controls are built from. The control-character probe has no template; it
+    appends its breaks to the baseline, except for NoSQL, whose breaks are objects."""
+    if not plan.get("error_probe"):
+        return "fixed field of the request, or in the template outside the placeholder"
+    return "fixed field of the request" + ("" if cwe == "CWE-943" else ", or in the baseline")
 
 
 def template_problems(plan, marker: str, test_resources=(), cwe: str = "") -> list[str]:
@@ -846,7 +858,7 @@ class AgentTools:
             # the probe reminder where both apply, so one revision settles both.
             gate = ((f"{gate}; also, " if gate else "") + f"on a write every control must carry the finding marker "
                     f"{part} (VER-014), and the generated controls {', '.join(unmarked[:4])} would not: put it in a "
-                    "fixed field of the request, or in the template outside the placeholder")
+                    + _marker_place(plan, getattr(self.ctx.plan, "cwe", "")))
         if gate:
             raise ToolError(gate)
         if needs_writes and not self._may_write(needs_writes, plan.get("owner") or plan.get("role") or ""):
@@ -1076,18 +1088,22 @@ class AgentTools:
         from .experiments import OBSERVATION_SCHEMA, experiment_steps, revisable_observation
 
         if not Draft202012Validator(OBSERVATION_SCHEMA).is_valid(args):
-            raise ToolError("give plan_step and exactly one of text or pointer; no request fields may change")
+            raise ToolError("give plan_step and exactly one of text or pointer, and answers write only to read the "
+                            "write's own answers of an experiment with observe_path; no request fields may change")
         if self.ctx.plan.cls != "injection":
             raise ToolError("observation correction applies only to injection experiments")
         start = args["plan_step"]
         plan = self.ctx.accepted_plans.get(start)
         if not plan or not revisable_observation(plan):
             raise ToolError("the plan has no revisable text or response-field observation in this finding")
+        if args.get("answers") and not plan.get("observe_path"):
+            raise ToolError("answers write applies to an experiment with observe_path; this plan's requests are "
+                            "already read from their own answers")
         steps = experiment_steps(self.ctx.agent_history, start)
         if not steps:
             raise ToolError("the plan has no completed control experiment in this finding")
         return {"accepted": True, "plan_step": start, "steps": steps,
-                "observation": {k: args[k] for k in ("text", "pointer") if k in args}}
+                "observation": {k: args[k] for k in ("text", "pointer", "answers") if k in args}}
 
     def read_response(self, *, steps: list[int], pointer: str | None = None, offset: int = 0) -> dict:
         out = []

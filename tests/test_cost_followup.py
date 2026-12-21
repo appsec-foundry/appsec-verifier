@@ -892,6 +892,55 @@ def test_a_javascript_predicate_confirms_the_where_injection_without_more_than_t
     assert "true predicates produced an empty observation" in _feedback(coerced.history)[0]["reason"]
 
 
+def _no_record_plan(pointer="/data"):
+    plan = _reviews_plan(baseline="7", js_predicate_template="7 && {{predicate}}", pointer=pointer)
+    for key in ("positive", "negative"):
+        plan["args"].pop(key)
+    return plan
+
+
+def test_a_baseline_that_matches_no_stored_record_is_named_to_the_agent_and_in_the_result(tmp_path):
+    """VER-008 with VER-011, as T-034 in runs 50864768635 and 50864788542: the baseline names a record that does
+    not exist, so true and false controls answer like the baseline and no condition can show or hide anything.
+    The feedback and the undecided result name the missing record. The second target answers such a request
+    with the sent id itself, as a lookup with a fallback does; the answers differ only in that echo."""
+    from appsec_verifier.agent.experiments import NO_RECORD
+
+    script = Script([_no_record_plan(), _confirm])
+    result = AgentProbe("injection", lambda: script).run(_reviews_ctx(tmp_path, [], vulnerable=True))
+    reason = _feedback(script.history)[0]["reason"]
+    assert result.verdict == "inconclusive"
+    assert NO_RECORD in reason and "create the test's own record first" in reason
+    assert any(NO_RECORD in o for o in result.observations)
+
+    def echoing(m, u, h, **kw):
+        from urllib.parse import unquote, urlsplit
+        sent_id = unquote(urlsplit(u).path.split("/")[3])
+        return Resp(200, json.dumps({"status": "success", "data": [{"orderId": sent_id}]}))
+
+    ctx = _ctx(tmp_path, echoing)
+    ctx.plan = replace(ctx.plan, cls="injection", cwe="CWE-943", instance="routes/trackOrder.ts:18",
+                       endpoints=(Endpoint("GET", "/rest/products/:id/reviews", None),))
+    ctx.marker = (MARK, "bb")
+    echoed = Script([_no_record_plan("/data/0/orderId"), _confirm])
+    result = AgentProbe("injection", lambda: echoed).run(ctx)
+    reason = _feedback(echoed.history)[0]["reason"]
+    assert result.verdict == "inconclusive"
+    assert "reflects the test input" in reason and NO_RECORD in reason
+
+
+def test_a_baseline_that_finds_its_record_is_not_called_missing(tmp_path):
+    """The differing case: the baseline finds its review and the target does not evaluate the id, so the controls
+    find nothing while the baseline does. That is an input treated as data, not a missing record."""
+    from appsec_verifier.agent.experiments import NO_RECORD
+
+    script = Script([_js_plan(), _confirm])
+    result = AgentProbe("injection", lambda: script).run(_reviews_ctx(tmp_path, []))
+    assert result.verdict == "inconclusive"
+    assert NO_RECORD not in _feedback(script.history)[0]["reason"]
+    assert not any(NO_RECORD in o for o in result.observations)
+
+
 def test_a_field_only_the_true_answers_contain_is_an_observation_too(tmp_path):
     """T-034 (run 133): the false predicates empty the result, so a field of its first record is missing there. That
     absence is the false class's observation (VER-011), as an absent text is (VER-055). A field no answer has, or

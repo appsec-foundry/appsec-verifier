@@ -251,6 +251,8 @@ OBSERVATION_SCHEMA = {
         "plan_step": {"type": "integer", "minimum": 1},
         "pointer": PLAN_SCHEMA["properties"]["pointer"],
         "text": PLAN_SCHEMA["properties"]["text"],
+        # VER-011: read the answers of the write that carried each control instead of the observing GET's.
+        "answers": {"enum": ["write"]},
     },
     "oneOf": [{"required": ["pointer"]}, {"required": ["text"]}],
 }
@@ -824,8 +826,9 @@ def latest_plan(history: list[dict]):
                 result = revision.get("result") or {}
                 if (revision.get("tool") == "revise_observation" and result.get("accepted") is True
                         and result.get("plan_step") == n and revisable_observation(plan)):
-                    plan = {k: v for k, v in plan.items() if k not in ("pointer", "text")}
-                    plan.update({k: v for k, v in result["observation"].items() if k in ("pointer", "text")})
+                    plan = {k: v for k, v in plan.items() if k not in ("pointer", "text", "answers")}
+                    plan.update({k: v for k, v in result["observation"].items()
+                                 if k in ("pointer", "text", "answers")})
             return n, plan
     return 0, {}
 
@@ -930,9 +933,27 @@ def sent_texts(plan) -> list[str]:
     return [v if isinstance(v, str) else json.dumps(v) for v in values]
 
 
-def shows_number(body: str, value) -> bool:
-    """VER-055: whether a computed result stands in an answer as a whole number, not inside a longer one."""
-    return re.search(rf"(?<!\d){re.escape(str(value))}(?!\d)", body) is not None
+def own_markers(ctx) -> tuple[str, ...]:
+    """The finding marker as a write may carry it (VER-014): whole, and its first part alone."""
+    parts = tuple(getattr(ctx, "marker", None) or ())
+    return tuple(m for m in ("".join(parts), parts[0] if parts else "") if m)
+
+
+def number_in(body: str, value, markers=()):
+    """VER-055: where a computed result stands in an answer as a whole number, not inside a longer one, as a match,
+    or None. A digit directly before it that ends one of the Verifier's own markers is no part of the number: a
+    write carries the marker (VER-014), a template may render it right before the result, and the marker is a
+    constant the Verifier generated, never a number the target computed."""
+    for found in re.finditer(rf"{re.escape(str(value))}(?!\d)", body):
+        start = found.start()
+        if not (start and body[start - 1].isdigit()) or any(body.endswith(m, 0, start) for m in markers):
+            return found
+    return None
+
+
+def shows_number(body: str, value, markers=()) -> bool:
+    """VER-055: whether a computed result stands in an answer as a whole number (number_in)."""
+    return number_in(body, value, markers) is not None
 
 
 def observed_by(plan) -> str | None:
@@ -946,6 +967,27 @@ def carrier_failed(result: dict) -> bool:
     observing GET still reads what it left."""
     status = result.get("status")
     return bool(result.get("error")) or not isinstance(status, int) or status >= 400
+
+
+def reads_write(plan) -> bool:
+    """VER-011, VER-055: whether the agent moved an observed experiment's observation to the answers of the request
+    that carried each control (revise_observation with answers), so the observing GETs are not read."""
+    return bool(observed_by(plan)) and (plan or {}).get("answers") == "write"
+
+
+def carrier_stops(plan, result: dict) -> bool:
+    """Whether the answer to the request that carries a control of an observed plan ends the controls (VER-011):
+    when it did not take the value (carrier_failed). The control-character probe (VER-053, VER-054) is not stopped
+    by it: its break is meant to fail, and where the write runs the interpreter itself the failure is the engine
+    error the probe looks for, so only a request without an answer ends it, as for a probe without observing GET."""
+    return control_failed(plan, result) if (plan or {}).get("error_probe") else carrier_failed(result)
+
+
+def carrier_counts(plan, result: dict) -> bool:
+    """VER-011, VER-053: whether an observed probe reads a control's observation from the carrying request's own
+    answer rather than from the GET after it: when that answer shows the engine error, or the request failed, so
+    nothing was stored and the GET, which then is not sent, would show an earlier control's value."""
+    return bool((plan or {}).get("error_probe")) and (result.get("engine_error") is True or carrier_failed(result))
 
 
 def experiment_groups(history, cited, accepted=None):
@@ -962,7 +1004,7 @@ def experiment_groups(history, cited, accepted=None):
     groups = {k: [] for k in control_map}
     signatures = set()
     reader = observed_by(plan)
-    carried = None   # under an observed plan: (step, group) of the control whose observing GET comes next
+    carried = None   # under an observed plan: (step, group, counted) of the control whose observing GET comes next
     for n in sorted(cited) if reader else cited:
         if n <= start:
             return shown, {}, (f"proof must be collected after the declared plan (VER-011): step {n} precedes the "
@@ -978,7 +1020,8 @@ def experiment_groups(history, cited, accepted=None):
                                    "experiment's steps as the Verifier sent them")
             if not isinstance(result.get("status"), int):
                 return shown, {}, f"proof needs answered target requests; step {n} is none"
-            groups[carried[1]].append((n, result))
+            if not carried[2]:
+                groups[carried[1]].append((n, result))
             carried = None
             continue
         if h.get("tool") != "http_request" or not isinstance(result.get("status"), int):
@@ -1005,7 +1048,12 @@ def experiment_groups(history, cited, accepted=None):
         if bucket is None:
             return shown, {}, f"a cited request did not use a declared control value: step {n}"
         if reader:
-            carried = (n, bucket)   # observed by the GET that follows; its own answer proves nothing
+            # Observed by the GET that follows; its own answer proves nothing, except for the probe, whose engine
+            # error counts in either answer (carrier_counts).
+            counted = carrier_counts(plan, result) or reads_write(shown)
+            if counted:
+                groups[bucket].append((n, result))
+            carried = (n, bucket, counted)
             continue
         groups[bucket].append((n, result))
     if len(signatures) != 1:
@@ -1135,12 +1183,13 @@ def injection_check(ctx, history, cited):
             if not plan.get("pointer"):
                 # VER-055: in a page or text answer, each control's own result stands as a whole number, and no
                 # other control's result, nor any in the baseline's answer.
+                markers = own_markers(ctx)
                 for name, group in groups.items():
                     for n, _ in group:
                         body = body_of(ctx, n)
-                        if name in expected and not shows_number(body, expected[name]):
+                        if name in expected and not shows_number(body, expected[name], markers):
                             return "fresh arithmetic results were not returned in the controls' answers"
-                        if any(shows_number(body, v) for k, v in expected.items() if k != name):
+                        if any(shows_number(body, v, markers) for k, v in expected.items() if k != name):
                             return ("a computed result also appears in the baseline's or another control's answer, "
                                     "so the answer does not show the evaluation")
                 return None
@@ -1168,8 +1217,36 @@ def injection_check(ctx, history, cited):
         return "the declared observation is missing or incomplete"
     if plan.get("pointer") and all(v is None for group in values.values() for v in group):
         return ("the selected JSON field is absent or null in every recorded answer; inspect read_response "
-                "and select the result field with revise_observation")
-    return boolean_classes(plan, values)
+                "and select the result field with revise_observation") + _no_record(ctx, plan, groups)
+    problem = boolean_classes(plan, values)
+    return problem + _no_record(ctx, plan, groups) if problem else None
+
+
+NO_RECORD = ("apart from the sent value every answer is the same, the baseline's too, so the baseline matched no "
+             "stored record that a condition could show or hide (VER-008)")
+
+
+def _no_record(ctx, plan, groups) -> str:
+    """VER-008, VER-011: what to add to a boolean experiment's missing proof when its baseline matched no stored
+    record: every recorded answer, the baseline's included, is the same once the value each request sent is taken
+    out of it. A baseline that finds a record answers with more than a control that finds none, whatever the
+    input does, so equal answers mean there was nothing for a condition to show or hide. Decided in code on the
+    recorded answers; it changes no proof, only what the agent and the report are told."""
+    sent = control_values(plan)
+    rest = set()
+    try:
+        for name, group in groups.items():
+            for n, _ in group:
+                body = body_of(ctx, n)
+                for form in (token(str(sent[name]))[1:-1], str(sent[name])):
+                    body = body.replace(form, "") if form else body
+                rest.add(body)
+    except (ObservationError, KeyError):
+        return ""
+    if len(rest) != 1 or "baseline" not in groups:
+        return ""
+    return ("; " + NO_RECORD + ": use as baseline the identifier of a record a test identity may read, or create "
+            "the test's own record first")
 
 
 def _observe_or_absent(ctx, step, plan):
@@ -1268,7 +1345,7 @@ def stopped_control(ctx, plan, history, steps) -> dict | None:
     last = max(steps)
     result = history[last - 1].get("result") or {}
     carrier = observed_by(plan) and (history[last - 1].get("args") or {}).get("observing") is None
-    if carrier_failed(result) if carrier else control_failed(plan, result):
+    if carrier_stops(plan, result) if carrier else control_failed(plan, result):
         status = result.get("status")
         kind = ("no-answer" if result.get("error") or not isinstance(status, int)
                 else "server-error" if status >= 500 else "redirect" if 300 <= status < 400
@@ -1318,12 +1395,6 @@ _STOPPED = {
                      "declare an observation whose false condition still answers successfully, such as a template "
                      "that keeps the baseline's request valid"),
     "no-answer": ("the controls stopped at step {n}, where {c} got no answer", "check the request"),
-    # VER-053, VER-054: a probe has no template, and its break is meant to fail; under observe_path it reads only the
-    # observing GET, so an error the carrying write raises itself is no observation of it (VER-011).
-    "probe-write": ("the probe stopped at step {n}, where the write carrying {c} got HTTP {s}{e}; with observe_path "
-                    "the probe reads only the observing GET, so the write's own answer is no observation of it",
-                    "to read the write's own answers, declare the probe again with error_probe and without "
-                    "observe_path"),
     # A returned-marker plan's candidates differ only in the column count; an engine error of another kind is not
     # one another count can change, so its remaining counts are not tried and the finding keeps its experiments.
     "not-width": ("the controls stopped at step {n}, where {c} got an engine error that is not a column-count "
@@ -1356,8 +1427,6 @@ def _stopped_feedback(ctx, plan, stop, history) -> tuple[str, str, dict]:
     template = stop["kind"] in ("server-error", "engine-error")
     if template and _width_unrelated(ctx, plan, n):
         kind = "not-width"
-    if plan.get("error_probe") and kind == "server-error":
-        kind, template = "probe-write", False
     fact, action = _STOPPED[kind]
     failed = {"step": n, "status": result.get("status"),
               "excerpt": (result.get("error") or result.get("body_excerpt") or "")[:300],
@@ -1365,8 +1434,7 @@ def _stopped_feedback(ctx, plan, stop, history) -> tuple[str, str, dict]:
               "template": template, "candidates": kind != "not-width"}
     if stop["kind"] == "redirect" and result.get("location"):
         failed["location"] = result["location"]
-    engine = " and an engine error in its answer" if result.get("engine_error") is True else ""
-    return (fact.format(n=n, c=f"control '{label}'" if label else "a control", s=result.get("status"), e=engine),
+    return (fact.format(n=n, c=f"control '{label}'" if label else "a control", s=result.get("status")),
             action + ", then revise the plan, or submit the verdict the evidence supports", failed)
 
 
@@ -1414,7 +1482,10 @@ def injection_ready(ctx, history, steps):
     elif revisable_observation(plan):
         feedback["plan_step"] = plan_step
         feedback["next"] = (f"If only the observation is wrong, call revise_observation with plan_step {plan_step} "
-                            "and exactly one of text or pointer; it rechecks all recorded controls without requests. "
+                            "and exactly one of text or pointer"
+                            + (", with answers write to read the write's own answers instead of the GET's"
+                               if observed_by(plan) and not reads_write(plan) else "")
+                            + "; it rechecks all recorded controls without requests. "
                             "Missing or incomplete evidence still needs new tests. Otherwise: " + feedback["next"])
     return feedback
 

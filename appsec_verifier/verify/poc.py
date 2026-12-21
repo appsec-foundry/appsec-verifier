@@ -1287,7 +1287,15 @@ def _proof_observation(ctx, history: list[dict], n: int, e: dict) -> tuple[str, 
     the answer shows it or None), or None where the proof compares answers instead. The returned-marker form
     (VER-053) reads the step's own generated marker from its recorded answer, the others what the code recorded
     in the step's result; the engine error and the marker are located for a frame."""
-    from ..agent.experiments import latest_plan, name_failed, observed_by, token
+    from ..agent.experiments import (
+        latest_plan,
+        name_failed,
+        number_in,
+        observed_by,
+        own_markers,
+        reads_write,
+        token,
+    )
 
     cls = getattr(ctx.plan, "cls", None)
     step = history[n - 1] if 1 <= n <= len(history) else {}
@@ -1302,9 +1310,13 @@ def _proof_observation(ctx, history: list[dict], n: int, e: dict) -> tuple[str, 
     if cls == "injection" and observed_by(plan):
         # VER-011: an observed experiment's answer is its observing GET's, which reads the control of the request
         # right before it; the write that carried the control shows nothing of it.
-        if args.get("observing") is None:
+        if reads_write(plan):
+            if args.get("observing") is not None:   # moved to the carrying request's answers (VER-055)
+                return None
+        elif args.get("observing") is None:
             return None
-        args = (history[n - 2].get("args") or {}) if n >= 2 else {}
+        else:
+            args = (history[n - 2].get("args") or {}) if n >= 2 else {}
     if cls == "injection" and plan.get("kind") == "boolean" and not plan.get("pointer"):
         # VER-055: a page or text answer, observed through the selected text or the step's own computed result.
         if plan.get("expression_template"):
@@ -1314,7 +1326,7 @@ def _proof_observation(ctx, history: list[dict], n: int, e: dict) -> tuple[str, 
             if own is None:
                 return None
             body = _text(e)
-            found = re.search(rf"(?<!\d){re.escape(str(own))}(?!\d)", body)     # as the proof check reads it
+            found = number_in(body, own, own_markers(ctx))     # as the proof check reads it
             if found is None:
                 return "result_returned", False, None
             before = body[found.start() - 1] if found.start() else ""

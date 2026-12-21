@@ -126,40 +126,99 @@ def test_the_engine_error_probe_reads_the_error_on_the_observing_get(tmp_path):
     assert reads == [True, True]
 
 
-def test_an_observed_probe_stopped_by_its_write_s_engine_error_says_so_and_a_probe_without_get_reads_it(tmp_path):
-    """VER-053, VER-054 with VER-011, as T-062 in run 50826819920: the write runs the interpreter itself, so the
-    break fails at the write, which under observe_path stops the probe. The feedback names the engine error at the
-    write and the probe without observe_path instead of a template the probe does not have; that probe reads the
-    write's own answers and confirms."""
+def test_an_observed_probe_reads_the_engine_error_its_write_raises(tmp_path):
+    """VER-011 with VER-053 and VER-054, as T-062 in runs 50826819920, 50864768635 and 50864788542: the write runs
+    the interpreter itself, so the break fails at the write. That answer is the observation: the probe goes on,
+    sends no GET for a control whose write stored nothing, and confirms with the write's steps."""
     sent = []
     ctx = _eval_ctx(tmp_path, sent, write_error=True)
-    observed = _eval_plan(observe_path="/profile", error_probe=True)
-    direct = _eval_plan(error_probe=True)
-    for plan in (observed, direct):
-        del plan["args"]["expression_template"]
-    script = Script([observed, {"tool": "send_controls", "args": {}}, direct, {"tool": "send_controls", "args": {}},
+    plan = _eval_plan(observe_path="/profile", error_probe=True)
+    del plan["args"]["expression_template"]
+    script = Script([plan, {"tool": "send_controls", "args": {}}, _confirm])
+    result = AgentProbe("injection", lambda: script).run(ctx)
+    assert result.verdict == "confirmed" and result.proof["checked"] is True
+    steps = [h for h in script.history if h.get("experiment")]
+    breaks = [h for h in steps if str(h.get("control", "")).startswith("break #{")]
+    assert [h["args"].get("method") for h in breaks] == ["POST", "POST"]          # no GET after a failed write
+    assert all(h["result"]["status"] == 500 and h["result"]["engine_error"] is True for h in breaks)
+    balances = [h for h in steps if str(h.get("control", "")).startswith("balance #{")]
+    assert [h["args"].get("method") for h in balances] == ["POST", "GET"] * 2     # a stored value is still read
+    assert "SyntaxError" not in str([h["result"] for h in script.history if h.get("tool") == "experiment"])
+
+
+def test_an_observed_probe_whose_writes_fail_alike_confirms_nothing(tmp_path):
+    """Refused case: a write that fails for the break and for its balanced counterpart alike, without an engine
+    error, shows a broken request and no injection; the probe runs to its end and nothing is confirmed."""
+    sent = []
+    ctx = _eval_ctx(tmp_path, sent, write_status=500)
+    plan = _eval_plan(observe_path="/profile", error_probe=True)
+    del plan["args"]["expression_template"]
+    script = Script([plan, {"tool": "send_controls", "args": {}}, _confirm])
+    result = AgentProbe("injection", lambda: script).run(ctx)
+    assert result.verdict != "confirmed"
+    assert sent and {m for m, _, _ in sent} == {"POST"}
+    feedback = [h["result"] for h in script.history if h.get("tool") == "experiment"]
+    assert feedback[-1]["proof"] == "missing" and "no syntax-breaking metacharacter" in feedback[-1]["reason"]
+
+
+def test_a_boolean_plan_still_stops_at_a_write_that_fails(tmp_path):
+    """Refused case, the differing form: for a plan with a template a failed write stored nothing, so the controls
+    stop there as before and the feedback names the template."""
+    from appsec_verifier.agent.experiments import _stopped_feedback, carrier_stops
+
+    assert carrier_stops({"expression_template": "#{ {{expression}} }", "observe_path": "/p"}, {"status": 500})
+    assert not carrier_stops({"error_probe": True, "observe_path": "/p"}, {"status": 500})
+    assert carrier_stops({"error_probe": True, "observe_path": "/p"}, {"error": "no answer"})
+    history = [{"tool": "http_request", "args": {}, "control": "true #1"}]
+    stop = {"step": 1, "kind": "server-error", "result": {"status": 500, "engine_error": False}}
+    fact, _, failed = _stopped_feedback(None, {"sql_template": "1 AND {{predicate}}"}, stop, history)
+    assert "does not form a valid statement" in fact and failed["template"] is True
+
+
+def _echo_target(sent):
+    """A profile whose POST evaluates the name and shows the result in its own answer, while the page read
+    afterwards shows nothing of it: the place the agent named for the observation is the wrong one."""
+    def target(m, u, h, **kw):
+        sent.append((m, urlsplit(u).path, h.get("Authorization")))
+        if m != "POST":
+            return Resp(200, "<p>Profile</p>")
+        name = str((kw.get("data") or {}).get("username", ""))
+        values = [str(eval(e)) for e in re.findall(r"#\{([\d+* ]+)\}", name)]   # noqa: S307 (digits, + and * only)
+        return Resp(200, f"<p>Saved {' '.join(values) or 'it'}</p>")
+    return target
+
+
+def test_the_observation_of_a_completed_experiment_moves_to_the_writes_answers_without_requests(tmp_path):
+    """VER-011 with VER-055: the agent named a GET, but the computed result stands in the write's own answer.
+    Moving the observation there rechecks the recorded controls, sends nothing, and confirms."""
+    sent = []
+    ctx = _ctx(tmp_path, _echo_target(sent), safe=False, read_only=False)
+    ctx.plan = replace(ctx.plan, cls="injection", cwe="CWE-95", instance="routes/userProfile.ts:65",
+                       endpoints=(Endpoint("POST", "/profile", None), Endpoint("GET", "/profile", None)))
+    ctx.marker = (MARK, "bb")
+    script = Script([_eval_plan(observe_path="/profile"), {"tool": "send_controls", "args": {}},
+                     {"tool": "revise_observation", "args": {"plan_step": 1, "text": "Saved", "answers": "write"}},
                      _confirm])
     result = AgentProbe("injection", lambda: script).run(ctx)
-    first = next(h["result"] for h in script.history if h.get("tool") == "experiment")
-    assert "the write carrying control" in first["reason"] and "engine error in its answer" in first["reason"]
-    assert "without observe_path" in first["next"] and "template" not in first["reason"] + first["next"]
-    assert first["failed_control"]["template"] is False
-    assert "SyntaxError" not in str(first)                       # the error text never reaches the model (VER-016)
+    feedback = [h["result"] for h in script.history if h.get("tool") == "experiment"]
+    assert feedback[0]["proof"] == "missing" and "answers write" in feedback[0]["next"]
+    assert feedback[-1]["proof"] == "holds"
+    assert len(sent) == 20                                        # the correction sent nothing
     assert result.verdict == "confirmed" and result.proof["checked"] is True
 
 
-def test_an_observed_probe_stopped_by_a_generic_server_error_names_no_engine_error(tmp_path):
-    """The differing case: a write that fails without an engine error is named as the probe's stop at the write,
-    without an engine error and without a template."""
-    from appsec_verifier.agent.experiments import _stopped_feedback
-
-    history = [{"tool": "http_request", "args": {}, "control": "break #{"}]
-    stop = {"step": 1, "kind": "server-error", "result": {"status": 500, "engine_error": False}}
-    fact, action, failed = _stopped_feedback(None, {"error_probe": True, "observe_path": "/p"}, stop, history)
-    assert fact.startswith("the probe stopped at step 1, where the write carrying control 'break #{' got HTTP 500;")
-    assert "engine error" not in fact and "without observe_path" in action and failed["template"] is False
-    fact, _, failed = _stopped_feedback(None, {"sql_template": "1 AND {{predicate}}"}, stop, history)
-    assert "does not form a valid statement" in fact and failed["template"] is True   # a template form keeps its text
+def test_the_writes_answers_are_read_only_for_an_experiment_with_an_observing_get(tmp_path):
+    """Refused case: a plan without observe_path already reads its own answers, so answers write is refused, and
+    nothing but write is accepted there."""
+    sent = []
+    ctx = _eval_ctx(tmp_path, sent)
+    tools = AgentTools(ctx)
+    ctx.accepted_plans = {1: {"kind": "boolean", "text": "x", "path": "/profile", "method": "POST"}}
+    with pytest.raises(ToolError, match="applies to an experiment with observe_path"):
+        tools.revise_observation(plan_step=1, text="Saved", answers="write")
+    with pytest.raises(ToolError, match="exactly one of text or pointer"):
+        tools.revise_observation(plan_step=1, text="Saved", answers="read")
+    assert sent == []
 
 
 @pytest.mark.parametrize("extra, message", [
@@ -574,6 +633,38 @@ def test_the_proof_image_of_an_observed_experiment_shows_the_computed_result_on_
     assert all(f"Hello {result_of(n)}" in excerpts[n] for n in gets if result_of(n) is not None)
 
 
+def test_a_marker_directly_before_the_computed_result_does_not_hide_it(tmp_path):
+    """VER-055 with VER-014, as T-008 in run 50877623864: the marker ended in a digit and stood directly before the
+    evaluator's syntax, so the page showed it joined to the computed result. The Verifier's own marker is no part
+    of that number, so the plan confirms wherever the agent put the marker."""
+    from appsec_verifier.agent.experiments import shows_number
+
+    digits = "vrf3f56e271"
+    for template in (digits + "#{ {{expression}} }", digits + "_#{ {{expression}} }"):
+        sent = []
+        ctx = _eval_ctx(tmp_path, sent)
+        ctx.marker = (digits, "bb")
+        plan = _eval_plan(observe_path="/profile", baseline=f"{digits}_plain", fixed={},
+                          expression_template=template)
+        script = Script([plan, {"tool": "send_controls", "args": {}}, _confirm])
+        result = AgentProbe("injection", lambda s=script: s).run(ctx)
+        assert result.verdict == "confirmed" and result.proof["checked"] is True, template
+    page = f"<p>Hello {digits}45707739</p>"
+    assert shows_number(page, 45707739, (digits + "bb", digits))
+
+
+def test_only_the_verifiers_own_marker_bounds_a_computed_result():
+    """Refused case: a result inside a longer number is still none, whatever stands before it: other digits, a
+    marker of another finding, or the marker with further digits after it; and a result followed by a digit."""
+    from appsec_verifier.agent.experiments import shows_number
+
+    own = ("vrf3f56e271bb", "vrf3f56e271")
+    for page in ("total 945707739", "id vrf9999999945707739", "vrf3f56e271 945707739", "vrf3f56e271457077391",
+                 "vrf3f56e271945707739"):
+        assert not shows_number(page, 45707739, own), page
+    assert not shows_number("vrf3f56e27145707739", 45707739)          # without the marker, as before
+
+
 def test_a_plan_s_template_marker_and_fixed_mistakes_are_named_in_one_refusal(tmp_path):
     """T-050 (run 50784482111) lost three decisions to three refusals of one plan, each named only after the one
     before was fixed: fixed set the injected input, the template had no {{expression}} placeholder, and no control
@@ -611,3 +702,28 @@ def test_a_refused_probe_also_names_what_the_declared_plan_would_be_refused_for(
     assert "fixed must not set the injected input" in refused
     assert "the declared plan also: expression proof needs exactly one {{expression}} placeholder" in refused
     assert refused.count("finding marker") == 1 and sent == []
+
+
+def test_a_probe_refused_for_its_marker_names_only_where_its_own_controls_can_carry_it(tmp_path, probe_gate):
+    """VER-014 with VER-054, as T-035 in run 50882236470: the declared plan carried the marker in its template, but
+    the probe the Verifier runs first has no template, so its controls carried none. The refusal named the template,
+    the agent put the marker there three times, and the finding was stopped. The probe's refusal names the baseline
+    and a fixed field; with the marker in the baseline the probe runs. A NoSQL probe's breaks are objects, so only
+    a fixed field is named there; a plan with a template keeps its own advice."""
+    from appsec_verifier.agent.tools import _marker_place
+
+    sent = []
+    ctx = _eval_ctx(tmp_path, sent)
+    plan = {**_eval_plan(observe_path="/profile")["args"], "baseline": "plain", "fixed": {},
+            "expression_template": MARK + "_#{ {{expression}} }"}
+    script = Script([{"tool": "plan_test", "args": plan}])
+    AgentProbe("injection", lambda: script).run(ctx)
+    refused = next(h["result"]["error"] for h in script.history if h.get("tool") == "plan_test")
+    assert "was refused: on a write every control must carry the finding marker" in refused
+    assert "put it in a fixed field of the request, or in the baseline" in refused
+    assert "template" not in refused and sent == []
+    marked = Script([{"tool": "plan_test", "args": {**plan, "baseline": f"{MARK}_plain"}}])
+    AgentProbe("injection", lambda: marked).run(_eval_ctx(tmp_path, sent))
+    assert sent and marked.history[0]["result"].get("run_by") == "verifier"
+    assert _marker_place({"error_probe": True}, "CWE-943") == "fixed field of the request"
+    assert "template outside the placeholder" in _marker_place({"expression_template": "x"}, "CWE-95")

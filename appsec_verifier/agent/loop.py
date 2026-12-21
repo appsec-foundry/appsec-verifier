@@ -42,7 +42,7 @@ from ..tools.http import SAFE_METHODS
 from ..verify import poc
 from ..verify.probes import ProbeContext, ProbeResult
 from .controller import Controller
-from .experiments import carrier_failed, control_failed, observed_by
+from .experiments import carrier_failed, carrier_stops, control_failed, observed_by
 from .proof import check_proof, retain_login_observations
 from .steps import check_action
 from .tools import AgentTools, ToolError
@@ -345,7 +345,11 @@ class AgentProbe:
                     history.append({"tool": "send_controls", "args": {}, "result": result})
                 return sent_steps, None
             labels = tools.control_labels()
+            unread = False   # VER-011: the carrying request of an observed probe failed, so its GET shows nothing of it
             for position, request in enumerate(requests):
+                if unread and request.get("observing") is not None:
+                    unread = False
+                    continue
                 step_n = len(history) + 1
                 try:
                     ctx.budget.check_time()
@@ -373,9 +377,10 @@ class AgentProbe:
                 # VER-011: under an observing GET the answer to the request that carries a control is not its
                 # observation; that request stops the controls only when it did not take the value.
                 plan_now = getattr(tools, "_experiment", None)
-                if (carrier_failed(result) if observed_by(plan_now) and request.get("observing") is None
-                        else control_failed(plan_now, result)):
+                carrier = observed_by(plan_now) and request.get("observing") is None
+                if carrier_stops(plan_now, result) if carrier else control_failed(plan_now, result):
                     break
+                unread = bool(carrier) and bool(plan_now.get("error_probe")) and carrier_failed(result)
             if write and not any(type(history[n - 1]["result"].get("status")) is int for n in sent_steps):
                 tools.release_controls()
             return sent_steps, None
