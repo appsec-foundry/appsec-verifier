@@ -532,3 +532,42 @@ def test_the_proof_image_of_an_observed_experiment_shows_the_computed_result_on_
     record = pres.repair_context(ctx, history, sent, SimpleNamespace(verdict="confirmed", proof=result.proof), [])
     excerpts = {i["step"]: i.get("body_excerpt", "") for i in record["recorded_evidence"]}
     assert all(f"Hello {result_of(n)}" in excerpts[n] for n in gets if result_of(n) is not None)
+
+
+def test_a_plan_s_template_marker_and_fixed_mistakes_are_named_in_one_refusal(tmp_path):
+    """T-050 (run 50784482111) lost three decisions to three refusals of one plan, each named only after the one
+    before was fixed: fixed set the injected input, the template had no {{expression}} placeholder, and no control
+    carried the marker. All three are named at once; the marker alone is still named after the controls are
+    generated, with the controls that lack it."""
+    ctx = _eval_ctx(tmp_path, [])
+    wrong = {**_eval_plan(observe_path="/profile")["args"], "expression_template": "#{ 2*3 }",
+             "fixed": {"form": {"username": "x"}}}
+    with pytest.raises(ToolError) as refused:
+        AgentTools(ctx).plan_test(**wrong)
+    text = str(refused.value)
+    assert "fixed must not set the injected input" in text
+    assert "exactly one {{expression}} placeholder" in text
+    assert "must carry the finding marker vrfaa (VER-014): put it in a fixed field" in text
+    with pytest.raises(ToolError) as refused:        # the template alone, with the marker given: only the template
+        AgentTools(_eval_ctx(tmp_path, [])).plan_test(**{**wrong, "fixed": {"form": {"note": MARK}}})
+    assert "placeholder" in str(refused.value) and "marker" not in str(refused.value)
+    with pytest.raises(ToolError, match=r"and the generated controls positive, negative.* would not"):
+        AgentTools(_eval_ctx(tmp_path, [])).plan_test(**{**wrong, "expression_template": "#{ {{expression}} }",
+                                                        "fixed": {}})
+
+
+def test_a_refused_probe_also_names_what_the_declared_plan_would_be_refused_for(tmp_path, probe_gate):
+    """VER-054: the probe the Verifier runs first takes the plan's fixed values, so a fixed injected input refused
+    the probe before the plan itself was checked. The refusal now also names the declared plan's template and marker
+    mistakes, and nothing is sent."""
+    sent = []
+    ctx = _eval_ctx(tmp_path, sent)
+    wrong = {**_eval_plan(observe_path="/profile")["args"], "expression_template": "#{ 2*3 }",
+             "fixed": {"form": {"username": "x"}}}
+    script = Script([{"tool": "plan_test", "args": wrong}])
+    AgentProbe("injection", lambda: script).run(ctx)
+    refused = next(h["result"]["error"] for h in script.history if h.get("tool") == "plan_test")
+    assert "probe the Verifier runs on this input before the plan (VER-054) was refused" in refused
+    assert "fixed must not set the injected input" in refused
+    assert "the declared plan also: expression proof needs exactly one {{expression}} placeholder" in refused
+    assert refused.count("finding marker") == 1 and sent == []

@@ -441,8 +441,13 @@ class AgentProbe:
                 controller.before("plan_test", probe)
                 result = controller.run(lambda: tools.call("plan_test", probe))
             except ToolError as exc:
+                # What the declared plan would be refused for after the probe, so one revision fixes both.
+                also = [p for p in tools.template_problems(args) if p not in str(exc)
+                        and not ("finding marker" in p and "finding marker" in str(exc))]
                 return None, {"error": "nothing was sent: the control-character probe the Verifier runs on this input "
-                                       f"before the plan (VER-054) was refused: {exc}", "error_kind": exc.kind}
+                                       f"before the plan (VER-054) was refused: {exc}"
+                                       + (f"; the declared plan also: {'; '.join(also)}" if also else ""),
+                              "error_kind": exc.kind}
             except LimitExceeded as exc:
                 keep(step_n, "plan_test")
                 return attach_stopped(_stopped(ctx, step_n, exc, tool="plan_test", args=probe)), None

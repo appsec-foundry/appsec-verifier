@@ -267,6 +267,36 @@ def unmarked_controls(plan, marker: str, test_resources=()) -> list[str]:
             if not any(marker in v for v in _strings(value) if isinstance(v, str))]
 
 
+def template_problems(plan, marker: str, test_resources=(), cwe: str = "") -> list[str]:
+    """What the controls of a templated injection plan (expression, SQL, LDAP, JavaScript predicate) cannot be
+    generated from, as the generators say it, and, on a write, that neither the path, the fixed values nor any
+    template carries the finding marker, which every generated control keeps (VER-011, VER-014). Told with the
+    plan's other refusals, so one revision fixes them all; nothing is generated or sent here. A command-injection
+    write gets its marker from the Verifier, so it is not named there."""
+    from .experiments import expression_controls, js_controls, ldap_controls, sql_controls
+
+    forms = [("expression_template", expression_controls), ("js_predicate_template", js_controls),
+             ("predicate_template", ldap_controls)]
+    if not plan.get("predicate_template"):
+        forms.append(("sql_template", sql_controls))
+    problems, templates = [], [plan[key] for key, _ in forms if plan.get(key)]
+    for key, generate in forms:
+        if plan.get(key):
+            try:
+                generate(plan)
+            except ValueError as exc:
+                problems.append(str(exc))
+            except (KeyError, TypeError, IndexError):
+                pass        # what else is missing is named by the check that needs it
+    if (marker and templates and cwe != "CWE-78" and plan.get("method", "GET") not in SAFE_METHODS
+            and not any(r.get("method", "GET") == plan.get("method") for r in test_resources)
+            and not any(marker in v for v in (plan.get("path") or "", *_strings(plan.get("fixed") or {}),
+                                              *_strings(templates)) if isinstance(v, str))):
+        problems.append(f"on a write every control must carry the finding marker {marker} (VER-014): put it in a "
+                        "fixed field of the request, or in the template outside the placeholder")
+    return problems
+
+
 def _decoded(value: str) -> str:
     for _ in range(3):
         plain = unquote(value)
@@ -443,8 +473,11 @@ class AgentTools:
                        "This finding's CWE has no generated controls through this input; omit fixed"))
             elif plan.get("input_name") in (plan["fixed"].get(plan.get("input_location")) or {}):
                 problems.append("fixed must not set the injected input; the generated controls supply it")
-        if problems:
-            raise ToolError("; ".join(problems))
+        templated = self.template_problems(plan)
+        if problems or any("finding marker" not in p for p in templated):
+            # With another refusal, the template's and the marker's are named too; alone, the marker is named after
+            # the controls are generated, with the controls that lack it.
+            raise ToolError("; ".join(dict.fromkeys(problems + templated)))
         from .experiments import (
             callback_controls,
             error_controls,
@@ -866,6 +899,12 @@ class AgentTools:
             **({"second_marker": plan["second_marker"]} if plan.get("second_marker") else {}),
             **({"note": "; ".join(notes)} if notes else {}),
         }
+
+    def template_problems(self, plan) -> list[str]:
+        """template_problems for this finding's marker, test resources and CWE."""
+        part = (getattr(self.ctx, "marker", None) or ("",))[0]
+        resources = [r for r in self.ctx.scope.get("test_resources", []) if r.get("finding_id") == self.ctx.plan.id]
+        return template_problems(plan, part, resources, getattr(self.ctx.plan, "cwe", "") or "")
 
     def _observing_problem(self, plan) -> str | None:
         """VER-011: why a plan's observing GET is not one the Verifier may send after each control, or None. It
