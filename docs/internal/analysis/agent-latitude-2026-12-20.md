@@ -4,6 +4,8 @@ A running handover, updated during the work so a fresh session can continue. New
 
 ## Goal
 
+Priority, set by the maintainer on 2026-12-21: getting injection to verify cleanly is the absolute focus. Work on other classes (stored XSS, access control) waits until injection is settled, unless the maintainer says otherwise.
+
 The maintainer wants the test agent to get the test and decision room it needs, instead of fixing one refusing rule per run. Before proposing a requirement, count from published runs which rules refused which steps, whether they concern reads, writes, pages or plans, and whether the agent gave up afterwards. Then propose one principle (a change to VER-008 and VER-047, possibly VER-009) instead of single exceptions.
 
 ## State
