@@ -1783,6 +1783,7 @@ class AgentTools:
             kwargs["json"] = json
         if form is not None:
             kwargs["data"] = form
+        self.ctx.request_attempted = True       # it may reach the target even without an answer (Controller.observe)
         # Not followed: the agent sees the redirect itself (VER-012) and sends any next hop as its own request.
         return self.ctx.http.request(method, url, headers, purpose="target", follow_redirects=False, **kwargs)
 

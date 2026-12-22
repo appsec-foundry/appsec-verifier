@@ -640,6 +640,8 @@ class Controller:
         if self._own_record:
             # VER-008, VER-014: sent, whatever comes back; a derivation alone, such as one with a wrong prefix, uses
             # nothing up, so the agent can still derive the right path.
+            self._own_used_before = getattr(self.ctx, "own_record_used", False)
+            self.ctx.request_attempted = False      # set by AgentTools._send
             self._own_sent = self.ctx.own_record_used = True
 
     def refuse(self, name=None, error=None):
@@ -656,6 +658,10 @@ class Controller:
             self.own_records.append(self._own_record)   # answered: sent, whatever the status (VER-014)
             if self._own_origin:
                 result["derived"] = self._own_origin    # VER-008: the result shows where the write came from
+        if self._own_record and result.get("error") and not getattr(self.ctx, "request_attempted", False):
+            # VER-008: the tool refused the request before anything went out, such as a write as a privileged account
+            # (VER-041); it created nothing, so the corrected request may still be sent.
+            self._own_sent, self.ctx.own_record_used = False, self._own_used_before
         self._preparing = self._own_record = None
         # An answered target request is an observation even when HTTP reports an error. It may show a
         # missing runtime prerequisite; it never proves or disproves the finding by itself.

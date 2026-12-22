@@ -6,6 +6,7 @@ import json
 import sqlite3
 from dataclasses import replace
 
+import httpx
 import pytest
 from test_agent_probe import ScriptedPlanner
 from test_agent_tools import Resp, _ctx
@@ -1337,6 +1338,52 @@ def test_a_derivation_that_is_not_sent_leaves_the_own_record_open(tmp_path, cls,
         c.before("http_request", {**NOTE, "role": "customer-a", "path": "/notes"})
     with pytest.raises(ToolError, match="not the finding's evidence"):
         derive(ctx, "/other", method="POST")
+
+
+def _act(c, tools, args):
+    """One request as the loop runs it: the controller, the tool, and what the controller sees of the result."""
+    try:
+        c.before("http_request", args)
+        result = tools.call("http_request", args)
+    except ToolError as exc:
+        result = {"error": str(exc), "error_kind": exc.kind}
+    c.observe("http_request", args, result)
+    return result
+
+
+@pytest.mark.parametrize("refused, message", [
+    ({"role": "admin-1"}, "only reads"),                                # T-077, run 51060017535 (VER-041)
+    ({"form": {"text": "harmless"}}, "choose one body format"),
+])
+def test_a_create_the_tool_refuses_leaves_the_own_record_open(tmp_path, refused, message):
+    """VER-008: the controller admits the create and the tool then refuses it, so nothing reached the target. The
+    corrected create is still derived and sent, and it is the only one."""
+    sent = []
+    ctx = _checkout(stored(tmp_path, lambda method, url, *a, **k: sent.append((method, url)) or Resp(201)), tmp_path,
+                    {"server.ts": "app.post('/api/notes', create)\n"})
+    ctx.identities = [{"role": "admin-1", "privileged": True}]
+    c, tools = Controller(ctx), AgentTools(ctx)
+    assert message in _act(c, tools, {**NOTE, **refused})["error"]
+    assert not sent and not c.own_records and not ctx.own_record_used
+    assert _act(c, tools, dict(NOTE))["status"] == 201
+    assert len(sent) == 1 and len(c.own_records) == 1
+    assert "created once" in _act(c, tools, {**NOTE, "json": {"text": "harmless again"}})["error"]
+    assert len(sent) == 1
+
+
+def test_a_create_without_an_answer_uses_up_the_own_record(tmp_path):
+    """VER-014: a request that failed on the way may have reached the target, so no second create follows."""
+    sent = []
+
+    def lost(method, url, *a, **k):
+        sent.append(url)
+        raise httpx.ReadTimeout("no answer")
+
+    ctx = _checkout(stored(tmp_path, lost), tmp_path, {"server.ts": "app.post('/api/notes', create)\n"})
+    c, tools = Controller(ctx), AgentTools(ctx)
+    assert "request failed" in _act(c, tools, dict(NOTE))["error"]
+    assert "created once" in _act(c, tools, {**NOTE, "json": {"text": "harmless again"}})["error"]
+    assert len(sent) == 1
 
 
 def test_a_write_is_not_derived_in_safe_mode_for_another_class_or_without_a_checkout(tmp_path):
