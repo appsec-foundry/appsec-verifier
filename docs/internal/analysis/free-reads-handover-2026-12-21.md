@@ -75,7 +75,9 @@ Workflow run 51060017535, `juice-shop-verify-browser`, Verifier `main` at `83a31
 - Missing test data or no field for the marker: T-115 (no order), T-114 (no colliding address), T-116, T-124. No proof form or capability: T-058 and T-113 (DELETE), T-034 (multipart upload), T-097 (null byte in the path), T-064. T-094 names the route T-111 confirmed. T-049 and T-121 repeated a request and were stopped.
 - T-041 evaluated an expression in the profile page. T-014 and T-051 concern the same handler, so their missing verdict comes from the test and not from the target.
 
-Recommended next, not decided: (1) the T-077 defect. (2) The variant check of T-014 and the mounted prefix of T-096 and T-101. (3) With a requirement first: the owner anchor by account id (T-003) and a comparison for answers that change between requests (T-122, T-123). To measure, run only the findings concerned.
+Done on 2026-12-22 at the maintainer's request, directly on `main`: the T-077 defect (`2e1d1a2`), suite 3431 passed, 14 skipped, `ruff` clean, not measured. Not merged: the last commit of `claude/adoring-planck-8fyi7p` (`db91f3b`), a clearer refusal where a change is sent before the owner's read, with the improvement-log entries on pull request 51.
+
+Recommended next, not decided: (1) that commit. (2) The variant check of T-014 and the mounted prefix of T-096 and T-101. (3) With a requirement first: the owner anchor by account id (T-003) and a comparison for answers that change between requests (T-122, T-123). To measure, run only the findings concerned.
 
 ## State
 
