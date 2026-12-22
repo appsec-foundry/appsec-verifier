@@ -126,7 +126,7 @@ class SourceReader:
             raise SourceAccessError(f"a content search needs {_SEARCH_TEXT[0]} to {_SEARCH_TEXT[1]} characters")
         needle = text.lower()
         every_file = self._masking_may_add(needle)
-        matches, more, scanned, read = [], {}, 0, 0
+        matches, more = [], {}
 
         def done(stopped):
             out = {"text": text, "matches": matches, "truncated": stopped or bool(more)}
@@ -146,12 +146,35 @@ class SourceReader:
                 out["more_files"] = entries[:file_limit]
             return out
 
+        stopped: list[bool] = []
+        for rel, decoded in self.texts(stopped):
+            unshown = 0
+            if not every_file and needle not in decoded.lower():
+                continue        # masking every file is most of a search's time
+            clean = model_data(decoded, self.sessions)
+            for number, line in enumerate(clean.splitlines(), 1):
+                if needle in line.lower():
+                    if len(matches) < limit:
+                        matches.append({"path": rel, "line": number, "text": line.strip()[:_SEARCH_LINE_CAP]})
+                    else:
+                        unshown += 1
+            if unshown:
+                more[rel] = unshown
+        return done(bool(stopped))
+
+    def texts(self, stopped: list | None = None):
+        """(path, text) of every file a content search reads, in its order and under its exclusions and bounds;
+        `stopped` gets an entry where a bound ended the walk. The texts are not masked: they are for checks in code
+        (VER-008), and the caller sends none of them to the model."""
+        scanned = read = 0
+        stopped = [] if stopped is None else stopped
         for dirpath, dirnames, filenames in os.walk(self.root):   # followlinks=False: a symlinked dir is not entered
             dirnames[:] = sorted(d for d in dirnames if d.lower() not in _PRUNE_DIRS)
             for name in sorted(filenames):
                 scanned += 1
                 if scanned > _FIND_SCAN_CAP:
-                    return done(True)
+                    stopped.append(True)
+                    return
                 path = Path(dirpath) / name
                 if _holds_secrets(path.relative_to(self.root)):
                     continue
@@ -163,7 +186,8 @@ class SourceReader:
                     if resolved.stat().st_size > MAX_SOURCE_BYTES:
                         continue
                     if read + resolved.stat().st_size > _SEARCH_READ_CAP:
-                        return done(True)
+                        stopped.append(True)
+                        return
                     with resolved.open("rb") as stream:
                         data = stream.read(MAX_SOURCE_BYTES + 1)
                 except (OSError, ValueError):
@@ -171,20 +195,7 @@ class SourceReader:
                 read += len(data)
                 if len(data) > MAX_SOURCE_BYTES or b"\x00" in data[:8192]:   # grown since stat, or binary
                     continue
-                unshown = 0
-                decoded = data.decode("utf-8", errors="replace")
-                if not every_file and needle not in decoded.lower():
-                    continue        # masking every file is most of a search's time
-                clean = model_data(decoded, self.sessions)
-                for number, line in enumerate(clean.splitlines(), 1):
-                    if needle in line.lower():
-                        if len(matches) < limit:
-                            matches.append({"path": str(rel), "line": number, "text": line.strip()[:_SEARCH_LINE_CAP]})
-                        else:
-                            unshown += 1
-                if unshown:
-                    more[str(rel)] = unshown
-        return done(False)
+                yield str(rel), data.decode("utf-8", errors="replace")
 
     def _masking_may_add(self, needle: str) -> bool:
         """Whether masking could put `needle` (lower case) into a file whose own text lacks it. Masking replaces a

@@ -389,12 +389,22 @@ class AgentTools:
 
     def derive_request(self, **args):
         """Record a supported request derived from this finding's evidence (VER-008, VER-043)."""
-        from .derivation import derive
+        from .derivation import derive, derive_for_write, finding_resource
 
         try:
             return derive(self.ctx, **args)
         except ValueError as exc:
-            raise ToolError(str(exc)) from exc
+            # VER-008: the own-record write named here is taken from its declaration in the source, whatever step was
+            # cited. Not a request on the finding's own resource: the right step makes that a request a plan may
+            # use, which an own-record write is not.
+            try:
+                request = None if finding_resource(self.ctx, args["path"]) else derive_for_write(
+                    self.ctx, method=args["method"], path=args["path"], inputs=args["inputs"])
+            except ValueError:
+                request = None
+            if request is None:
+                raise ToolError(str(exc)) from exc
+            return {"accepted": True, "request": request}
 
     def plan_test(self, **plan) -> dict:
         # The variant schema (verification-context) and the derivation code both say "query" for a URL query

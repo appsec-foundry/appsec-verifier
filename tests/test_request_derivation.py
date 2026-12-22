@@ -1188,3 +1188,143 @@ def test_a_redirect_on_a_read_the_finding_does_not_name_confirms_nothing(tmp_pat
     assert (result.verdict == "confirmed") is confirmed, result.rationale
     assert bool(step["args"].get("prerequisite")) is not confirmed
     assert ("proof_ready" in step["result"]) is confirmed
+
+
+NOTE = {"method": "POST", "path": "/api/notes", "json": {"text": "harmless <b>x</b>"}}
+
+
+def _checkout(ctx, tmp_path, files):
+    for name, text in files.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text)
+    ctx.source = SourceReader(tmp_path)
+    return ctx
+
+
+@pytest.mark.parametrize("files, declared", [
+    ({"server.ts": "import x from 'x'\napp.post('/api/notes', verify, create)\n"}, "server.ts:2"),
+    ({"app.js": "const notes = require('./routes/notes')\napp.use('/api/notes', auth, notes)\n",        # Express
+      "routes/notes.js": "router.get('/', list)\nrouter.post('/', create)\n"}, "routes/notes.js:2"),
+    ({"app.js": "app.use('/api', require('./api'))\n",                                          # mounted twice
+      "api/index.js": "import { notes } from './notes'\nrouter.use('/notes', notes)\n",
+      "api/notes.js": "router.post('/', create)\n"}, "api/notes.js:1"),
+    ({"app.js": "const api = express.Router()\napi.post('/notes', create)\napp.use('/api', api)\n"}, "app.js:2"),
+    ({"shop/main.py": "from shop.views import bp\napp.register_blueprint(bp, url_prefix='/api')\n",     # Flask
+      "shop/views.py": "@bp.route('/notes', methods=['POST'])\ndef add(): ...\n"}, "shop/views.py:1"),
+    ({"views.py": "bp = Blueprint('n', __name__, url_prefix='/api')\n\n@bp.post('/notes')\ndef add(): ...\n"},
+     "views.py:3"),
+    ({"main.py": "from .routers import notes\napp.include_router(notes.router, prefix='/api')\n",       # FastAPI
+      "routers/notes.py": "@router.post('/notes')\ndef add(): ...\n"}, "routers/notes.py:1"),
+    ({"site/urls.py": "urlpatterns = [path('api/', include('notes.urls'))]\n",                          # Django
+      "notes/urls.py": "urlpatterns = [\n    path('notes', views.notes),\n]\n"}, "notes/urls.py:2"),
+    ({"Notes.java": '@RequestMapping("/api/notes")\npublic class Notes {\n    @GetMapping\n    List all() {}\n'
+                    "    @PostMapping\n    Note add() {}\n}\n"}, "Notes.java:5"),                       # Spring
+    ({"Notes.cs": '[Route("api/notes")]\npublic class Notes {\n    [HttpPost]\n    public IActionResult Add() {}\n}\n'},
+     "Notes.cs:3"),                                                                                     # ASP.NET
+    ({"main.go": 'api := r.Group("/api")\napi.POST("/notes", add)\n'}, "main.go:2"),                    # Gin
+])
+def test_the_write_the_agent_sends_is_derived_from_its_declaration_in_any_framework(tmp_path, files, declared):
+    """VER-008, as T-027 and T-028 needed: the agent sends the POST that stores its payload without reading and
+    citing the file that declares it. The Verifier takes it from the declaration, also below a prefix or a mount in
+    another file; it is sent once, and its result shows where it came from."""
+    ctx = _checkout(stored(tmp_path), tmp_path, files)
+    c = Controller(ctx)
+    c.before("http_request", NOTE)
+    (request,) = ctx.derived_requests
+    assert request["own_record"] and f"{request['source_file']}:{request['source_line']}" == declared
+    result = {"status": 201}
+    c.observe("http_request", NOTE, result)
+    assert result["derived"].startswith(f"{declared} declares it") and len(c.own_records) == 1
+    with pytest.raises(ToolError, match="created once"):
+        c.before("http_request", {**NOTE, "json": {"text": "harmless again"}})
+
+
+@pytest.mark.parametrize("files", [
+    {"server.ts": "app.get('/api/notes', list)\napp.put('/api/notes', replace)\n"},                  # no POST
+    {"server.ts": "app.post('/api/:kind', create)\n"},                                               # a placeholder
+    {"app.js": "const notes = require('./notes')\napp.use('/v2', notes)\n",                          # another mount
+     "notes.js": "router.post('/notes', create)\n"},
+    {"app.js": "const notes = require('../../notes')\napp.use('/api', notes)\n"},   # leaves the checkout
+    {"Notes.java": '@RequestMapping("/api/notes")\npublic class Notes {\n    @GetMapping\n    List all() {}\n}\n'},
+    {"app.js": "app.use('/api', a)\n", "a.js": "router.post('/notes', create)\n"},                   # nothing imports a
+])
+def test_a_write_the_source_does_not_declare_stays_refused(tmp_path, files):
+    ctx = _checkout(stored(tmp_path), tmp_path, files)
+    with pytest.raises(ToolError, match="no matching route"):
+        Controller(ctx).before("http_request", NOTE)
+    assert not getattr(ctx, "derived_requests", [])
+
+
+@pytest.mark.parametrize("change, message", [
+    ({"json": {"text": "no marker"}}, "must carry harmless"),                                        # VER-014
+    ({"path": "/api/notes/7"}, "no matching route"),                                                 # a record
+    ({"method": "PUT"}, "no matching route"),
+    ({"role": "customer-a", "json": {"text": "harmless", "password": "x"}}, "field the sign-in uses"),
+    ({"role": "customer-a", "json": {"text": "harmless", "user": {"Email": "x"}}}, "field the sign-in uses"),
+])
+def test_a_write_that_may_not_be_sent_is_not_derived_and_leaves_the_own_record_open(tmp_path, change, message):
+    """Refused cases: they use up nothing, so the corrected write is still sent."""
+    ctx = _checkout(stored(tmp_path), tmp_path, {"s.ts": "app.post('/api/notes', add)\napp.put('/api/notes', put)\n"})
+    c = Controller(ctx)
+    with pytest.raises(ToolError, match=message):
+        c.before("http_request", {**NOTE, **change})
+    assert not getattr(ctx, "derived_requests", [])
+    c.before("http_request", NOTE)
+
+
+def test_a_write_is_not_derived_in_safe_mode_for_another_class_or_without_a_checkout(tmp_path):
+    files = {"s.ts": "app.post('/api/notes', add)\n"}
+    with pytest.raises(ToolError, match="safe/read-only mode"):
+        Controller(_checkout(stored(tmp_path, safe=True), tmp_path, files)).before("http_request", NOTE)
+    for cls, cwe in (("open-redirect", "CWE-601"), ("access-control", "CWE-639"), ("xss", "CWE-538")):
+        with pytest.raises(ToolError, match="no matching route"):
+            Controller(_checkout(stored(tmp_path, cls=cls, cwe=cwe), tmp_path, files)).before("http_request", NOTE)
+    ctx = _checkout(stored(tmp_path), tmp_path, files)
+    ctx.source = None
+    with pytest.raises(ToolError, match="no matching route"):
+        Controller(ctx).before("http_request", NOTE)
+
+
+def test_the_own_write_changes_no_sign_in_field_however_it_was_derived(tmp_path):
+    """VER-008: a write sent as a signed-in identity may change that account, so a field its login uses is refused,
+    also where the agent evidenced the request itself. A CSRF token guards the request and is no such field, and
+    creating a user, which needs a password, is sent without a role."""
+    def ready():
+        ctx = stored(tmp_path)
+        ctx.identities = [{"role": "customer-a", "auth": {"username_field": "nick", "password_field": "pin"}}]
+        source(ctx, "app.post('/account', save)", path="server.ts")
+        derive(ctx, "/account", method="POST")
+        return Controller(ctx)
+
+    write = {"method": "POST", "path": "/account", "role": "customer-a"}
+    for field in ("nick", "PIN", "new_password", "email"):
+        with pytest.raises(ToolError, match="field the sign-in uses"):
+            ready().before("http_request", {**write, "form": {"bio": "harmless", field: "x"}})
+    ready().before("http_request", {**write, "form": {"bio": "harmless", "csrf_token": "t"}})
+    ready().before("http_request", {"method": "POST", "path": "/account",
+                                    "json": {"email": "harmless@example.com", "password": "x"}})
+
+
+def test_a_derivation_whose_step_does_not_show_the_own_write_takes_it_from_the_source(tmp_path):
+    """T-027, T-028: the agent cites the client file or a search. The own-record POST is taken from its declaration;
+    a request on the finding's own resource and an undeclared query input keep the refusal, which names the step to
+    cite."""
+    files = {"server.ts": "app.post('/api/notes', add)\napp.post('/about', save)\n"}
+    fields = [{"location": "json", "name": "text"}]
+    ctx = _checkout(stored(tmp_path), tmp_path, files)
+    source(ctx, "ngOnInit () {}", path="frontend/about.component.ts")
+    request = derive(ctx, "/api/notes", method="POST", inputs=fields)["request"]
+    assert request["own_record"] and request["source_file"] == "server.ts" and request["inputs"] == fields
+    for path, inputs in (("/about", []), ("/api/notes", [{"location": "query", "name": "next"}])):
+        ctx = _checkout(stored(tmp_path), tmp_path, files)
+        source(ctx, "ngOnInit () {}", path="frontend/about.component.ts")
+        with pytest.raises(ToolError, match="lack recorded evidence"):
+            derive(ctx, path, method="POST", inputs=inputs)
+        assert not getattr(ctx, "derived_requests", [])
+
+
+def test_a_target_below_a_base_path_finds_the_declaration_without_it(tmp_path):
+    ctx = _checkout(stored(tmp_path), tmp_path, {"server.ts": "app.post('/api/notes', add)\n"})
+    ctx.target_base += "/shop"
+    Controller(ctx).before("http_request", NOTE)
+    assert ctx.derived_requests[0]["source_file"] == "server.ts"

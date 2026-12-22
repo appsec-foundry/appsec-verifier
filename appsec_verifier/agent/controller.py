@@ -24,8 +24,9 @@ with scripts that send no write: at most READ_ALLOWANCE different ones per
 finding, of which a privileged identity sends at most three. It is marked in the
 recorded arguments, so no plan and no proof uses it (VER-008, VER-047). For a finding whose weakness
 shows where stored data is rendered or evaluated, one derived POST may create the
-test's own record although another file declares it; it is sent once and is no
-route of the finding (VER-008), unless an injection plan names an observing GET:
+test's own record although another file declares it; the Verifier derives it from
+the source checkout itself where the agent sends it, it is sent once, changes no
+field the sign-in uses and is no route of the finding (VER-008), unless an injection plan names an observing GET:
 then that write may carry the plan's controls into a field of the test
 identity's own account that the sign-in does not use, and the Verifier's GET after
 each control needs no route of the finding (VER-011).
@@ -40,7 +41,7 @@ from urllib.parse import parse_qsl, unquote, urlsplit
 from ..limits import LimitExceeded, execution_deadline
 from ..tools.http import SAFE_METHODS, same_origin
 from ..verification_context import path_values, planned_route, record_segment, record_segments
-from .derivation import derive_for_plan, own_record_request, refused_write, request_hint
+from .derivation import derive_for_plan, derive_for_write, own_record_request, refused_write, request_hint
 from .experiments import (
     EXPOSURE_CWES,
     body_id,
@@ -88,6 +89,17 @@ def _failure_key(name, kind: str, error) -> tuple:
 _SIGN_IN = re.compile(r"(?i)pass|pwd|secret|token|e-?mail|login|otp|totp|mfa|credential")
 
 
+# A field of that kind that guards the request itself and changes no account: a CSRF token, a CAPTCHA answer.
+_REQUEST_GUARD = re.compile(r"(?i)csrf|xsrf|authenticity|verification_?token|captcha|nonce")
+
+
+def _field_names(value) -> list[str]:
+    """Every object key of a request body, nested ones included."""
+    if isinstance(value, dict):
+        return [str(k) for k in value] + [n for v in value.values() for n in _field_names(v)]
+    return [n for v in value for n in _field_names(v)] if isinstance(value, (list, tuple)) else []
+
+
 def sign_in_fields(identities) -> set[str]:
     """VER-008: the field names the run's form logins use, in lower case, as the login named or resolved them."""
     fields = set()
@@ -113,6 +125,7 @@ class Controller:
         self.prerequisites = []  # reads beyond the requests the finding names (VER-008, VER-047)
         self._privileged_reads = set()  # those a privileged identity sent
         self.own_records = []  # the request that created the test's own record, declared outside its file (VER-008)
+        self._own_origin = None  # where the Verifier derived it from, if it did
         self._own_record = None  # that request while the action before() last allowed is answered (observe)
         self._counted = None  # the repetition key the last before() call charged
         self._preparing = None  # the preparation route of the action before() last allowed
@@ -253,6 +266,35 @@ class Controller:
         except ValueError as exc:
             raise ToolError(f"{exc} (VER-008)") from exc
 
+    def _own_write_fields(self, args) -> None:
+        """VER-008: the write that creates the test's own record, sent as a signed-in identity, may also be the one
+        that changes that identity's account, which its path does not tell. So it carries no field the sign-in uses,
+        and the test identity keeps its login. Without an identity there is no account to change: creating a user,
+        which needs an e-mail address and a password, is sent that way."""
+        if not args.get("role"):
+            return
+        used = sign_in_fields(self.ctx.identities)
+        names = [n for k in ("params", "json", "form") for n in _field_names(args.get(k))]
+        names += [k for k, _ in parse_qsl(urlsplit(args.get("path", "")).query, keep_blank_values=True)]
+        refused = [n for n in names if n.lower() in used or _SIGN_IN.search(n) and not _REQUEST_GUARD.search(n)]
+        if refused:
+            raise ToolError(f"{refused[0]!r} looks like a field the sign-in uses, and as {args['role']} this write may "
+                            "change that account: leave the field out, or send the request without role if it creates "
+                            "a new account or record (VER-008)")
+
+    def _derive_for_write(self, name, args, method, path) -> bool:
+        """VER-008: whether the write the agent sends, not derived yet, is now derived by the Verifier from its source
+        declaration (derivation.derive_for_write). Its own refusals come first (no marker, a sign-in field), so a
+        write that would not be sent does not use up the finding's one own record."""
+        if name != "http_request" or method != "POST" or not own_record_request(self.ctx, method, self._resolved(path)):
+            return False
+        self._write_allowed(path, args, [])
+        self._own_write_fields(args)
+        try:
+            return derive_for_write(self.ctx, method=method, path=path) is not None
+        except ValueError as exc:
+            raise ToolError(f"{exc} (VER-008)") from exc
+
     def _target(self, name, args, experiment=False):
         path = args.get("path", "/")
         method = args.get("method", "GET").upper()
@@ -310,8 +352,9 @@ class Controller:
                                 f"allow it in this run; "
                                 f"{refused_write(self.ctx, method, route_path.split('?', 1)[0] or '/')}. "
                                 f"Requests this finding may send: {_route_list(routes)}")
-            if self._derive_for_plan(name, args, method, route_path):
-                matching = [r for r in self._routes(change) if r["method"] == method and r.get("for_plan")
+            if (self._derive_for_plan(name, args, method, route_path)
+                    or not experiment and self._derive_for_write(name, args, method, route_path)):
+                matching = [r for r in self._routes(change) if r["method"] == method and r.get("resolved_for")
                             and self._matches(r["path"], route_path)]
         if not matching:
             routes = self._routes(change)
@@ -345,6 +388,8 @@ class Controller:
                                 "controls in it only with observe_path, the GET that shows what it stored (VER-011)")
             if self.own_records:
                 raise ToolError("the finding's own test record is created once (VER-008)")
+            self._own_write_fields(args)
+            self._own_origin = next((r["reason"] for r in matching if r.get("resolved_for")), None)
             self._own_record = f"{method} {urlsplit(route_path).path}, declared in {matching[0].get('source_file')}"
         if name != "plan_test" and all(r.get("derived") for r in matching) and not self._created(change, path):
             # The GET on a change's path counts for the write proof only on the record the owner created
@@ -577,6 +622,8 @@ class Controller:
             self.deviations.append(self._preparing)
         if self._own_record and type(result.get("status")) is int:
             self.own_records.append(self._own_record)   # answered: sent, whatever the status (VER-014)
+            if self._own_origin:
+                result["derived"] = self._own_origin    # VER-008: the result shows where the write came from
         self._preparing = self._own_record = None
         # An answered target request is an observation even when HTTP reports an error. It may show a
         # missing runtime prerequisite; it never proves or disproves the finding by itself.

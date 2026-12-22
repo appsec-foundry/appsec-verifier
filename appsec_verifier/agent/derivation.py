@@ -27,10 +27,11 @@ record, for a finding whose weakness shows where stored data is rendered or
 evaluated (`own_record_request`); it may name body fields its declaration does not show, such as
 the record model's. It anchors nothing and backs no test plan, except an injection plan
 with an observing GET, which may carry its controls in it (VER-011); the file that declares it
-may also register the finding's handlers. A plan that names such a POST before it is derived gets it derived by
-the Verifier from a file of the checkout that declares it (`derive_for_plan`), by the same declaration rule and
-without prefixes. A derivation refused because the cited file shows no such request names
-the file that registers it for a handler of the cited file, found by the rule of `source_registrations`. No
+may also register the finding's handlers. A plan that names such a POST before it is derived, a write the agent sends
+and a derivation whose cited step does not show it get it derived by the Verifier from a file of the checkout that
+declares it (`derive_for_plan`, `derive_for_write`), by the same declaration rule, also below a prefix of that file or
+a mount that another file gives it (`_declaring`). A derivation refused because the cited file shows no such request
+names the file that registers it for a handler of the cited file, found by the rule of `source_registrations`. No
 request is sent here.
 """
 
@@ -129,7 +130,22 @@ _HASH_MARKERS = ("useHash: true", "withHashLocation(", "createWebHashHistory(", 
 OWN_RECORD_CLASSES = ("xss", "injection")
 MAX_REGISTERED = 4   # routes resolved from the source before the agent starts, within MAX_DERIVED
 _ROUTES_PER_TEXT = 1000   # registrations examined per text; a whole file is at most 1 MiB (source_reader)
-_SEARCH_FILES = 12   # files read to find the declaration of a plan's write (derive_for_plan)
+# Files that declare no route, though their text may show one: documents, data, styles, built scripts.
+_NO_CODE = (".md", ".rst", ".adoc", ".txt", ".json", ".lock", ".csv", ".log", ".css", ".svg", ".map", ".min.js")
+_MOUNT_DEPTH = 3     # routers mounted in one another that _declaring follows
+_MOUNT_FILES = 40    # files _declaring reads for them
+# A router another file or line defines, given a route prefix: Express `app.use('/x', router)`, FastAPI
+# `include_router(notes.router, prefix='/x')`, Flask `register_blueprint(bp, url_prefix='/x')`, Django
+# `path('x/', include('pkg.urls'))`.
+_USE_MOUNT = re.compile(rf"""\.use\(\s*(['"])(?P<route>{_ROUTE_TEXT})\1\s*,(?P<handlers>[^;\n]{{1,400}})""", re.X)
+_ARG_MOUNT = re.compile(rf"""\b(?:include_router|register_blueprint)\(\s*(?P<handlers>[\w.]+)\s*,[^()]{{0,400}}?
+                            prefix\s*=\s*(['"])(?P<route>{_ROUTE_TEXT})\2""", re.X)
+_DJANGO_MOUNT = re.compile(rf"""(?<![.\w])(?:re_)?path\(\s*(['"])(?P<route>{_ROUTE_TEXT})\1\s*,
+                               \s*include\(\s*\(?\s*(['"])(?P<module>[\w.]+)\3""", re.X)
+_REQUIRE = re.compile(r"""\brequire\(\s*['"](\.[^'"\s]{1,200})['"]""")
+_MODULE_SUFFIXES = ("", ".ts", ".js", ".mjs", ".cjs", ".py", "/index.ts", "/index.js", "/__init__.py")
+# A POST annotation without a route of its own, which answers at its class's prefix.
+_BARE_POST = re.compile(r"""@PostMapping\b(?!\s*\([^)]*['"])|\[HttpPost(?:\(\s*\))?\]""")
 
 
 def resolve(ctx, path):
@@ -877,37 +893,174 @@ def _admissible(ctx, method, url):
                              + refused_write(ctx, method, urlsplit(url).path or "/"))
 
 
+def _imported_module(file, text, name) -> str | None:
+    """The repository path, usually without suffix, of the module `text` of `file` imports as `name`; None where no
+    literal import inside the repository binds it."""
+    parent = PurePosixPath(file).parent
+    specs = [m[4] for m in _ALIAS_IMPORT.finditer(text) if name in (m[1], m[2], m[3])]
+    specs += [m[3] for m in _NAMED_IMPORT.finditer(text)
+              if name in (re.split(r"\s+as\s+|\s*:\s*", e.strip())[-1] for e in (m[1] or m[2]).split(","))]
+    for spec in specs:
+        target = posixpath.normpath(str(parent / spec))
+        if target != ".." and not target.startswith(("../", "/")):
+            return target
+    return None
+
+
+def _python_modules(file, text, name) -> list[str]:
+    """The same for a Python import: the module `name` is, or the one it is taken from."""
+    found = [module for m in _PY_IMPORT_AS.finditer(text) if m[2] == name
+             and (module := _py_module(file, m[1])) is not None]
+    for m in _PY_FROM.finditer(text):
+        module = _py_module(file, m[1])
+        for original, local in _py_names(m[2] or m[3]) if module is not None else []:
+            if local == name:
+                found += [posixpath.normpath(f"{module}/{original}"), module]
+    return found
+
+
+def _mounts(file, text) -> list[tuple[str, list[str]]]:
+    """(prefix, modules) of the routers `text` of `file` mounts below a literal prefix: the repository paths, without
+    suffix, that may define the router; `file` itself where no import binds its name."""
+    found = []
+    for m in [*_USE_MOUNT.finditer(text), *_ARG_MOUNT.finditer(text)][:_ROUTES_PER_TEXT]:
+        parent = PurePosixPath(file).parent
+        modules = [target for spec in _REQUIRE.findall(m["handlers"])
+                   if not (target := posixpath.normpath(str(parent / spec))).startswith(("..", "/"))]
+        for name in dict.fromkeys(part.split(".")[0] for part in re.findall(r"[A-Za-z_][\w.]*", m["handlers"])):
+            imported = _imported_module(file, text, name)
+            modules += [imported] if imported else _python_modules(file, text, name)
+        found.append((m["route"], modules or [file]))
+    found += [(m["route"], [m["module"].replace(".", "/")]) for m in _DJANGO_MOUNT.finditer(text)]
+    return found
+
+
+def _posts(line, number) -> list[str]:
+    """The route literals a source line declares for POST: a declaration that names it, a routing function that
+    names no method and so answers any (Django path(), Go HandleFunc), or a POST annotation without a route."""
+    m = _DECLARATION.search(line)
+    if m and m["routing"] and m["routing"] != ".route" \
+            and not _METHOD_ARG.search(line[m.end():]) and "include(" not in line:
+        return [m["route"]]
+    if _BARE_POST.search(line):
+        return ["/"]
+    return [d["literal"] for d in _declarations(line, number) if d["method"] == "POST"]
+
+
 def _declaring(ctx, method, url) -> dict | None:
-    """The first declaration of the checkout, by file and line, of a `method` request to `url` with no placeholder:
-    a line holding the URL's path literally that the declaration rule of derive() reads as that request. No prefix
-    or mount is joined, so a route declared below one is not found. Candidate files come from the source reader's
-    search, under its confinement and bounds; None where none declares it."""
+    """The declaration of the checkout, by file and line, of a POST to `url` with no placeholder, by the declaration
+    rule of derive(). First a line that holds the path literally; then, for a path below a prefix, a declaration
+    joined to a prefix above it in its file (_prefixes) or to the mounts through which other files reach its file
+    (_mounts), followed from the files that hold a leading part of the path as a literal. Files come from the source
+    reader, under its confinement and bounds; None where none declares it. The answer for a URL is kept for the
+    finding."""
     reader = getattr(ctx, "source", None)
-    literal = urlsplit(url).path.rstrip("/") or "/"
-    if reader is None or len(literal) < 3:
+    base = urlsplit(ctx.target_base).path.rstrip("/")
+    path = urlsplit(url).path
+    literal = path.removeprefix(base).rstrip("/") or "/"
+    if reader is None or method != "POST" or len(literal) < 3:
         return None
+    known = getattr(ctx, "declaring", None)
+    if known is None:
+        known = ctx.declaring = {}
+    if literal not in known:
+        known[literal] = _search_declaration(ctx, reader, literal, url)
+    return known[literal]
+
+
+def _search_declaration(ctx, reader, literal, url) -> dict | None:
     from .source_reader import SourceAccessError
 
-    try:
-        hits = reader.search(literal, limit=40, file_limit=_SEARCH_FILES)
-    except SourceAccessError:
-        return None
-    files = list(dict.fromkeys([m["path"] for m in hits["matches"]]
-                               + [e["path"] for e in hits.get("more_files", []) if not e["path"].endswith("/")]))
-    found = []
-    for file in files[:_SEARCH_FILES]:
-        try:
-            text = reader.read_all(file)
-        except SourceAccessError:
+    texts: dict[str, str | None] = {}
+
+    def read(file):
+        if file not in texts:
+            if len(texts) >= _MOUNT_FILES:
+                return None
+            try:
+                texts[file] = reader.read_all(file)
+            except SourceAccessError:
+                texts[file] = None
+        return texts[file]
+
+    def hit(route):
+        # A trailing slash is the framework's own spelling of the same route.
+        route = _normalise(route)
+        return not _PLACEHOLDER_NAME.search(route) and any(
+            planned_route(resolve(ctx, r), url) for r in (route, route.rstrip("/") or "/", route.rstrip("/") + "/"))
+
+    segments = [s for s in literal.split("/") if s]
+    # Where a leading part of the path stands as a whole literal: a prefix or a mount. The longest counts first.
+    leads = ["/".join(segments[:count]).lower() for count in range(len(segments), 0, -1)]
+    found, starts = [], {lead: [] for lead in leads}
+    for file, text in reader.texts():
+        file, lower = file.replace("\\", "/"), text.lower()
+        if leads[-1] not in lower or file.lower().endswith(_NO_CODE):
             continue
+        if leads[0] in lower:
+            for number, line in enumerate(text.split("\n"), 1):
+                if leads[0] in line.lower() and any(hit(route) for route in _posts(line, number)):
+                    found.append({"source_file": file, "source_line": number})
+        for lead in leads:
+            if any(f"{lead}{end}" in lower for end in ("'", '"', "/'", '/"')):
+                starts[lead].append(file)
+                break
+    if found:
+        return min(found, key=lambda f: (f["source_file"], f["source_line"]))
+
+    seen = set()
+
+    def below(file, mounted, depth):
+        """Declarations of `file`, whose routes answer below `mounted`."""
+        text = read(file)
+        if text is None or (file, mounted) in seen:
+            return
+        seen.add((file, mounted))
+        window = {"tool": "read_source", "args": {"path": file}, "result": {"text": text, "start_line": 1}}
+        prefixes = _prefixes([window], file)
         for number, line in enumerate(text.split("\n"), 1):
-            if literal.lower() not in line.lower():
+            for route in _posts(line, number):
+                inner = [route, *(_join(_normalise(p), _normalise(route)) for at, p in prefixes if at < number)]
+                if any(hit(_join(mounted, _normalise(r)) if mounted else r) for r in inner):
+                    found.append({"source_file": file, "source_line": number})
+                    return
+        if depth >= _MOUNT_DEPTH:
+            return
+        for prefix, modules in _mounts(file, text):
+            joined = _join(mounted, _normalise(prefix)) if mounted else _normalise(prefix)
+            parts = [s for s in joined.split("/") if s]
+            if parts != segments[:len(parts)]:
                 continue
-            found += [{"source_file": file.replace("\\", "/"), "source_line": d["line"]}
-                      for d in _declarations(line, number) if d["method"] == method
-                      and not _PLACEHOLDER_NAME.search(_normalise(d["literal"]))
-                      and planned_route(resolve(ctx, _normalise(d["literal"])), url)]
-    return min(found, key=lambda f: (f["source_file"], f["source_line"])) if found else None
+            for module in modules:
+                target = module if module == file else next(
+                    (module + suffix for suffix in _MODULE_SUFFIXES if read(module + suffix) is not None), None)
+                if target and not found:
+                    below(target, joined, depth + 1)
+
+    for lead in leads:
+        for file in starts[lead]:
+            below(file, "", 0)
+            if found:
+                return found[0]
+    return None
+
+
+def _derive_declared(ctx, *, method, path, inputs, purpose, **mark) -> dict | None:
+    url = resolve(ctx, path)
+    if (getattr(ctx, "source", None) is None or not own_record_request(ctx, method, url)
+            or any(i.get("location") not in ("json", "form") for i in inputs)):
+        return None
+    _admissible(ctx, method, url)
+    origin = _declaring(ctx, method, url)
+    if origin is None:
+        return None
+    request = {"method": method, "path": path, "inputs": inputs, "evidence_step": None, "resolved_for": purpose,
+               "reason": f"{origin['source_file']}:{origin['source_line']} declares it; derived by the Verifier for "
+                         f"the {purpose} (VER-008)", **mark, **origin, "own_record": True}
+    if not hasattr(ctx, "derived_requests"):
+        ctx.derived_requests = []
+    ctx.derived_requests.append(request)
+    return request
 
 
 def derive_for_plan(ctx, *, method, path, inputs) -> dict | None:
@@ -918,21 +1071,19 @@ def derive_for_plan(ctx, *, method, path, inputs) -> dict | None:
     (_own_body_field). Returns the derived request, or None where the plan's write is no such request or no file
     declares it, so the plan is refused as before; raises ValueError where the request itself is refused
     (allowance, scope, write permission)."""
-    url = resolve(ctx, path)
-    if (getattr(ctx, "source", None) is None or not own_record_request(ctx, method, url) or not inputs
-            or any(i.get("location") not in ("json", "form") for i in inputs)):
-        return None
-    _admissible(ctx, method, url)
-    origin = _declaring(ctx, method, url)
-    if origin is None:
-        return None
-    request = {"method": method, "path": path, "inputs": inputs, "evidence_step": None, "for_plan": True,
-               "reason": f"{origin['source_file']}:{origin['source_line']} declares it; derived by the Verifier for "
-                         "the plan that names it (VER-008)", **origin, "own_record": True}
-    if not hasattr(ctx, "derived_requests"):
-        ctx.derived_requests = []
-    ctx.derived_requests.append(request)
-    return request
+    return _derive_declared(ctx, method=method, path=path, inputs=inputs, purpose="plan that names it",
+                            for_plan=True) if inputs else None
+
+
+def derive_for_write(ctx, *, method, path, inputs=()) -> dict | None:
+    """VER-008: the same for a write the agent sends, or names in a derivation whose cited step does not show it."""
+    return _derive_declared(ctx, method=method, path=path.split("?", 1)[0], inputs=list(inputs),
+                            purpose="write the agent sends or names")
+
+
+def finding_resource(ctx, path) -> bool:
+    """Whether `path` belongs to the resource a request of the finding names (related)."""
+    return any(related(resolve(ctx, r["path"]), resolve(ctx, path)) for r in original_routes(ctx))
 
 
 def derive(ctx, *, evidence_step, method, path, inputs, reason):
