@@ -129,8 +129,33 @@ Pull requests 46, 47 and 48 are merged (`main` at `69c1b1c`). Asked what comes n
 1. Afterwards, by the evidence of Next steps 5: the login token in the proof browser's storage, then a second attempt after a failed create. Nothing is proposed in wording or built; each needs its requirement agreed first.
 2. Finish the full run of 2026-12-22 (`20261222-054836_dev_dfc2caa8`): in 30 minutes it started 17 of 61 scheduled findings and left 44 at the time limit, so the state of the new assessment with the free reads is unknown, for injection too. State 2026-12-22, later: superseded by the full run above; its open findings were run afterwards (run 51060017535). The workflow cannot resume a verification, since its runner is discarded; it can select the open findings (`verify_findings`). The reference run took 100 minutes and USD 17.52 for everything. It needs the maintainer's go and a time limit. Recommended as the thing to do first where no code is to change.
 3. Injection on a second target, before further tuning on Juice Shop ([injection-handover-2026-12-21.md](injection-handover-2026-12-21.md), Next steps). Every measurement so far comes from one target. It needs a target the maintainer is authorised to test.
+4. The $where engine-error proof form for NoSQL (see "Next: $where engine-error proof form" below). A self-contained injection change with a draft requirement; recommended as the first injection step on Juice Shop, since it unblocks the most-repeated unconfirmed finding (`trackOrder.ts:18`) at low cost.
 
 Smaller open point: T-081, undecided in every run at the handler's "already liked" answer.
+
+## Next: $where engine-error proof form (2026-12-22)
+
+Why the NoSQL injection findings do not confirm is recorded in the improvement log (Open problems, 2026-12-22, "Why the NoSQL injection findings do not confirm"), measured across runs 20261220-080606, 20261220-120639, 20261222-105035 and the full run 20261222-155709 (workflow 51102222053). The dominant, most-repeated cause for `trackOrder.ts:18` ($where, GET /rest/track-order/:id; T-042, T-034, T-039, T-044, T-045) is that the finding's one clean signal, a lone-quote 500 JavaScript SyntaxError, is refused as a proof form: the engine-error probe (VER-053) is allowed for NoSQL only when the input is JSON, so a value spliced into a server-side JavaScript predicate as a path segment or string is routed to the boolean `js_predicate_template` form instead, which cannot split without a real matching order id. This section is the plan to let that SyntaxError confirm. Following the agent-latitude guidance, it widens an evidence path rather than adding a refusal; the proof stays checked in code (VER-009 to VER-013 unchanged).
+
+Proposed requirement, a change to VER-053 (only the added sentence; VER-054 needs no wording change, since it follows once VER-053 covers the input):
+
+> Bei NoSQL deckt die Engine-Error-Form sowohl einen in eine JSON-Eingabe injizierten Operator als auch einen in ein serverseitiges JavaScript-Prädikat (etwa `$where`) gesplicten Wert ab, auch wenn dieser als Pfadsegment oder Zeichenkette statt als JSON ankommt. Dort zählt ein beim Auswerten des Prädikats ausgelöster JavaScript-Fehler, etwa ein Syntaxfehler, als Backend-Engine-Fehler, wenn ein Syntaxbruch ihn auslöst und sein ausbalanciertes Gegenstück nicht, in Code klassifiziert und wie jeder andere nur für den Betreiber aufgezeichnet (VER-016). Wo kein Bruch einen Fehler auslöst, bleibt die Boolean-Prädikatform (VER-011) die zu nutzende Form.
+
+Open for the maintainer to decide before building: VER-053 already names NoSQL in its coverage without restricting it to JSON, so this may count as a fix that aligns the code with VER-053 (then no requirement change, only the specification precision) rather than a new promise. A request for the feature is not approval of the wording.
+
+Change set (all in appsec-verifier), to build only after the wording is settled:
+- `agent/tools.py`: lift the refusal "a NoSQL engine-error proof needs a JSON input" so CWE-943 with a string or path input enters the engine-error probe; extend the marker-before-baseline handling (currently gated `cwe != "CWE-943"`) to that string case, so a write still carries the finding marker (VER-014).
+- `agent/experiments.py`, `error_controls`: for CWE-943 with a string or path input add a string break/balance set (an unclosed quote and its balanced counterpart appended to the baseline, as `_STRING_BREAKS` does for SQL); keep the existing `{"$regex": "("}` JSON-operator break for a JSON input.
+- `agent/prompts.py`: the sentence "Such an input has no engine-error probe" (the CWE-943 rules) is removed or changed, so the agent is told the string `$where` input can use the error-probe in addition to the boolean `js_predicate_template`.
+- `requirements.md` VER-053: the sentence above, or none if it is taken as a fix.
+- `docs/specification.md`: the $where string-break metacharacter set and that a JavaScript SyntaxError from the predicate counts as the backend engine error; `tests/` for the refused case (shared or query-layer-less crash does not confirm) and the allowed case.
+
+Verification plan:
+- First confirm the signal without a run: Juice Shop's `$where` uses MarsDB, which is not in the query-layer stack patterns (`_DRIVER_STACK` in `agent/experiments.py`), so the engine-error classifier relies on the word "SyntaxError" in the 500 body (matched by `_ENGINE_ERROR`). Check the recorded trackOrder 500 answer carries that text before building. The body is in the run's `evidence/T-042-poc.har` in the workflow artifact of run 51102222053 (not committed; the artifact host is blocked from the cloud session, so download it where GitHub artifacts are reachable, or read it from a machine with the run checkout).
+- Checks after building: `ruff check .` and `python -m pytest -q tests/test_experiments.py tests/test_tools.py tests/test_agent_probe.py tests/test_hosts.py`, then the whole suite once.
+- Measuring run (needs the maintainer's go and a cost limit): the trackOrder family and the like endpoint against the reference assessment, per docs/internal/experiments.md, not a full scan. Findings to select: T-042 and T-034 (trackOrder), T-097 (likeProductReviews), with T-043 (a confirmed $where) as the control that must stay confirmed. Compare verdicts against this run (20261222-155709).
+
+After the $where form, the next injection cause in the log entry is the matchable record for the boolean split (trackOrder/like/review endpoints); it is the larger lever but the more invasive change (seeding or discovering a record touches state, scope and safety) and is left as a design question, not the first build.
 
 ## Practical notes
 
