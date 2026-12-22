@@ -23,6 +23,7 @@
 #                             in scope.yaml), for path-traversal proofs
 #   POC_SOURCE_REPO, POC_SOURCE_COMMIT
 #                             the app's source, fetched once into e2e/out/src and passed as --source
+#   POC_SOURCE_DIR            the app's source inside the PoC's directory, passed as --source
 #   POC_COST                  default cost limit in USD for this PoC (E2E_COST wins)
 #   POC_LIVE_ON_REQUEST       1: live runs in CI only when this PoC is named, never with "all" (the workflow)
 set -euo pipefail
@@ -88,6 +89,7 @@ if [ -n "${POC_SOURCE_REPO:-}" ]; then
   fi
   common+=(--source "$src")
 fi
+if [ -n "${POC_SOURCE_DIR:-}" ]; then common+=(--source "$dir/$POC_SOURCE_DIR"); fi
 plan_args=(); [[ " ${verify_args[*]} " == *" --allow-intrusive "* ]] && plan_args=(--allow-intrusive)
 profile="${E2E_PROFILE:-anthropic-api}"
 model_args=(); [ -n "${E2E_MODEL:-}" ] && model_args=(--model "$E2E_MODEL")
