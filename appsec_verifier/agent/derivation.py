@@ -992,7 +992,7 @@ def _search_declaration(ctx, reader, literal, url) -> dict | None:
     segments = [s for s in literal.split("/") if s]
     # Where a leading part of the path stands as a whole literal: a prefix or a mount. The longest counts first.
     leads = ["/".join(segments[:count]).lower() for count in range(len(segments), 0, -1)]
-    found, starts = [], {lead: [] for lead in leads}
+    found, starts, declares = [], {lead: [] for lead in leads}, {}
     for file, text in reader.texts():
         file, lower = file.replace("\\", "/"), text.lower()
         if leads[-1] not in lower or file.lower().endswith(_NO_CODE):
@@ -1001,12 +1001,14 @@ def _search_declaration(ctx, reader, literal, url) -> dict | None:
             for number, line in enumerate(text.split("\n"), 1):
                 if leads[0] in line.lower() and any(hit(route) for route in _posts(line, number)):
                     found.append({"source_file": file, "source_line": number})
+                    declares.setdefault(file, len(_DECLARATION.findall(text)))
         for lead in leads:
             if any(f"{lead}{end}" in lower for end in ("'", '"', "/'", '/"')):
                 starts[lead].append(file)
                 break
     if found:
-        return min(found, key=lambda f: (f["source_file"], f["source_line"]))
+        # A copy, an example or a client call shows the route too: the file that declares most routes registers it.
+        return min(found, key=lambda f: (-declares[f["source_file"]], f["source_file"], f["source_line"]))
 
     seen = set()
 

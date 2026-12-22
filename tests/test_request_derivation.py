@@ -1328,3 +1328,14 @@ def test_a_target_below_a_base_path_finds_the_declaration_without_it(tmp_path):
     ctx.target_base += "/shop"
     Controller(ctx).before("http_request", NOTE)
     assert ctx.derived_requests[0]["source_file"] == "server.ts"
+
+
+def test_the_file_that_registers_most_routes_is_named_not_a_copy_of_one(tmp_path):
+    """T-029 (run 51017757576): an example file that repeats one registration came first by name and was reported as
+    the origin of the write, instead of the server file that registers the application's routes."""
+    ctx = _checkout(stored(tmp_path), tmp_path, {
+        "data/examples/fix_1.ts": "app.post('/api/notes', add)\n",
+        "client/notes.ts": "return http.post('/api/notes', note)\n",
+        "server.ts": "app.get('/api/notes', list)\napp.get('/api/users', users)\napp.post('/api/notes', add)\n"})
+    Controller(ctx).before("http_request", NOTE)
+    assert (ctx.derived_requests[0]["source_file"], ctx.derived_requests[0]["source_line"]) == ("server.ts", 3)
