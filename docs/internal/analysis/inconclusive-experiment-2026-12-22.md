@@ -8,13 +8,21 @@ The [December 22 Juice Shop run](https://github.com/matthiasrohr/appsec-analyzer
 
 Use the [original report](https://github.com/matthiasrohr/appsec-analyzer-test/blob/6fd874633229c05558d8146715dec233459f6f22/results/juice-shop/standard/20261222-155709_dev_2b501f2c/verification-juice-shop-standard.md) and its [saved results](https://github.com/matthiasrohr/appsec-analyzer-test/blob/6fd874633229c05558d8146715dec233459f6f22/results/juice-shop/standard/20261222-155709_dev_2b501f2c/verification-juice-shop-standard.yaml) together. The table is a preliminary reading for the experiment designer. Keep it out of the reader exercise. In particular, an agent's explanation of why a step was necessary remains an interpretation.
 
+The committed report often gives only the status and size of an answer. The recorded exchanges are in the HAR files, which are not committed. They should be in the workflow artifacts below. Their contents have not been checked for this draft. Before either part starts, download the artifacts, compare each HAR file with the `sha256` in the saved results and keep redacted copies until both parts are finished. T-080, T-081 and T-082 list no evidence file, so only the report and saved results describe those attempts.
+
+| Run and Verifier | Artifact in appsec-analyzer-test | Expires |
+| --- | --- | --- |
+| December 22, 15:57, `2dab4daa` (reference) | `runs-juice-shop-full-test-browser-51102222053` | 2027-03-22 |
+| December 22, 10:50, `3a0c84e0` | `runs-juice-shop-full-test-51038107702` | 2027-03-22 |
+| December 14, 06:47, `2c61b7af` | `runs-juice-shop-full-test-49229752762` | 2027-03-14 |
+
 | Findings | What the record establishes | What remains open |
 | --- | --- | --- |
 | T-033, T-034 | A response contained the test input. The browser recorded no marker execution. | Whether the affected view displayed the input and executed it. Only T-034 has a separate read in the cited comparison. |
 | T-078, T-081 | The proposed test requires a capability the tools lack. Technical QA questioned that limitation. | The effect of the unperformed step. A QA objection supplies no observation. |
 | T-080 | The Verifier refused the proposed preparation. | The effect of the proposed test. The refusal says nothing about a safeguard in the application. |
 | T-042, T-097 | Both reached the experiment limit without a checked proof. | Whether the observations support either conclusion. |
-| T-032 | Requests received answers. Four submissions of the verdict failed validation. | The test produced no accepted verdict from the agent. |
+| T-032 | The create answered 201 (step 4). The browser recorded no marker execution on the About page (step 5). The read of the stored comment answered 401 (step 6). Four submissions of the verdict failed validation. | Whether the comment was stored with the test input and displayed. The test produced no accepted verdict from the agent. |
 | T-082 | The run reached its time limit. | The available record does not establish a completed test. |
 | T-010, T-011 | The Verifier checked the proof and confirmed both even though the agent stopped for lack of progress. | These are controls for confusing a stop with an inconclusive verdict. |
 
@@ -30,27 +38,42 @@ Keep the [three-finding follow-up](https://github.com/matthiasrohr/appsec-analyz
 
 These are independent descriptions. For example, a test may have a checked proof and still end at a limit. Keep the reason for stopping separate from the reason a particular observation is missing.
 
+## People
+
+The two parts need six people: one writes the answer key and prepares the redacted records, one writes version B, two are the readers of part 1 and two are the reviewers of part 2. Nobody takes a second role, because each role depends on not having seen what another one produces.
+
 ## 1. Can readers tell what happened?
 
 Separating the verdict, the evidence and the reason a test ended should help readers state what is known and what remains open. A stop can occur even after the proof is complete.
 
 Prepare two versions of each of the eleven entries in the table. A is the original entry. B changes only the opening summary. Both versions link to the same recorded steps, carry the same QA objections and omit later results. Preserve the verdict, confidence, rating and proof. Use the same language and remove identifying target data from both versions.
 
+The author of B has not seen the answer key or the case table above. They fill each field by the same rule for every case, using only the saved results, the report and the HAR files. Otherwise B could hand readers the answers, and the comparison would not show whether the Verifier could produce such a summary.
+
+| Field in B | Rule |
+| --- | --- |
+| Verdict | The saved verdict and confidence, unchanged. |
+| Observation | Recorded answers and browser results with their step numbers. A statement about an answer's content needs the recorded body. Without it, attribute the statement to the agent. |
+| Missing evidence | The proof the finding's class requires that no recorded step provides. The agent's explanation for the gap may follow, labelled as such. |
+| Why the test ended | The recorded limit, refusal or error if it ended the test, otherwise that the agent returned its verdict. If the record gives no reason, “Reason unknown”. |
+
+The example applies these rules to the committed report, before the HAR file has been checked.
+
 | Field in B | Example for [T-034](https://github.com/matthiasrohr/appsec-analyzer-test/blob/6fd874633229c05558d8146715dec233459f6f22/results/juice-shop/standard/20261222-155709_dev_2b501f2c/verification-juice-shop-standard.md#L2306-L2324) |
 | --- | --- |
 | Verdict | Inconclusive. |
-| Observation | The application returned the submitted value on a later read (steps 6 and 9). |
-| Interpretation and missing evidence | The value persisted. The browser observed no execution in steps 7, 8 and 10. Whether the affected view displayed the value remains open. |
-| Why the test ended | The agent returned an inconclusive verdict. It cited a missing browser interaction. The record does not establish that this caused the result. |
+| Observation | The application accepted the submitted product (step 6, status 201). According to the agent, a later read returned the submitted value (step 9). The browser recorded no execution of the marker (steps 7, 8 and 10). |
+| Missing evidence | An execution of the marker in the browser. Agent's explanation: the affected view may open only after a click, which the browser check cannot perform. |
+| Why the test ended | The agent returned an inconclusive verdict. No limit is recorded. |
 
-Name a recorded limit, refusal or error as the stop reason only when it ended the test. Label a model explanation as such. If the record gives no reason, write “Reason unknown”. Only a recorded classification under [VER-076](../../../requirements.md#verify-findings-with-evidence) warrants the label *supporting evidence*. The response in T-034 alone does not qualify. Where useful, say which observation a reviewer would need to resolve the question. Omit speculative remedies.
+Only a recorded classification under [VER-076](../../../requirements.md#verify-findings-with-evidence) warrants the label *supporting evidence*. The response in T-034 alone does not qualify. Omit speculative remedies.
 
-1. Before preparing B, have a reviewer write an answer key from the original records. For each case record the observed fact and its step, the conclusion it supports, what remains unknown and the documented reason for stopping. Accept “unknown” where the record is silent.
-2. Present the nine open findings in ascending ID order, interleaving T-010 after the third and T-011 after the sixth. Give reader 1 version A for odd positions and B for even positions. Reverse the assignment for reader 2. Each reader sees each finding once, without the key or the other reader's answers.
+1. Have the author of the answer key write it from the original records, including the HAR files, and keep it from the author of B and the readers. For each case record the observed fact and its step, the conclusion it supports, what remains unknown and the documented reason for stopping. Accept “unknown” where the record is silent.
+2. Present the entries in the order T-032, T-033, T-034, T-010, T-042, T-078, T-080, T-011, T-081, T-082, T-097. Give reader 1 version A of T-032, T-034, T-078, T-081, T-097 and T-010, and version B of T-033, T-042, T-080, T-082 and T-011. Reverse the assignment for reader 2. Each reader sees five open findings in one version, four in the other and one control in each. Each sees every finding once, without the key or the other reader's answers.
 3. Ask each reader independently what was observed, what follows from it, what evidence is missing and why the test ended. Score each answer against the key. Record any unsupported confirmation, negative conclusion or change to a checked verdict separately.
 4. For each of the nine open findings, score each version as correct only if the reader answered all four questions correctly. Report how many cases readers answered correctly with both versions, with A alone, with B alone or with neither. Score the two confirmed controls separately.
 
-For this pilot, take B forward for a larger reader study only if it yields at least two more fully correct cases out of nine than A, both controls are correctly understood in B and no reader draws an unsupported conclusion from B. Otherwise keep A and record the errors. The proposed two-case margin avoids deciding on one finding. With two readers and one application, a difference may reflect the readers themselves.
+For this pilot, take B forward for a larger reader study only if it yields at least two more fully correct cases out of nine than A, both controls are correctly understood in B and no reader draws an unsupported conclusion from B. Otherwise keep A and record the errors. The two-case margin avoids deciding on one finding. It also exceeds the one case by which the 5/4 assignment alone could favour B if one reader answered everything correctly and the other nothing. With two readers and one application, a larger difference may still reflect which findings each reader found easy.
 
 ## 2. Were positive and negative verdicts justified?
 
@@ -65,7 +88,7 @@ Use all 18 started findings from the reference run. Since that run contains no n
 | [December 14, 06:47, `2c61b7af`](https://github.com/matthiasrohr/appsec-analyzer-test/blob/4522fd425dc37de752fadea7ad8e316c39fa5208/results/juice-shop/standard/20261214-064758_dev_336224b8/verification-juice-shop-standard.yaml#L8213-L8233) | T-047, VF-021, variant-002 | `inconclusive` with supporting evidence |
 | [December 22, 10:50, `3a0c84e0`](https://github.com/matthiasrohr/appsec-analyzer-test/blob/cc1fc93931d8962c0a2b9cba1fe52659cd68c13e/results/juice-shop/standard/20261222-105035_dev_2b501f2c/verification-juice-shop-standard.yaml#L7776-L7796) | T-050, VF-009 | `shown-without-exploit` under the indirect proof rule |
 
-Use reviewers who have not seen the answer key, the case tables or the reader exercise. Give them the same redacted observations, prerequisites and applicable proof rules in a shuffled set. Hide the original verdict, proof decision, rationale, QA judgement, rating and later runs. Each reviewer independently labels only the attempted variant and cites the supporting steps before the Verifier's result is revealed. Record initial disagreements. If the reviewers disagree, let them check the cited steps together before revealing the verdict. Count unresolved disagreements and records too sparse to judge as *unassessable*. A record showing that a test was incomplete can justify `inconclusive`.
+Use reviewers who have not seen the answer key, the case tables or the reader exercise. Give them the same redacted observations from the HAR files and saved results, the prerequisites and the applicable proof rules in a shuffled set. The rules changed between the runs, so take `requirements.md` and `docs/specification.md` for each case from the Verifier commit of its run: `2dab4daa` for the reference run, `3a0c84e0` or `2c61b7af` for the historical cases. Hide the original verdict, proof decision, rationale, QA judgement, rating and later runs. Each reviewer independently labels only the attempted variant and cites the supporting steps before the Verifier's result is revealed. Record initial disagreements. If the reviewers disagree, let them check the cited steps together before revealing the verdict. Count unresolved disagreements and records too sparse to judge as *unassessable*. A record showing that a test was incomplete can justify `inconclusive`.
 
 | Measure | Numerator | Denominator |
 | --- | --- | --- |
