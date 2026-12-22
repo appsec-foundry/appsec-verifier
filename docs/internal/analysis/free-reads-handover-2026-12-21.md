@@ -159,6 +159,8 @@ Verification state:
 
 After the $where form, the next injection cause in the log entry is the matchable record for the boolean split (trackOrder/like/review endpoints); it is the larger lever but the more invasive change (seeding or discovering a record touches state, scope and safety) and is left as a design question, not the first build.
 
+Decided 2026-12-22: the $where engine-error fix is kept as measured (run 51145322239); isolating its own mechanism is not worth a PoC now, since the change is safe, checked in code and raised no false positive, and the cheap check (read run 51145322239's `agent-log.jsonl`) only awaits a place where the artifact host is reachable. Next chosen step: design the matchable record for the NoSQL boolean split (cause 1). Not built; starts with an agreed requirement. The design is in [nosql-matchable-record-2026-12-22.md](nosql-matchable-record-2026-12-22.md).
+
 ## Practical notes
 
 - Checks: Python 3.12 venv in the session's scratchpad (`python3.12 -m venv`, `pip install --require-hashes -r requirements-dev.lock`, `pip install --no-deps --no-build-isolation -e .`); `ruff` is in `~/.local/bin`. The venv does not survive the session.
