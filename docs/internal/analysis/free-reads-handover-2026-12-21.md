@@ -77,6 +77,8 @@ Workflow run 51060017535, `juice-shop-verify-browser`, Verifier `main` at `83a31
 
 Done on 2026-12-22 at the maintainer's request, directly on `main`: the T-077 defect (`2e1d1a2`), suite 3431 passed, 14 skipped, `ruff` clean, not measured. Not merged: the last commit of `claude/adoring-planck-8fyi7p` (`db91f3b`), a clearer refusal where a change is sent before the owner's read, with the improvement-log entries on pull request 51.
 
+No report shows both runs together. The suite publishes a run of selected findings in a folder of its own, on purpose, so that it does not replace the full one. The annotated report in `verify-20261222-124159/` therefore shows the 74 findings outside the selection as "outside this run", the 6 confirmed by the full run included, and the main report still shows the 7 confirmed later as not tested. Proposed to the maintainer on 2026-12-22, not decided: appsec-analyzer-test also writes a combined report after such a run, with the newest result per finding, an earlier definite result not replaced by an undecided one, and the run each result comes from.
+
 Recommended next, not decided: (1) that commit. (2) The variant check of T-014 and the mounted prefix of T-096 and T-101. (3) With a requirement first: the owner anchor by account id (T-003) and a comparison for answers that change between requests (T-122, T-123). To measure, run only the findings concerned.
 
 ## State
