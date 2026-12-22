@@ -8,7 +8,7 @@ The maintainer's interest is points 1 and 2 of the direction: a narrow, fixed sa
 
 ## Start here: access control (2026-12-22)
 
-The maintainer decided on 2026-12-22 to take access control next, in a new session. Wording for items 1 and 2 below was proposed to the maintainer on 2026-12-22 (Proposed wording) and is not approved; nothing is built or started. The browser token and the second attempt after a failed create (Recommended order 1) wait.
+The maintainer decided on 2026-12-22 to take access control next, in a new session. Wording for items 1 and 2 below was proposed to the maintainer on 2026-12-22 (Proposed wording) and is confirmed only with a merge. The maintainer said "build and measure" on 2026-12-22, with the loosening in item 2 and at most USD 6 for all runs together; state under "Experiment" below. The browser token and the second attempt after a failed create (Recommended order 1) wait.
 
 What is known, from the design document (Baseline run 50902453743, Stages) and the improvement log:
 
@@ -37,7 +37,9 @@ Proposed wording, VER-010 only (not approved); VER-008 and VER-014 keep their te
 
 Measuring: the workflow verifies the newest published assessment, `20261222-054836_dev_dfc2caa8`. Its full run reached no access-control finding before its time limit (38 results not attempted), so there is no baseline for that assessment, and the numbers of the baseline above belong to the older one. Before a build, run the chosen findings once on `main`, then the same on the branch. Checked against that assessment and the Juice Shop source on 2026-12-22 (read, not measured): T-114 (list of all complaints, `server.ts:411`) concerns item 1, since no preparation is named for it and a complaint has a text field. T-066 (product update without authentication, `server.ts:400`) concerns item 2 alone, since the assessment already names `POST /api/Products` as its preparation. T-055 (review) is reached by neither, its create being a PUT below a product; T-061 and T-126 (basket items) neither, their records having only numeric fields. T-137 (list of all accounts) is a possible control. Both runs need the maintainer's go and a limit; six findings took 13m29s and USD 2.41.
 
-The maintainer said on 2026-12-22 to test the approaches as experiments with runs of appsec-analyzer-test (`matthiasrohr/appsec-analyzer-test`), and to be told the approach before anything is built. The approach was put to the maintainer that day; no go yet for the build, the runs or a limit.
+The maintainer said on 2026-12-22 to test the approaches as experiments with runs of appsec-analyzer-test (`matthiasrohr/appsec-analyzer-test`), and to be told the approach before anything is built.
+
+Experiment (2026-12-22): built on branch `claude/adoring-planck-8fyi7p`, item 1 in the first commit, item 2 in the second; suite 3426 passed, 14 skipped, `ruff` clean. No pull request. The sender of a change is read from the request, not declared in the plan. The access-control prompt in intrusive mode grew by 117 characters (8,687 to 8,804). Runs, all with T-114, T-066 and T-137 and 8 minutes: baseline on `main` 51031654227, branch 51032918544, a second branch run still to start once these are read. Second target: the PoC `e2e/pocs/own-record-desk` on the branch (Flask, no record and no named creating request at the start), live run 51032923182, USD 0.60 per variant.
 
 It must work beyond Juice Shop, as the maintainer asked for the stored-XSS change: tests in several frameworks, and a run against the PoC `e2e/pocs/idor-orders` (vulnerable and fixed). That PoC has no route that creates an order and passes no source to the agent, so it needs both, or a second small target, before it can measure this.
 
