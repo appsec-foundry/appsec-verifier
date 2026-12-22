@@ -8,7 +8,7 @@ The maintainer's interest is points 1 and 2 of the direction: a narrow, fixed sa
 
 ## Start here: access control (2026-12-22)
 
-The maintainer decided on 2026-12-22 to take access control next, in a new session. Wording for items 1 and 2 below was proposed to the maintainer on 2026-12-22 (Proposed wording) and is confirmed only with a merge. The maintainer said "build and measure" on 2026-12-22, with the loosening in item 2 and at most USD 6 for all runs together; state under "Experiment" below. The browser token and the second attempt after a failed create (Recommended order 1) wait.
+The maintainer decided on 2026-12-22 to take access control next, in a new session. Wording for items 1 and 2 below was proposed to the maintainer on 2026-12-22 (Proposed wording) and merged with pull request 51 the same day. The maintainer said "build and measure" on 2026-12-22, with the loosening in item 2 and at most USD 6 for all runs together; state under "Experiment" below. The browser token and the second attempt after a failed create (Recommended order 1) wait.
 
 What is known, from the design document (Baseline run 50902453743, Stages) and the improvement log:
 
@@ -30,7 +30,7 @@ Read from the code on 2026-12-22, for items 1 and 2:
 - One second marker for two senders would not show whose change went through, so each sender needs its own.
 - The identifier of another account's record in a body is not recognised by the code, only forbidden in the prompt. Item 1 makes more create routes reachable for access-control findings, so this gap matters more there than today.
 
-Proposed wording, VER-010 only (not approved); VER-008 and VER-014 keep their text, but item 2 loosens the check in `Controller._write_allowed` that implements VER-014:
+Proposed wording, VER-010 only (merged with pull request 51); VER-008 and VER-014 keep their text, but item 2 loosens the check in `Controller._write_allowed` that implements VER-014:
 
 - Item 1, after "…then test the other account's read.": "Where the finding names no request that creates such a resource, the one creating request of VER-008 may create it; only the account the accepted test plan names as owner sends it."
 - Item 2, in the implied restrictions: "a request without login must not get an account's answer or change a record an account created". And the write proof: "A write proof changes only that created resource, as another normal account or without credentials, using its returned identifier, in the request's path or in the body field the finding's request takes it in, and a second generated marker of its own for each sender; the owner's read must show that marker to confirm the change, or retain the first after a 403 or 404 response to that write, or a 401 response where it was sent without credentials, to support blocked-by-control for that sender." A privileged identity stays read-only.
@@ -39,7 +39,11 @@ Measuring: the workflow verifies the newest published assessment, `20261222-0548
 
 The maintainer said on 2026-12-22 to test the approaches as experiments with runs of appsec-analyzer-test (`matthiasrohr/appsec-analyzer-test`), and to be told the approach before anything is built.
 
-Experiment (2026-12-22): built on branch `claude/adoring-planck-8fyi7p`, item 1 in the first commit, item 2 in the second; suite 3426 passed, 14 skipped, `ruff` clean. No pull request. The sender of a change is read from the request, not declared in the plan. The access-control prompt in intrusive mode grew by 117 characters (8,687 to 8,804). Runs, all with T-114, T-066 and T-137 and 8 minutes: baseline on `main` 51031654227, branch 51032918544, a second branch run still to start once these are read. Second target: the PoC `e2e/pocs/own-record-desk` on the branch (Flask, no record and no named creating request at the start), live run 51032923182, USD 0.60 per variant.
+Experiment (2026-12-22): built on branch `claude/adoring-planck-8fyi7p`, item 1 in the first commit, item 2 in the second; suite 3426 passed, 14 skipped, `ruff` clean. The maintainer account merged it as pull request 51 on 2026-12-22 at 10:47 UTC. The sender of a change is read from the request, not declared in the plan. The access-control prompt in intrusive mode grew by 117 characters (8,687 to 8,804). Runs, all with T-114, T-066 and T-137 and 8 minutes: baseline on `main` 51031654227, branch 51032918544 and 51036752549. Second target: the PoC `e2e/pocs/own-record-desk` on the branch (Flask, no record and no named creating request at the start), live run 51032923182, USD 0.60 per variant.
+
+Result: T-066 (item 2) confirmed in both branch runs and not on `main`. T-114 (item 1) confirmed in the first and undecided in the second, where the agent planned a comparison with the privileged account and created no record. T-137 confirmed in all three. The PoC was run twice (51032923182, 51038614105): the fixed variant never confirmed, the vulnerable one did not either, stopped by steps or cost, so the effect beyond Juice Shop is not shown. The first PoC run led to a defect in the derivation of pull request 50 (a derivation that was not sent used up the one create), fixed in pull request 51. The runs cost USD 3.53 on Juice Shop and at most about USD 2.30 for the PoC; the approved USD 6 are used up. Details in the improvement log (Findings and Open problems), on branch `claude/adoring-planck-8fyi7p` until it is merged, with a clearer refusal where a change is sent before the owner's read.
+
+Next, to be decided by the maintainer: the PoC again with a higher limit per variant and a target without the records its check leaves, then the choice of the proof form for lists (T-114).
 
 It must work beyond Juice Shop, as the maintainer asked for the stored-XSS change: tests in several frameworks, and a run against the PoC `e2e/pocs/idor-orders` (vulnerable and fixed). That PoC has no route that creates an order and passes no source to the agent, so it needs both, or a second small target, before it can measure this.
 
