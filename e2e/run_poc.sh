@@ -113,7 +113,7 @@ fi
 set +e
 appsec-verifier verify "${common[@]}" "${category[@]}" "${verify_args[@]}" --profile "$profile" "${model_args[@]}" \
   --non-interactive --yes "${bound_args[@]}" --screenshots none \
-  --output "$out/verification" --overwrite --console-log plain
+  --output "$out/verification" --overwrite --console-log plain --log-reasoning
 status=$?
 set -e
 echo "verifier exit status: $status" | tee "$out/verifier-exit.txt"

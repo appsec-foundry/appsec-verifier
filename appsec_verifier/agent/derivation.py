@@ -163,15 +163,15 @@ def original_routes(ctx):
 
 
 def own_record_request(ctx, method, url) -> bool:
-    """VER-008: whether a request declared outside the finding's file may be derived as the one that creates the
-    test's own record: a POST whose path names no record, once per finding, for a class whose weakness shows where
-    stored data is rendered or evaluated, or for an access-control comparison, whose owner sends it (VER-010, checked
-    in Controller._creates_as_owner). Marker and write permission are checked where it is sent (VER-014,
-    VER-030)."""
+    """VER-008: whether a request declared outside the finding's file may be derived as the one that creates the test's
+    own record: a POST whose path names no record, until one was sent (Controller.before), for a class whose
+    weakness shows where stored data is rendered or evaluated, or for an access-control comparison, whose owner
+    sends it (VER-010, checked in Controller._creates_as_owner). Marker and write permission are checked where it is
+    sent (VER-014, VER-030)."""
     return (method == "POST" and getattr(ctx.plan, "cls", None) in OWN_RECORD_CLASSES
             and getattr(ctx.plan, "cwe", None) not in EXPOSURE_CWES
             and not record_segments(urlsplit(url).path)
-            and not any(r.get("own_record") for r in getattr(ctx, "derived_requests", [])))
+            and not getattr(ctx, "own_record_used", False))
 
 
 def _parts(path):
@@ -1072,7 +1072,10 @@ def derive_for_plan(ctx, *, method, path, inputs) -> dict | None:
     the steps of reading and citing it. Only body fields, which the own-record request may name without evidence
     (_own_body_field). Returns the derived request, or None where the plan's write is no such request or no file
     declares it, so the plan is refused as before; raises ValueError where the request itself is refused
-    (allowance, scope, write permission)."""
+    (allowance, scope, write permission). A plan's write may change the test identity's account, so none is derived
+    for a plan once any own-record request is derived."""
+    if any(r.get("own_record") for r in getattr(ctx, "derived_requests", [])):
+        return None
     return _derive_declared(ctx, method=method, path=path, inputs=inputs, purpose="plan that names it",
                             for_plan=True) if inputs else None
 

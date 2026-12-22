@@ -282,6 +282,7 @@ class AgentProbe:
         sent: list[dict] = []  # per step what went to the target and came back, never shown to the planner
         ctx.responses = {}
         ctx.created, ctx.owned, ctx.written = set(), set(), set()
+        ctx.own_record_used = False
         # VER-008: when the assessment names no route, routes the source registers for the finding's handlers are
         # resolved in code before the first model call, and anchor the agent's derivations as derive() would.
         from .derivation import source_registrations

@@ -284,6 +284,7 @@ def test_a_change_without_credentials_confirms_and_breaks_the_rule_that_a_login_
     result = _check(anonymous_change(), owned={"7"}, scope={}, assume=True)
     assert result.verdict == "confirmed" and result.confidence == "medium"
     assert "a request without a login wrote to" in result.proof["scope"]
+    assert result.proof["form"] == "record-change-without-login"
     restriction = result.proof["access_restriction"]
     assert restriction["assumed"] and restriction["restriction"] == "The request requires a signed-in account."
     assert restriction["allowed_roles"] == ["account-1"] and restriction["denied_roles"] == ["anonymous"]

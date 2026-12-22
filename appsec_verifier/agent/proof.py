@@ -394,7 +394,8 @@ def _checked(result, history, cited, ctx=None):
         "contract": 3,
         "steps": cited or [],
         "kind": plan.get("kind", "marker"),
-        "form": proof_form(getattr(getattr(ctx, "plan", None), "cls", None), plan),
+        "form": ("record-change-without-login" if change_sender(history, plan) == "" else
+                 proof_form(getattr(getattr(ctx, "plan", None), "cls", None), plan)),
         "tested_path": plan.get("path"),
         "variant": plan.get("variant"),
         "hypothesis": plan.get("hypothesis"),

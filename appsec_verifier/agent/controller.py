@@ -131,6 +131,7 @@ class Controller:
         self.prerequisites = []  # reads beyond the requests the finding names (VER-008, VER-047)
         self._privileged_reads = set()  # those a privileged identity sent
         self.own_records = []  # the request that created the test's own record, declared outside its file (VER-008)
+        self._own_sent = False  # whether it was sent, also without an answer (VER-014)
         self._own_origin = None  # where the Verifier derived it from, if it did
         self._own_record = None  # that request while the action before() last allowed is answered (observe)
         self._counted = None  # the repetition key the last before() call charged
@@ -397,6 +398,8 @@ class Controller:
         # VER-008, VER-011: under an injection plan with an observing GET, the derived write may carry the controls
         # into a field of the test identity's own account; then it is the experiment's request, not preparation.
         carrier = own_write and self._own_carrier(name, args, method, route_path, experiment)
+        if carrier and experiment:
+            self.ctx.own_record_used = True
         if own_write and not carrier:
             if name != "http_request":
                 raise ToolError("the request that creates the test's own record is sent with http_request; it is "
@@ -404,7 +407,7 @@ class Controller:
                                 "controls in it only with observe_path, the GET that shows what it stored (VER-011)")
             if not self._creates_as_owner(args):
                 raise ToolError(OWNER_CREATES)
-            if self.own_records:
+            if self._own_sent:
                 raise ToolError("the finding's own test record is created once (VER-008)")
             self._own_write_fields(args)
             self._own_origin = next((r["reason"] for r in matching if r.get("resolved_for")), None)
@@ -634,6 +637,10 @@ class Controller:
             raise LimitExceeded("stagnation", "action repetition allowance exhausted; no further execution")
         self.repetitions[key] += 1
         self._counted = key
+        if self._own_record:
+            # VER-008, VER-014: sent, whatever comes back; a derivation alone, such as one with a wrong prefix, uses
+            # nothing up, so the agent can still derive the right path.
+            self._own_sent = self.ctx.own_record_used = True
 
     def refuse(self, name=None, error=None):
         """A tool call the step contract refused (steps.py): nothing ran, and it counts as a failed action."""

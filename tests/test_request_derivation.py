@@ -1320,6 +1320,25 @@ def test_a_derived_access_create_is_still_sent_only_by_the_plans_owner(tmp_path)
     c.before("http_request", {**NOTE, "role": "customer-a"})
 
 
+@pytest.mark.parametrize("cls, cwe, plan", [("access-control", "CWE-639", OWNER_PLAN), ("xss", "CWE-79", None)])
+def test_a_derivation_that_is_not_sent_leaves_the_own_record_open(tmp_path, cls, cwe, plan):
+    """VER-008: the declaring file shows `/notes`, a mount in another file makes it `/api/notes`. A derivation of the
+    first sends nothing, so the right path is still derived and sent; after one send no other follows, also
+    where that send got no answer (VER-014)."""
+    files = {"main.py": "from views import bp\napp.register_blueprint(bp, url_prefix='/api')\n",
+             "views.py": "@bp.route('/notes', methods=['POST'])\ndef add(): ...\n"}
+    ctx = _checkout(stored(tmp_path, cls=cls, cwe=cwe), tmp_path, files)
+    source(ctx, files["views.py"], path="views.py")
+    assert derive(ctx, "/notes", method="POST")["request"]["own_record"]
+    c = Controller(ctx)
+    c.plan = plan
+    c.before("http_request", {**NOTE, "role": "customer-a"})
+    with pytest.raises(ToolError, match="created once"):
+        c.before("http_request", {**NOTE, "role": "customer-a", "path": "/notes"})
+    with pytest.raises(ToolError, match="not the finding's evidence"):
+        derive(ctx, "/other", method="POST")
+
+
 def test_a_write_is_not_derived_in_safe_mode_for_another_class_or_without_a_checkout(tmp_path):
     files = {"s.ts": "app.post('/api/notes', add)\n"}
     with pytest.raises(ToolError, match="safe/read-only mode"):
