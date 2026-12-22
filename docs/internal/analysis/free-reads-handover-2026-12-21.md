@@ -8,7 +8,7 @@ The maintainer's interest is points 1 and 2 of the direction: a narrow, fixed sa
 
 ## Start here: access control (2026-12-22)
 
-The maintainer decided on 2026-12-22 to take access control next, in a new session. Nothing is proposed in wording, built or started for it. The browser token and the second attempt after a failed create (Recommended order 1) wait.
+The maintainer decided on 2026-12-22 to take access control next, in a new session. Wording for items 1 and 2 below was proposed to the maintainer on 2026-12-22 (Proposed wording) and is not approved; nothing is built or started. The browser token and the second attempt after a failed create (Recommended order 1) wait.
 
 What is known, from the design document (Baseline run 50902453743, Stages) and the improvement log:
 
@@ -22,7 +22,20 @@ Recommended, in this order, each to be agreed as a requirement first:
 2. A change of the test's own record is admitted for any sender, the other account or none, since the record and not the sender is what the rule protects. This touches VER-010 and VER-014, a safety invariant, so it needs the maintainer's explicit decision and tests of the refused cases.
 3. After that the record and judge of stage 1, then stages 2 and 3 of the design. A PUT below a parent record, a record without a text field and a create in another account's name are not reached by 1 and 2.
 
-Measuring: the workflow verifies the newest published assessment, `20261222-054836_dev_dfc2caa8`. Its full run reached no access-control finding before its time limit (38 results not attempted), so there is no baseline for that assessment, and the numbers of the baseline above belong to the older one. Before a build, run the chosen findings once on `main`, then the same on the branch. Candidates there, by the shape of the older cases: T-055 (edit another user's review, `routes/updateProductReviews.ts:18`), T-066 (product update without authentication), T-114 (list of all complaints), T-061 and T-126 (basket items). Confirm the choice against the assessment. Both runs need the maintainer's go and a limit; six findings took 13m29s and USD 2.41.
+Read from the code on 2026-12-22, for items 1 and 2:
+
+- VER-008 already names "an access-control comparison" among the tests that may create their own record through a request declared outside the finding's file. The code is narrower (`OWN_RECORD_CLASSES`), and `test_the_own_record_post_needs_write_permission_and_a_class_that_shows_stored_data` and the class list at the end of the next such test protect that; both change with item 1.
+- The create must be admitted only under an accepted owner plan and only as that owner, like `preparation` today. A create sent before the plan would use up the one own record, and the identifiers a change may name (`ctx.created`, `ctx.owned`) are kept only under a change plan.
+- Admitting the change without credentials is not enough for a verdict: `changed_check` accepts only a normal account as the sender. The proof, the assumed restriction (`FINDING_RESTRICTIONS`, `BROKEN_BY`, `_compared`) and the blocked case (401) need the sender too.
+- One second marker for two senders would not show whose change went through, so each sender needs its own.
+- The identifier of another account's record in a body is not recognised by the code, only forbidden in the prompt. Item 1 makes more create routes reachable for access-control findings, so this gap matters more there than today.
+
+Proposed wording, VER-010 only (not approved); VER-008 and VER-014 keep their text, but item 2 loosens the check in `Controller._write_allowed` that implements VER-014:
+
+- Item 1, after "…then test the other account's read.": "Where the finding names no request that creates such a resource, the one creating request of VER-008 may create it; only the account the accepted test plan names as owner sends it."
+- Item 2, in the implied restrictions: "a request without login must not get an account's answer or change a record an account created". And the write proof: "A write proof changes only that created resource, as another normal account or without credentials, using its returned identifier, in the request's path or in the body field the finding's request takes it in, and a second generated marker of its own for each sender; the owner's read must show that marker to confirm the change, or retain the first after a 403 or 404 response to that write, or a 401 response where it was sent without credentials, to support blocked-by-control for that sender." A privileged identity stays read-only.
+
+Measuring: the workflow verifies the newest published assessment, `20261222-054836_dev_dfc2caa8`. Its full run reached no access-control finding before its time limit (38 results not attempted), so there is no baseline for that assessment, and the numbers of the baseline above belong to the older one. Before a build, run the chosen findings once on `main`, then the same on the branch. Candidates there, by the shape of the older cases: T-055 (edit another user's review, `routes/updateProductReviews.ts:18`), T-066 (product update without authentication), T-114 (list of all complaints), T-061 and T-126 (basket items). Confirm the choice against the assessment, which is in appsec-analyzer-test; the session of 2026-12-22 that wrote the wording had no access to that repository. Both runs need the maintainer's go and a limit; six findings took 13m29s and USD 2.41.
 
 It must work beyond Juice Shop, as the maintainer asked for the stored-XSS change: tests in several frameworks, and a run against the PoC `e2e/pocs/idor-orders` (vulnerable and fixed). That PoC has no route that creates an order and passes no source to the agent, so it needs both, or a second small target, before it can measure this.
 
