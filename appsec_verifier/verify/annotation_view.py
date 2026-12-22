@@ -1,4 +1,4 @@
-"""Presentation of the saved results in an assessment (VER-027, VER-035, VER-038, VER-039).
+"""Presentation of the saved results in an assessment (VER-027, VER-035, VER-038, VER-039, VER-081).
 
 Keep this projection separate from proof checks, ratings and the machine-readable verdict vocabulary.
 One row is one Analyzer finding. Only the results cited by that finding can supply runtime observations.
@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections import Counter
 
+from ..static_evidence import contradiction, with_static_evidence
 from .annotation_context import annotation_context, context_counts
 from .effort import short_reason
 from .probes import proof_shown
@@ -89,7 +90,8 @@ def findings(annotated: dict, doc: dict) -> tuple[dict, list[dict], list[dict]]:
             continue
         block = t.get("dynamic_verification") or {}
         refs = block.get("variants") or [block]
-        rows = [results[v["result_ref"]] for v in refs if v.get("result_ref") in results]
+        rows = [with_static_evidence(results[v["result_ref"]], t) for v in refs if v.get("result_ref") in results]
+        results.update((r["result_id"], r) for r in rows)
         lead = _lead(rows) if rows else {}
         verdict = _display_group(rows) if rows else "unmatched"
         if not rows:
@@ -103,7 +105,7 @@ def findings(annotated: dict, doc: dict) -> tuple[dict, list[dict], list[dict]]:
         images = _screenshots(rows)
         view = {**block, "verdict": verdict, "reason": reason, "partial": partial,
                 "context": annotation_context(t, rows),
-                "mechanism_only": _mechanism_only(lead),
+                "mechanism_only": _mechanism_only(lead), "contradiction": contradiction(rows),
                 "review_flags": review_flags(rows), "images": images, "tested": not skipped,
                 "unsupported": skipped and reason == "Unsupported or incomplete"}
         entry = {**t, "dynamic_verification": view}

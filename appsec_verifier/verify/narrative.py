@@ -25,6 +25,8 @@ import json
 from datetime import datetime
 from pathlib import Path
 
+from ..static_evidence import NO_RESULT, no_runtime_result
+
 # A verdict's colour marker for the HTML/Markdown report (the console colours its own line).
 _DOT = {
     "confirmed": "\U0001F534",             # red
@@ -274,7 +276,8 @@ def narrative_markdown(r: dict, records: list[dict] | None, variant: dict | None
     why = report._first_sentence(_verdict_reason(r, variant), 240)
     # Avoid repeating the Result sentence when the verdict reason is the same shown proof.
     tail = f" {report._sentence(why)}" if why and why.rstrip(".") != result_text.rstrip(".") else ""
-    verdict_line = f"- **Verdict** — {dot} **{_label(verdict)}.**" + tail
+    verdict_line = (f"- **Runtime test** — {NO_RESULT}.{tail}" if no_runtime_result(r)
+                    else f"- **Verdict** — {dot} **{_label(verdict)}.**" + tail)
     out = [
         "", "**How the verification went**",
         "", "The test description uses the recorded actions. The agent’s notes appear separately.",
