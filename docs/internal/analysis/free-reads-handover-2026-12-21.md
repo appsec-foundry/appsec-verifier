@@ -35,7 +35,9 @@ Steps 1 to 4 are done on branch `claude/youthful-lamport-056za0`, which holds `c
 1. Done: the maintainer merged pull request 46, so the free reads are kept. Recommended on 2026-12-21 and not answered: put the write side after the injection work.
 2. If kept or extended, the next build by the evidence of both runs: a change of the test's own record by any sender, and the create of the own record without derivation. Both are features and need their requirement wording agreed (design document, Requirement drafts).
 3. Measured in run 50913386612 (improvement log): T-050 and T-035 sent no unnamed read and confirmed; T-034 confirmed a second time with its read; T-081 stays undecided at the target's "already liked" answer. T-090 has no proof method and belongs in no selection.
-4. `graphify update .` is still to run where it is installed.
+4. Done: pull request 47 (merged, `08314dd`) removed the `prerequisite` flag from the three hints that still asked the agent for it; the field stays in the schema, set by the Verifier.
+5. Start here. The maintainer named the stored-XSS findings without a request variant as the next topic on 2026-12-22 (T-027, T-028, T-029 of the full run `20261222-054836_dev_dfc2caa8`, run on `main` with the free reads) and asked for a generic solution. The cause and a changed sentence for VER-008 are in the improvement log (Open problems, 2026-12-22): the create of the test's own record without derivation, the first of the two items under 2. Recommended: the full variant, a write the agent sends or names. The maintainer answered "ok"; confirm the wording before building. Nothing is built: the session that proposed it was stopped by a safety filter when it began the build and did not continue it. After the build, with the maintainer's go: T-026, T-071, T-068, T-069 and T-005 as control from the reference assessment, about 12 minutes. Still to find out: why T-029 stopped after 51 s on source searches.
+6. `graphify update .` is still to run where it is installed.
 
 ## Practical notes
 
