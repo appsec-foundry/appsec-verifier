@@ -435,6 +435,30 @@ def test_strict_json_rejects_non_finite_numbers():
         strict_json('{"a": NaN}')
 
 
+@pytest.mark.parametrize("raw, found", [
+    ('{"verdict": "confirmed", "verdict": "inconclusive"}', "it repeats the key 'verdict'"),
+    ('{"verdict": "inconclusive", "rationale": "the page showed nothing"', "it is not valid JSON ("),
+    ('{"path": "/a", "wait_ms": Infinity}', "it holds a non-finite number"),
+    ('["verdict"]', "without duplicate keys"),
+])
+def test_a_refused_args_json_names_the_fault_found(raw, found):
+    action = parse_step({"action": "submit_verdict", "args_json": raw})
+    assert action["refused"] == "submit_verdict" and action["args"] is None and "verdict" not in action
+    assert "args_json must be one JSON object without duplicate keys" in action["error"] and found in action["error"]
+
+
+def test_a_blank_optional_text_of_a_verdict_counts_as_omitted():
+    verdict = {"verdict": "not-reproducible", "rationale": "the stored comment came back empty"}
+    step = {"action": "submit_verdict", "args_json": json.dumps({**verdict, "image_explanation": "", "deviation": " "})}
+    assert parse_step(step) == {"verdict": verdict}
+    # A required text and another action's blank argument stay as sent; a text that is too short is still refused.
+    blank = parse_step({"action": "submit_verdict", "args_json": json.dumps({**verdict, "rationale": ""})})
+    assert blank == {"verdict": {**verdict, "rationale": ""}}
+    short = parse_step({"action": "submit_verdict", "args_json": json.dumps({**verdict, "image_explanation": "x"})})
+    assert "is too short" in short["error"]
+    assert parse_step(_wire("http_request", role="a", path=""))["args"] == {"role": "a", "path": ""}
+
+
 # ── HostPlanner: bounds and fail-closed handling ──────────────────────────────
 
 class ScriptedHost:
