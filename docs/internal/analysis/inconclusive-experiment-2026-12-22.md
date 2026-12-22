@@ -1,6 +1,6 @@
-# Experiment draft on interpreting inconclusive findings
+# Experiment on interpreting inconclusive findings
 
-Draft for review, 2026-12-22. Neither part has run. Part 1 tests whether a clearer report helps readers interpret an unchanged verdict. Part 2 independently checks whether the saved evidence justifies that verdict.
+2026-12-22. The packs and the scoring are implemented in [`tests/tools/inconclusive_experiment.py`](../../../tests/tools/inconclusive_experiment.py). Neither part has run. Part 1 tests whether a clearer report helps readers interpret an unchanged verdict. Part 2 independently checks whether the saved evidence justifies that verdict.
 
 ## Reference cases
 
@@ -8,7 +8,7 @@ The [December 22 Juice Shop run](https://github.com/matthiasrohr/appsec-analyzer
 
 Use the [original report](https://github.com/matthiasrohr/appsec-analyzer-test/blob/6fd874633229c05558d8146715dec233459f6f22/results/juice-shop/standard/20261222-155709_dev_2b501f2c/verification-juice-shop-standard.md) and its [saved results](https://github.com/matthiasrohr/appsec-analyzer-test/blob/6fd874633229c05558d8146715dec233459f6f22/results/juice-shop/standard/20261222-155709_dev_2b501f2c/verification-juice-shop-standard.yaml) together. The table is a preliminary reading for the experiment designer. Keep it out of the reader exercise. In particular, an agent's explanation of why a step was necessary remains an interpretation.
 
-The committed report often gives only the status and size of an answer. The recorded exchanges are in the HAR files, which are not committed. They should be in the workflow artifacts below. Their contents have not been checked for this draft. Before either part starts, download the artifacts, compare each HAR file with the `sha256` in the saved results and keep redacted copies until both parts are finished. T-080, T-081 and T-082 list no evidence file, so only the report and saved results describe those attempts.
+The committed report often gives only the status and size of an answer. The saved results also hold the bodies of the steps the report shows, but none for T-032, T-042, T-078 and T-097. Handing out only those would also tell a reviewer which cases were confirmed. The complete exchanges are in the HAR files, which are not committed. They should be in the workflow artifacts below, whose contents have not been checked. Keep a copy of the artifacts until both parts are finished. T-080, T-081 and T-082 list no evidence file, so only the report and saved results describe those attempts.
 
 | Run and Verifier | Artifact in appsec-analyzer-test | Expires |
 | --- | --- | --- |
@@ -38,9 +38,26 @@ Keep the [three-finding follow-up](https://github.com/matthiasrohr/appsec-analyz
 
 These are independent descriptions. For example, a test may have a checked proof and still end at a limit. Keep the reason for stopping separate from the reason a particular observation is missing.
 
-## People
+## Preparing the packs
 
-The two parts need six people: one writes the answer key and prepares the redacted records, one writes version B, two are the readers of part 1 and two are the reviewers of part 2. Nobody takes a second role, because each role depends on not having seen what another one produces.
+Download and unpack the three artifacts into one directory, then run in the Verifier repository, with a clone of appsec-analyzer-test beside it:
+
+```sh
+python tests/tools/inconclusive_experiment.py prepare --runs ../appsec-analyzer-test --har ARTIFACTS --output PACKS
+```
+
+The command reads the runs from the commits linked in this document and accepts a HAR file only if its SHA-256 is the one in the saved results. If one is missing it stops. `--allow-incomplete` then writes a trial pack, marked as such, to look at the form. It never writes into a directory that already has files.
+
+The experiment needs five people. Each gets only their own directory and takes no second role, because each role depends on not having seen what another one produces.
+
+| Directory | For | Content |
+| --- | --- | --- |
+| `key-author/` | Author of the answer key | Original entries with the recorded exchanges, `key.yaml` to fill in |
+| `reader-1/`, `reader-2/` | Readers of part 1 | The eleven cases in their versions, `answers.yaml` to fill in |
+| `reviewer-1/`, `reviewer-2/` | Reviewers of part 2 | The 22 blinded cases, the proof rules of each run, `labels.yaml` to fill in |
+| `organiser/` | Whoever runs the experiment | Which case is which, `part1-scores.yaml`, `part2-agreed.yaml` |
+
+Finding numbers, addresses and the application's name are taken out. Paths and source files stay because the evidence cannot be judged without them, so choose people who do not know the application or these runs.
 
 ## 1. Can readers tell what happened?
 
@@ -48,29 +65,29 @@ Separating the verdict, the evidence and the reason a test ended should help rea
 
 Prepare two versions of each of the eleven entries in the table. A is the original entry. B changes only the opening summary. Both versions link to the same recorded steps, carry the same QA objections and omit later results. Preserve the verdict, confidence, rating and proof. Use the same language and remove identifying target data from both versions.
 
-The author of B has not seen the answer key or the case table above. They fill each field by the same rule for every case, using only the saved results, the report and the HAR files. Otherwise B could hand readers the answers, and the comparison would not show whether the Verifier could produce such a summary.
+The tool writes B by the same rules for every case, from saved fields only. Otherwise B could hand readers the answers, and the comparison would not show whether the Verifier could produce such a summary. The rules were written with these cases known, so a gain needs confirming on other runs.
 
 | Field in B | Rule |
 | --- | --- |
 | Verdict | The saved verdict and confidence, unchanged. |
-| Observation | Recorded answers and browser results with their step numbers. A statement about an answer's content needs the recorded body. Without it, attribute the statement to the agent. |
-| Missing evidence | The proof the finding's class requires that no recorded step provides. The agent's explanation for the gap may follow, labelled as such. |
-| Why the test ended | The recorded limit, refusal or error if it ended the test, otherwise that the agent returned its verdict. If the record gives no reason, “Reason unknown”. |
+| Observation | The recorded status of each step, whether an answer contains the marked input sent in a JSON body, whether the browser recorded an execution of the marker, and a passed proof check with its steps. |
+| Missing evidence | The proof the finding's class requires, or none where a proof was checked. The agent's explanation follows as the report prints it, labelled as not checked. |
+| Why the test ended | The recorded reason if the Verifier stopped the test, otherwise that the agent returned its verdict. If the record gives neither, “Reason unknown”. |
 
-The example applies these rules to the committed report, before the HAR file has been checked.
+For a finding with a checked proof, the report's own proof statement stays below these fields.
 
-| Field in B | Example for [T-034](https://github.com/matthiasrohr/appsec-analyzer-test/blob/6fd874633229c05558d8146715dec233459f6f22/results/juice-shop/standard/20261222-155709_dev_2b501f2c/verification-juice-shop-standard.md#L2306-L2324) |
+| Field in B | Output for [T-034](https://github.com/matthiasrohr/appsec-analyzer-test/blob/6fd874633229c05558d8146715dec233459f6f22/results/juice-shop/standard/20261222-155709_dev_2b501f2c/verification-juice-shop-standard.md#L2306-L2324) |
 | --- | --- |
-| Verdict | Inconclusive. |
-| Observation | The application accepted the submitted product (step 6, status 201). According to the agent, a later read returned the submitted value (step 9). The browser recorded no execution of the marker (steps 7, 8 and 10). |
-| Missing evidence | An execution of the marker in the browser. Agent's explanation: the affected view may open only after a click, which the browser check cannot perform. |
-| Why the test ended | The agent returned an inconclusive verdict. No limit is recorded. |
+| Verdict | Inconclusive, low confidence. |
+| Observation | The application answered 201 (step 6); 200 (step 9). The answer to step 6 contains the marked input it sent. A later read returned that input (step 9). The browser recorded no execution of the marker (steps 7, 8, 10). |
+| Missing evidence | An execution of the marker in the browser. Agent's explanation, not checked: the first sentence of its rationale, cut as in the report. |
+| Why the test ended | The agent returned the verdict inconclusive. No limit is recorded. |
 
 Only a recorded classification under [VER-076](../../../requirements.md#verify-findings-with-evidence) warrants the label *supporting evidence*. The response in T-034 alone does not qualify. Omit speculative remedies.
 
-1. Have the author of the answer key write it from the original records, including the HAR files, and keep it from the author of B and the readers. For each case record the observed fact and its step, the conclusion it supports, what remains unknown and the documented reason for stopping. Accept “unknown” where the record is silent.
+1. Have the author of the answer key write it from the original records, including the HAR files, and keep it from the readers. For each case record the observed fact and its step, the conclusion it supports, what remains unknown and the documented reason for stopping. Accept “unknown” where the record is silent.
 2. Present the entries in the order T-032, T-033, T-034, T-010, T-042, T-078, T-080, T-011, T-081, T-082, T-097. Give reader 1 version A of T-032, T-034, T-078, T-081, T-097 and T-010, and version B of T-033, T-042, T-080, T-082 and T-011. Reverse the assignment for reader 2. Each reader sees five open findings in one version, four in the other and one control in each. Each sees every finding once, without the key or the other reader's answers.
-3. Ask each reader independently what was observed, what follows from it, what evidence is missing and why the test ended. Score each answer against the key. Record any unsupported confirmation, negative conclusion or change to a checked verdict separately.
+3. Ask each reader independently what was observed, what follows from it, what evidence is missing and why the test ended. The organiser scores each answer against the key in `part1-scores.yaml`. Record any unsupported confirmation, negative conclusion or change to a checked verdict separately.
 4. For each of the nine open findings, score each version as correct only if the reader answered all four questions correctly. Report how many cases readers answered correctly with both versions, with A alone, with B alone or with neither. Score the two confirmed controls separately.
 
 For this pilot, take B forward for a larger reader study only if it yields at least two more fully correct cases out of nine than A, both controls are correctly understood in B and no reader draws an unsupported conclusion from B. Otherwise keep A and record the errors. The two-case margin avoids deciding on one finding. It also exceeds the one case by which the 5/4 assignment alone could favour B if one reader answered everything correctly and the other nothing. With two readers and one application, a larger difference may still reflect which findings each reader found easy.
@@ -102,6 +119,8 @@ Report raw counts and a cross-tabulation of reviewer and Verifier verdicts. Keep
 Investigate every unsupported positive or negative verdict individually. If a reader misinterprets a justified verdict, revise the presentation. If the record cannot support the verdict itself, document the discrepancy separately for review. Neither experiment changes an existing result.
 
 ## Record and decision
+
+`python tests/tools/inconclusive_experiment.py score PACKS` prints the counts of both parts and the decision for part 1, `--part 1` or `--part 2` only one of them. It refuses missing scores, a disagreement without an agreed label and a negative label without a decision on its scope.
 
 For part 1, retain case ID, version, anonymous reader number, four scores and any incorrect conclusion. For part 2, retain run, finding and variant IDs, cited step numbers, both independent labels, agreed label or reason for exclusion and original verdict. Record the two decisions separately in the [improvement log](../improvement-log.md#findings), including counts, disagreements and unresolved questions.
 
