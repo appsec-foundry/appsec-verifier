@@ -370,7 +370,7 @@ def test_only_another_normal_account_or_no_credentials_change_and_only_the_recor
     # The creating answer named 7, but the owner's read has not shown the marker there yet: read, never change.
     unread = _change_controller(tmp_path, plan, owned=(), created={"7"})
     unread.before("http_request", {"path": "/api/Feedbacks/7", "role": "account-1"})
-    with pytest.raises(ToolError, match="must not name an existing record"):
+    with pytest.raises(ToolError, match="read this record back as account-1 first"):
         unread.before("http_request", {"path": "/api/Feedbacks/7", "method": "PUT", "role": "account-2",
                                        "json": {"comment": SECOND}})
 
@@ -408,6 +408,20 @@ def test_a_change_may_name_what_the_owner_created_and_then_read_with_its_marker(
     assert tools.ctx.owned == set()                                    # never created
     tools.http_request(role="account-1", path="/api/Feedbacks/7")
     assert tools.ctx.owned == {"7"}
+
+
+@pytest.mark.parametrize("sender", ["account-2", None])
+def test_a_change_before_the_owners_read_is_refused_and_names_that_read(tmp_path, sender):
+    """The plan is accepted and the record created; what is missing is the owner's read, not a plan (VER-010)."""
+    plan = {"kind": "access-control", "owner": "account-1", "path": "/api/Feedbacks/:id", "change": CHANGE,
+            "second_marker": SECOND}
+    change = {"method": "PUT", "path": "/api/Feedbacks/7", "json": {"comment": SECOND},
+              **({"role": sender} if sender else {})}
+    with pytest.raises(ToolError, match="read this record back as account-1 first"):
+        _change_controller(tmp_path, plan, created={"7"}).before("http_request", change)
+    with pytest.raises(ToolError, match="must not name an existing record"):
+        _change_controller(tmp_path, plan, created={"8"}).before("http_request", change)
+    _change_controller(tmp_path, plan, owned={"7"}, created={"7"}).before("http_request", change)
 
 
 EDIT_VARIANT = {"id": "edit", "hypothesis": "Any account changes any feedback",

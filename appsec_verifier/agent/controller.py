@@ -440,6 +440,10 @@ class Controller:
             if sender is not None and sender != (args.get("role") or ""):
                 raise ToolError(f"{sender or 'a request without a role'} already sent this plan's change; declare the "
                                 "plan again for another sender, so that each has a second_marker of its own (VER-010)")
+            if change_write and self._created(change, path) and not self._created(change, path, "owned"):
+                raise ToolError(f"read this record back as {plan.get('owner')} first: the change is sent only after "
+                                "the owner's read under this plan showed the record with the marker; then send the "
+                                "change again (VER-010)")
             self._write_allowed(path, args, matching, created=change_write and self._created(change, path, "owned"))
         # Under an own-resource plan the owner, and only the owner, may also write to the finding's routes (VER-010).
         owner_write = (name == "http_request" and self.plan and self.plan.get("owner") and method not in SAFE_METHODS
