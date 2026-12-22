@@ -24,7 +24,9 @@ with scripts that send no write: at most READ_ALLOWANCE different ones per
 finding, of which a privileged identity sends at most three. It is marked in the
 recorded arguments, so no plan and no proof uses it (VER-008, VER-047). For a finding whose weakness
 shows where stored data is rendered or evaluated, one derived POST may create the
-test's own record although another file declares it; the Verifier derives it from
+test's own record although another file declares it, and for an access-control
+finding the owner of the accepted plan, and no one else, may create the record so
+(VER-010); the Verifier derives it from
 the source checkout itself where the agent sends it, it is sent once, changes no
 field the sign-in uses and is no route of the finding (VER-008), unless an injection plan names an observing GET:
 then that write may carry the plan's controls into a field of the test
@@ -108,6 +110,9 @@ def sign_in_fields(identities) -> set[str]:
         fields.update(str(auth[k]).lower() for k in ("username_field", "password_field") if auth.get(k))
     return fields
 
+OWNER_CREATES = ("the POST that creates this finding's own test record is sent once, as the owner of an accepted "
+                 "access-control plan: declare plan_test with owner, then send it as that account; the Verifier takes "
+                 "it from the source (VER-008, VER-010)")
 READ_ALLOWANCE = 20   # different GETs per finding beyond the requests it names (VER-047)
 PRIVILEGED_READS = 3  # of those, as a privileged identity
 
@@ -282,11 +287,20 @@ class Controller:
                             "change that account: leave the field out, or send the request without role if it creates "
                             "a new account or record (VER-008)")
 
+    def _creates_as_owner(self, args) -> bool:
+        """VER-010: for an access-control finding only the account the accepted plan names as owner creates the test's
+        own record; sent by anyone else, or before the plan, it would use up the one create and prove nothing."""
+        if getattr(self.ctx.plan, "cls", None) != "access-control":
+            return True
+        plan = self.plan or {}
+        return plan.get("kind") == "access-control" and bool(plan.get("owner")) and args.get("role") == plan["owner"]
+
     def _derive_for_write(self, name, args, method, path) -> bool:
         """VER-008: whether the write the agent sends, not derived yet, is now derived by the Verifier from its source
         declaration (derivation.derive_for_write). Its own refusals come first (no marker, a sign-in field), so a
         write that would not be sent does not use up the finding's one own record."""
-        if name != "http_request" or method != "POST" or not own_record_request(self.ctx, method, self._resolved(path)):
+        if (name != "http_request" or method != "POST" or not self._creates_as_owner(args)
+                or not own_record_request(self.ctx, method, self._resolved(path))):
             return False
         self._write_allowed(path, args, [])
         self._own_write_fields(args)
@@ -370,7 +384,8 @@ class Controller:
             if (not hint and method == "POST" and (name == "http_request" or name == "plan_test"
                                                    and args.get("observe_path"))
                     and own_record_request(self.ctx, method, self._resolved(route_path))):
-                hint = ("the POST that creates this finding's own test record, or stores a value in the test "
+                hint = (OWNER_CREATES if getattr(self.ctx.plan, "cls", None) == "access-control" else
+                        "the POST that creates this finding's own test record, or stores a value in the test "
                         "identity's own account, can be evidenced: read_source the file that declares it, then "
                         "derive_request citing that step (VER-008)")
             raise ToolError("request has no matching route in this finding or its operator-declared resources; "
@@ -386,6 +401,8 @@ class Controller:
                 raise ToolError("the request that creates the test's own record is sent with http_request; it is "
                                 "no test plan and no page to render (VER-008); an injection plan may carry its "
                                 "controls in it only with observe_path, the GET that shows what it stored (VER-011)")
+            if not self._creates_as_owner(args):
+                raise ToolError(OWNER_CREATES)
             if self.own_records:
                 raise ToolError("the finding's own test record is created once (VER-008)")
             self._own_write_fields(args)

@@ -561,9 +561,9 @@ def _access_hint(ctx) -> str:
             "\nOwn-resource proof: call plan_test with kind access-control, owner set to one normal account and "
             "path the GET that reads the resource back (a placeholder such as :id may stand for its id). The "
             "accepted plan returns a marker. Then, as the owner and no one else, create something that belongs to "
-            "that account and holds the marker in a text field the target returns, with one write to a route of "
-            "this finding or its evidenced preparation that names no record in its path, such as a POST to a "
-            "collection. Read it back with the "
+            "that account and holds the marker in a text field the target returns, with one write that names no "
+            "record in its path: a route of this finding, its evidenced preparation, or the POST to a collection "
+            "that the source declares, which the Verifier derives when you send it. Read it back with the "
             "same GET and inputs as the owner, without a role, and as another normal account; never send the "
             "marker in a read. Confirmed needs the owner to see the marker, the read "
             "without a role not to see it, and the other account to see it. Cite the write and the reads. The "
@@ -601,11 +601,10 @@ def _access_hint(ctx) -> str:
     if "owner" in methods and not _creates(ctx):
         # Run 144: without a creating request the agent spent its steps searching the source for one.
         hint += ("\nNo request of this finding, no evidenced preparation and no route the source registers for it "
-                 "creates a record, so the own-resource proof needs a creating request you derive from recorded "
-                 "evidence (derive_request). "
+                 "creates a record, so the own-resource proof needs the POST the source declares for one. "
                  + ("The existing-record proof needs none; prefer it to searching for a creation route."
                     if "existing" in methods else
-                    "If a short look at the source evidences none, report that missing prerequisite."))
+                    "If a short look at the source shows none, report that missing prerequisite."))
     if compare_forms(methods):
         hint += (
             "\nFunction-read proof (VER-078), for a finding about a function a request without credentials or a "
