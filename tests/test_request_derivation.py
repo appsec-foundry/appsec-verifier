@@ -536,7 +536,7 @@ def test_a_refusal_names_the_unread_pages_and_then_the_missing_request(tmp_path)
     ctx = page_script(tmp_path)
     response(ctx, "<p>not found</p>", path="/vulnerabilities/sqli/source/low.php")
     ctx.agent_history[0]["result"] = {"status": 404}
-    unread = "not read yet, /vulnerabilities/sqli/source/, /vulnerabilities/sqli/, with http_request prerequisite"
+    unread = "not read yet, /vulnerabilities/sqli/source/, /vulnerabilities/sqli/, with http_request as an identity"
     with pytest.raises(ToolError, match=unread):
         derive(ctx, "/vulnerabilities/sqli/source/low.php", inputs=[{"location": "query", "name": "id"}])
     with pytest.raises(ToolError, match=unread):

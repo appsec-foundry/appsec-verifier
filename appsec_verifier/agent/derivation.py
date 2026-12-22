@@ -719,7 +719,7 @@ def request_hint(ctx, history) -> str | None:
         left = [p for p in page_candidates(ctx.plan.instance) if urlsplit(resolve(ctx, p)).path not in read]
         if left:
             return ("read a page its file path names that this finding has not read yet, " + ", ".join(left)
-                    + ", with http_request prerequisite=true as an identity, then derive_request citing that step")
+                    + ", with http_request as an identity, then derive_request citing that step")
         return ("the pages its file path names supply no request of this finding; report the missing request as a "
                 "prerequisite instead of trying other routes")
     if getattr(ctx, "source", None) is None:

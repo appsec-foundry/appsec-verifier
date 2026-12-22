@@ -661,8 +661,8 @@ def _access_hint(ctx) -> str:
                      "comparison.")
     if "existing" in methods:
         return hint + ("\nThe existing-record proof needs the identifiers of both accounts' records: find them with "
-                       "the GET of the record's collection under the plan, the finding's GET, or a prerequisite read "
-                       "(prerequisite: true, VER-047), such as a whoami route. The other proofs need no user id or "
+                       "the GET of the record's collection under the plan, the finding's GET, or any other GET "
+                       "(VER-047), such as a whoami route. The other proofs need no user id or "
                        "record id beforehand.")
     return hint + ("\nNone of these proofs needs an account's user id or record id beforehand; reads that only "
                    "look one up, such as a whoami route, are not part of the finding.")
@@ -817,7 +817,7 @@ def _seed(ctx) -> str:
         + (f"Requests the source registers for this finding's handlers, resolved by the Verifier; use them as "
            f"named requests: {registered}\n" if registered else "")
         + (f"No request is named. The file is a page script, so its file path may name one: {', '.join(pages)}. "
-           "Read these with http_request prerequisite=true, as an identity; then derive_request citing that step, "
+           "Read these with http_request, as an identity; then derive_request citing that step, "
            "for the file itself or a form or link there into its directory with an input the file names.\n"
            if pages else "")
         + (f"Evidenced preparation: {preparation}. Only the owner of an accepted access-control plan may "
