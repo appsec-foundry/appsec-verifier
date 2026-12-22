@@ -4,6 +4,8 @@ For a fresh session. It continues [injection-handover-2026-12-21.md](injection-h
 
 ## In short
 
+State on 2026-12-22: the direction below went on in two documents a fresh session reads first: the design [proof-from-record-design-2026-12-21.md](proof-from-record-design-2026-12-21.md) (Next steps 1), with the baseline run of the access-control findings (Next steps 3, run 50902453743), and [free-reads-handover-2026-12-21.md](free-reads-handover-2026-12-21.md) for the first part that is built: a GET the finding does not name needs no declaration (pull request 46, not merged, measured in runs 50909924756 and 50913386612). The text below describes the state before.
+
 Two pull requests of this session are merged into `main` (44: a held injection proof concludes a finding, the Verifier places the marker before a probe's baseline). Branch `claude/tender-bell-cxmk7z` (`d39017a`, from `main` at `77ae0ae`) holds one more change, not merged and without a pull request: a write proof's change may name its record in a body field (VER-010), and a refused DELETE says that no proof covers one. Its measuring run showed the refusal text working and the body field accepted, but the finding it was built for stopped one rule later. That pattern, each single fix exposing the next rule, is the main finding of the day, and the maintainer asked whether restricting the agent this finely makes sense. The answer recorded here: the safety rules do, the form rules mostly do not, and the next step should be a design for access control that judges the proof from the recorded steps instead of adding plan forms. That design is not written yet.
 
 ## State of the code

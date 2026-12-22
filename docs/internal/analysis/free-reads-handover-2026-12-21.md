@@ -30,9 +30,9 @@ The maintainer's interest is points 1 and 2 of the direction: a narrow, fixed sa
 
 ## Next steps
 
-Steps 1 to 4 are done on branch `claude/youthful-lamport-056za0`, which holds `claude/compassionate-pasteur-kxqqdr` and adds the wording in `requirements.md` (VER-008, VER-047, VER-056) and `docs/specification.md`; the system prompt is 116 characters shorter than on `main`. Suite 3386 passed, 14 skipped; ruff clean. Measuring run 50909924756: result in the improvement log (Findings) and the design document. No pull request.
+Steps 1 to 4 are done on branch `claude/youthful-lamport-056za0`, which holds `claude/compassionate-pasteur-kxqqdr` and adds the wording in `requirements.md` (VER-008, VER-047, VER-056) and `docs/specification.md`; the system prompt is 116 characters shorter than on `main`. Suite 3386 passed, 14 skipped; ruff clean. Measuring runs 50909924756 and 50913386612: results in the improvement log (Findings) and the design document. Pull request 46, opened at the maintainer's request on 2026-12-22, not merged.
 
-1. The maintainer decides: keep (pull request from `claude/youthful-lamport-056za0`, confirm the requirement wording with the merge), extend to the write side first, or discard.
+1. The maintainer decides on pull request 46: merging keeps the change and confirms the requirement wording. Recommended on 2026-12-21: keep, and put the write side after the injection work.
 2. If kept or extended, the next build by the evidence of both runs: a change of the test's own record by any sender, and the create of the own record without derivation. Both are features and need their requirement wording agreed (design document, Requirement drafts).
 3. Measured in run 50913386612 (improvement log): T-050 and T-035 sent no unnamed read and confirmed; T-034 confirmed a second time with its read; T-081 stays undecided at the target's "already liked" answer. T-090 has no proof method and belongs in no selection.
 4. `graphify update .` is still to run where it is installed.

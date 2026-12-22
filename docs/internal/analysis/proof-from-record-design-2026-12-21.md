@@ -229,3 +229,5 @@ Section 1a's read part only, built as the [handover](free-reads-handover-2026-12
 | T-090 | not attempted, no proof method for CWE-798 | a wrong selection |
 
 Three unnamed reads in 44 agent calls: the agent does not read for its own sake on these findings. The order of what the baseline supports stands: the two write items first, then the proof rules for the owner and the stored page; free reads remove a class of refusals at no measured cost.
+
+Second run 50913386612 (T-034, T-081, T-062, T-050, T-035; 11m34s, about USD 2.76; `verify-20261221-222227/`): 4 confirmed, T-081 undecided. Four unnamed reads in 43 agent calls; T-050 and T-035, the findings expected to read more, sent none. T-034 confirmed again from the order history. Pull request 46.
