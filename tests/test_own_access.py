@@ -310,11 +310,13 @@ def test_only_another_normal_account_changes_and_only_the_record_the_owner_creat
                                   "json": {"comment": "x"}})
     for role in ("account-1", None, "account-2"):
         c.before("http_request", {"path": "/api/Feedbacks/7", "role": role})          # the derived read
-    with pytest.raises(ToolError, match="may read only the record the owner created"):
-        c.before("http_request", {"path": "/api/Feedbacks/8", "role": "account-2"})
+    other = {"path": "/api/Feedbacks/8", "role": "account-2"}
+    c.before("http_request", other)        # not the owner's record: a read the finding does not name, no proof
+    assert other["prerequisite"] is True
     plain = _change_controller(tmp_path, {**{k: v for k, v in plan.items() if k != "change"}}, owned={"7"})
-    with pytest.raises(ToolError, match="no matching route"):
-        plain.before("http_request", {"path": "/api/Feedbacks/7", "role": "account-1"})  # no change, no GET
+    unplanned = {"path": "/api/Feedbacks/7", "role": "account-1"}
+    plain.before("http_request", unplanned)                                              # no change, no GET
+    assert unplanned["prerequisite"] is True
     # The creating answer named 7, but the owner's read has not shown the marker there yet: read, never change.
     unread = _change_controller(tmp_path, plan, owned=(), created={"7"})
     unread.before("http_request", {"path": "/api/Feedbacks/7", "role": "account-1"})
@@ -537,8 +539,6 @@ READ_VARIANT = {"id": "read", "hypothesis": "Any account reads any basket",
     ("https://app.example.com/rest/basket/2", True),
     ("/rest/basket/:id", False),                                 # a placeholder supplies no value
     ("/rest/basket/{id}", False),
-    ("/rest/basket/2/items", False),                             # another route
-    ("/rest/basket", False),
 ])
 def test_a_path_input_is_supplied_by_the_segment_at_its_placeholder(tmp_path, path, allowed):
     controller = _change_controller(tmp_path)
@@ -549,6 +549,10 @@ def test_a_path_input_is_supplied_by_the_segment_at_its_placeholder(tmp_path, pa
     else:
         with pytest.raises(ToolError, match="declared variant inputs|no matching route"):
             controller.before("http_request", {"role": "account-1", "path": path})
+    for other in ("/rest/basket/2/items", "/rest/basket"):       # another route: a read the finding does not name
+        args = {"role": "account-1", "path": other}
+        controller.before("http_request", args)
+        assert args["prerequisite"] is True
 
 
 @pytest.mark.parametrize("template, path, values", [

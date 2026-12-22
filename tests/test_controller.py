@@ -10,7 +10,7 @@ import pytest
 from test_agent_tools import Resp, _ctx
 from test_experiments import STRATEGY
 
-from appsec_verifier.agent.controller import Controller
+from appsec_verifier.agent.controller import READ_ALLOWANCE, Controller
 from appsec_verifier.agent.loop import AgentProbe
 from appsec_verifier.agent.tools import AgentTools, ToolError
 from appsec_verifier.endpoints import Endpoint
@@ -109,29 +109,58 @@ def test_prerequisite_read_allows_an_unnamed_get(tmp_path):
     assert c.prerequisites == ["GET /api/captcha"]
 
 
-def test_unmarked_unnamed_get_is_still_refused(tmp_path):
+def test_an_unnamed_get_needs_no_declaration_and_is_marked(tmp_path):
+    """VER-008, VER-047: a GET the finding does not name is sent without the agent's flag, as a normal identity or
+    without credentials, and marked in the recorded arguments. A write, a plan and an exposure finding's read
+    there stay refused, and so does a request outside the scope."""
     c = Controller(context(tmp_path))
+    args = {"method": "GET", "path": "/api/captcha"}
+    c.before("http_request", args)
+    assert args["prerequisite"] is True and c.prerequisites == ["GET /api/captcha"]
+    for name, refused in (("http_request", {"method": "POST", "path": "/api/captcha"}),
+                          ("http_request", {"method": "HEAD", "path": "/api/captcha"}),
+                          ("plan_test", {"path": "/api/captcha"})):
+        with pytest.raises(ToolError, match="no matching route|disabled in safe"):
+            c.before(name, refused)
+    with pytest.raises(ToolError, match="out of scope|target origin"):
+        c.before("http_request", {"method": "GET", "path": "https://evil.example/x"})
+    exposure = context(tmp_path)
+    exposure.plan = replace(exposure.plan, cwe="CWE-538")
     with pytest.raises(ToolError, match="no matching route"):
-        c.before("http_request", {"method": "GET", "path": "/api/captcha"})
+        Controller(exposure).before("http_request", {"method": "GET", "path": "/api/captcha"})
 
 
-def test_a_refused_get_names_the_prerequisite_read_of_an_own_record(tmp_path):
-    """Run 138, T-034: the agent asked for its own order history without the flag and was refused without a word
-    of the read VER-047 allows, so it had no record to anchor the lookup. A refused GET names it while reads are
-    left; a write, a plan, an exposure finding and an exhausted allowance do not."""
+def test_a_privileged_identity_reads_at_most_three_unnamed_requests(tmp_path):
+    """VER-047: of the reads a finding does not name, a privileged identity sends at most three; a normal identity
+    may still send the same read."""
+    ctx = context(tmp_path)
+    ctx.identities = [{"role": "customer-a"}, {"role": "admin-1", "privileged": True}]
+    c = Controller(ctx)
+    for i in range(3):
+        c.before("http_request", {"method": "GET", "path": f"/api/p{i}", "role": "admin-1"})
+    c.before("http_request", {"method": "GET", "path": "/api/p0", "role": "admin-1"})     # one of the three, again
+    with pytest.raises(ToolError, match="privileged identity reads at most 3"):
+        c.before("http_request", {"method": "GET", "path": "/api/p9", "role": "admin-1"})
+    c.before("http_request", {"method": "GET", "path": "/api/p9", "role": "customer-a"})
+
+
+def test_the_read_of_an_own_record_is_sent_without_the_flag(tmp_path):
+    """Run 138, T-034: the agent asked for its own order history without the flag and was refused, so it had no
+    record to anchor the lookup. The read is sent (VER-047); a write, a plan, an exposure finding and an exhausted
+    allowance are refused without a word of a flag."""
     c = Controller(context(tmp_path))
-    with pytest.raises(ToolError, match=r"id of a record an identity of the run owns.*prerequisite: true"):
-        c.before("http_request", {"method": "GET", "path": "/rest/order-history"})
+    c.before("http_request", {"method": "GET", "path": "/rest/order-history"})
+    assert c.prerequisites == ["GET /rest/order-history"]
     for name, args in (("plan_test", {"path": "/rest/order-history"}),
                        ("http_request", {"method": "POST", "path": "/rest/order-history"})):
         with pytest.raises(ToolError) as refused:
             c.before(name, args)
         assert "prerequisite: true" not in str(refused.value)
-    for i in range(3):
+    for i in range(READ_ALLOWANCE - 1):
         c.before("http_request", {"method": "GET", "path": f"/api/p{i}", "prerequisite": True})
     with pytest.raises(ToolError) as refused:
-        c.before("http_request", {"method": "GET", "path": "/rest/order-history"})
-    assert "prerequisite: true" not in str(refused.value)
+        c.before("http_request", {"method": "GET", "path": "/rest/orders"})
+    assert "allowance" in str(refused.value) and "prerequisite: true" not in str(refused.value)
     exposure = context(tmp_path)
     exposure.plan = replace(exposure.plan, cwe="CWE-538")
     with pytest.raises(ToolError) as refused:
@@ -154,10 +183,12 @@ def test_prerequisite_read_stays_in_scope(tmp_path):
 
 def test_prerequisite_read_allowance_is_bounded(tmp_path):
     c = Controller(context(tmp_path))
-    for i in range(3):
-        c.before("http_request", {"method": "GET", "path": f"/api/p{i}", "prerequisite": True})
-    with pytest.raises(ToolError, match="allowance"):
-        c.before("http_request", {"method": "GET", "path": "/api/p9", "prerequisite": True})
+    for i in range(READ_ALLOWANCE):
+        c.before("http_request", {"method": "GET", "path": f"/api/p{i}", "prerequisite": i % 2 == 0})
+    for flag in (True, False):                                    # declared or not, the allowance is one
+        with pytest.raises(ToolError, match="allowance"):
+            c.before("http_request", {"method": "GET", "path": "/api/p99", "prerequisite": flag})
+    c.before("http_request", {"method": "GET", "path": "/api/p0"})   # a read already counted is no new one
 
 
 def test_run_experiment_controls_keep_a_budget_apart_from_hand_probes(tmp_path):
@@ -172,8 +203,11 @@ def test_run_experiment_controls_keep_a_budget_apart_from_hand_probes(tmp_path):
         c.before("http_request", req, experiment=True)  # a second run_experiment re-sends: still stopped
     c.before("http_request", {"path": "/search"})  # bounded diagnostics before a plan
     c.plan = {"path": "/search"}
+    unnamed = {"path": "/unrelated"}
+    c.before("http_request", unnamed)                 # a read the finding does not name, no part of the plan
+    assert unnamed["prerequisite"] is True
     with pytest.raises(ToolError):
-        c.before("http_request", {"path": "/unrelated"})
+        c.before("http_request", {"path": "/unrelated", "method": "POST"})
 
 
 def test_a_revised_plan_gets_a_fresh_experiment_budget(tmp_path):
@@ -227,10 +261,16 @@ def test_template_candidates_share_their_declarations_experiment_slot(tmp_path):
 
 
 def test_missing_route_never_guessed(tmp_path):
+    """A finding that names no request gets none from a read: the GET is sent as a read the finding does not name
+    (VER-047), and a plan or a write there is refused."""
     ctx = context(tmp_path)
     ctx.plan.endpoints = ()
-    with pytest.raises(ToolError, match="no matching route"):
-        Controller(ctx).before("http_request", {"path": "/search"})
+    c, args = Controller(ctx), {"path": "/search"}
+    c.before("http_request", args)
+    assert args["prerequisite"] is True and c._routes() == []
+    for name, refused in (("plan_test", {"path": "/search"}), ("http_request", {"path": "/search", "method": "POST"})):
+        with pytest.raises(ToolError, match="no matching route|disabled in safe"):
+            c.before(name, refused)
 
 
 def test_route_rejection_names_the_allowed_routes(tmp_path):
@@ -443,7 +483,7 @@ def test_reading_evidenced_literal_route_permits_targeted_diagnostic(tmp_path):
     c = Controller(ctx)
     c.observe("read_source", {"path": "unrelated.py"}, {"text": "get('/other', handler)"})
     with pytest.raises(ToolError):
-        c.before("http_request", {"path": "/other"})
+        c.before("plan_test", {"path": "/other"})     # no route of the finding: a read only (VER-047)
     c.observe("read_source", {"path": "routes/basket.ts"}, {"text": "get('/search', handler)"})
     c.before("http_request", {"path": "/search"})
 
@@ -487,9 +527,11 @@ def test_browser_fragment_route_cannot_be_changed(tmp_path):
     ctx = context(tmp_path)
     ctx.plan.endpoints = (Endpoint("PAGE", "/#/search", None),)
     c = Controller(ctx)
-    c.before("browser_check", {"path": "/#/search?q=marker"})
-    with pytest.raises(ToolError):
-        c.before("browser_check", {"path": "/#/admin"})
+    named = {"path": "/#/search?q=marker"}
+    c.before("browser_check", named)
+    other = {"path": "/#/admin"}
+    c.before("browser_check", other)                  # a page the finding does not name: read-only, no proof
+    assert other["prerequisite"] is True and "prerequisite" not in named
     with pytest.raises(ToolError):
         c.before("http_request", {"path": "/#/search", "method": "POST"})
 
@@ -500,8 +542,11 @@ def test_absolute_path_cannot_escape_finding_base_prefix(tmp_path):
     c = Controller(ctx)
     c.before("http_request", {"path": "/search"})
     c.before("http_request", {"path": "https://app.example.com/shop/search"})
+    outside = {"path": "https://app.example.com/search"}
+    c.before("http_request", outside)                 # in scope, but no route of the finding: a read only
+    assert outside["prerequisite"] is True
     with pytest.raises(ToolError):
-        c.before("http_request", {"path": "https://app.example.com/search"})
+        c.before("plan_test", {"path": "https://app.example.com/search"})
 
 
 def test_ssrf_query_marker_is_replaced_and_observed(tmp_path):
@@ -1001,9 +1046,8 @@ def test_a_request_outside_the_accepted_plan_names_the_plan_and_the_way_out(tmp_
 
 def test_the_read_of_the_tests_own_record_needs_no_declaration(tmp_path):
     """VER-047: the record a POST of this finding created, by the id its answer returned (ctx.written), is read
-    back without the agent's flag; the read is marked in the recorded arguments and counts against the three
-    reads. Any other GET the finding does not name still needs the declaration, and an exposure finding reads
-    nothing of its own."""
+    back without the agent's flag; the read is marked in the recorded arguments and counts against the
+    allowance, like any other GET the finding does not name. An exposure finding reads nothing of its own."""
     ctx = context(tmp_path)
     ctx.written = {"/api/Feedbacks/9"}
     c = Controller(ctx)
@@ -1011,8 +1055,9 @@ def test_the_read_of_the_tests_own_record_needs_no_declaration(tmp_path):
     c.before("http_request", args)
     assert args["prerequisite"] is True and c.prerequisites == ["GET /api/Feedbacks/9"]
     for path in ("/api/Feedbacks/8", "/api/Users/9", "/api/Feedbacks", "/admin/export"):
-        with pytest.raises(ToolError, match="no matching route"):
-            c.before("http_request", {"method": "GET", "path": path})
+        other = {"method": "GET", "path": path}
+        c.before("http_request", other)
+        assert other["prerequisite"] is True
     with pytest.raises(ToolError):
         c.before("http_request", {"method": "DELETE", "path": "/api/Feedbacks/9"})
     exposure = context(tmp_path)
@@ -1020,7 +1065,7 @@ def test_the_read_of_the_tests_own_record_needs_no_declaration(tmp_path):
     exposure.written = {"/api/Feedbacks/9"}
     with pytest.raises(ToolError, match="no matching route"):
         Controller(exposure).before("http_request", {"method": "GET", "path": "/api/Feedbacks/9"})
-    for i in range(2):
+    for i in range(READ_ALLOWANCE - len(c.prerequisites)):
         c.before("http_request", {"method": "GET", "path": f"/api/p{i}", "prerequisite": True})
     ctx.written.add("/api/Feedbacks/10")
     with pytest.raises(ToolError, match="allowance"):

@@ -422,10 +422,13 @@ def test_the_plan_allows_a_get_of_the_collection_and_nothing_else_there(tmp_path
     assert [existing_collection(p) for p in ("/:id", "/api/me", "/a/:x/b/:y")] == [None, None, None]
     ctx = card_context(tmp_path, "vulnerable")
     controller = Controller(ctx)
-    with pytest.raises(ToolError, match="no matching route"):
-        controller.before("http_request", {"role": "account-1", "path": "/api/cards"})
+    unplanned = {"role": "account-1", "path": "/api/cards"}
+    controller.before("http_request", unplanned)       # without the plan: a read the finding does not name
+    assert unplanned["prerequisite"] is True
     controller.plan = {k: v for k, v in CARD_PLAN.items() if k != "strategy"}
-    controller.before("http_request", {"role": "account-1", "path": "/api/cards"})
+    planned = {"role": "account-1", "path": "/api/cards"}
+    controller.before("http_request", planned)         # under the plan: the list the proof may cite (VER-067)
+    assert "prerequisite" not in planned
     with pytest.raises(ToolError):
         controller.before("http_request", {"role": "account-1", "method": "POST", "path": "/api/cards",
                                            "json": {"last4": "vrf1a2b3c4d"}})

@@ -188,15 +188,24 @@ def test_the_seed_carries_the_hint_as_data_only_where_there_is_one(tmp_path):
 
 
 def test_a_hint_allows_no_request_the_run_would_refuse(tmp_path):
+    """A hint adds no route: a plan or a write on the hinted request is refused as without it, and a GET there is
+    the read the finding does not name that any run may send, which no proof uses (VER-047)."""
     ctx = context(tmp_path)
     before = Controller(ctx)._routes()
-    with pytest.raises(ToolError):
-        Controller(ctx).before("http_request", {"method": "GET", "path": "/admin/export"})
+    refused = (("plan_test", {"path": "/admin/export"}),
+               ("http_request", {"method": "POST", "path": "/admin/export"}))
+    for name, args in refused:
+        with pytest.raises(ToolError):
+            Controller(ctx).before(name, dict(args))
     ctx.earlier_confirmation = {"run": "r", "requests": ["http_request GET /admin/export as customer-a"]}
     controller = Controller(ctx)
     assert controller._routes() == before
-    with pytest.raises(ToolError):
-        controller.before("http_request", {"method": "GET", "path": "/admin/export"})
+    for name, args in refused:
+        with pytest.raises(ToolError):
+            controller.before(name, dict(args))
+    read = {"method": "GET", "path": "/admin/export"}
+    controller.before("http_request", read)
+    assert read["prerequisite"] is True
 
 
 def test_the_report_names_the_run_the_hint_came_from(tmp_path):

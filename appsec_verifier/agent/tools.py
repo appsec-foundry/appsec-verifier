@@ -1290,7 +1290,9 @@ class AgentTools:
                 )
 
     def browser_check(self, *, path: str, role: str | None = None, wait_ms: int = 1500,
-                      response_step: int | None = None) -> dict:
+                      response_step: int | None = None, prerequisite: bool = False) -> dict:
+        # `prerequisite` is set by the controller for a page the finding does not name (VER-008, VER-047): its
+        # scripts send no write, whatever the run's mode.
         from ..tools.browser import BrowserError
 
         if self.ctx.plan.cls != "xss":
@@ -1319,7 +1321,8 @@ class AgentTools:
                 finding_id=self.ctx.plan.id,
                 name=evidence_name(self.ctx.plan),
                 wait_ms=wait_ms,
-                safe=self.ctx.safe or self.ctx.read_only or bool(role and self._privileged(role)),
+                safe=(self.ctx.safe or self.ctx.read_only or prerequisite is True
+                      or bool(role and self._privileged(role))),
                 role=role,
                 document=document,
             )

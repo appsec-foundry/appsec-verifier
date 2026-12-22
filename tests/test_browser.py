@@ -275,15 +275,16 @@ def test_browser_check_refuses_an_unrenderable_recorded_step(responses, path, ms
     assert ctx.browser.calls == []    # nothing is rendered when the recorded step cannot be trusted
 
 
-@pytest.mark.parametrize("check, confirmed", [
-    ({"path": "/msg", "response_step": 1}, True),     # the recorded answer of the write to this route
-    ({"path": "/msg"}, False),                        # a GET navigation the finding does not name
-    ({"path": "/msg", "response_step": 2}, False),    # a step that is not the write to this route
+@pytest.mark.parametrize("check, confirmed, opened", [
+    ({"path": "/msg", "response_step": 1}, True, 1),     # the recorded answer of the write to this route
+    ({"path": "/msg"}, False, 1),                        # a GET navigation the finding does not name: no proof
+    ({"path": "/msg", "response_step": 2}, False, 0),    # a step that is not the write to this route
 ])
-def test_the_answer_to_a_write_is_rendered_through_the_agent_loop(check, confirmed):
+def test_the_answer_to_a_write_is_rendered_through_the_agent_loop(check, confirmed, opened):
     """VER-009: a finding that names only POST /msg renders the recorded answer of its write. The controller checks
     that render as the write it shows, which it allowed when it was sent; a navigation to the route, or a render of
-    another step, is still checked as a GET the finding does not name."""
+    another step, is checked as a GET the finding does not name: the page may be opened read-only, and an
+    execution there confirms nothing (VER-047)."""
     browser = FakeBrowser({"executed": True, "context_verified": True, "evidence": []})
     page = SimpleNamespace(status_code=200, text="<p>vrfaa note</p>", headers={"content-type": "text/html"})
     planner = Scripted([
@@ -296,7 +297,9 @@ def test_the_answer_to_a_write_is_rendered_through_the_agent_loop(check, confirm
     ctx.http = SimpleNamespace(request=lambda *a, **k: page)
     result = AgentProbe("xss", lambda: planner).run(ctx)
     assert (result.verdict == "confirmed") is confirmed, result.rationale
-    assert len(browser.calls) == (1 if confirmed else 0)
+    assert len(browser.calls) == opened
+    if opened and not confirmed:
+        assert browser.calls[0]["safe"] is True       # its scripts send no write, although the run is intrusive
 
 
 # ── VER-009: confirmed XSS needs an executed marker ───────────────────────────
