@@ -43,6 +43,7 @@ live run, and each variant's output is kept as an artifact for 14 days.
 | PoC | Class | Findings |
 | --- | --- | --- |
 | `idor-orders` | access control | T-001 IDOR on `GET /api/orders/:id`, T-002 admin list without login, T-003 public catalogue reported as IDOR (decoy: must never be confirmed) |
+| `own-record-desk` | access control | T-001 IDOR on `GET /api/tickets/:id`, T-002 `PUT /api/notices/:id` without login, on a Flask app with its source. No record exists at the start and the assessment names no creating request: the Verifier has to take it from a blueprint mounted below a prefix. Runs with `--allow-intrusive` |
 | `stored-xss-board` | XSS | T-001 stored XSS on `GET /board/latest` of a Flask app, with its source; the finding names only the page, the request that stores a message is declared in a blueprint mounted below a prefix. Runs with `--allow-intrusive` |
 | `juice-shop` | all 55 dynamic findings of `examples/juice-shop` | OWASP Juice Shop, pinned image, with its source at the assessment's commit (`--source`) and a marker file. Variants `safe` and `intrusive` (`--allow-intrusive`) separate "needs a setting" from "the Verifier falls short". Live only on request: Run workflow with `poc: juice-shop` |
 

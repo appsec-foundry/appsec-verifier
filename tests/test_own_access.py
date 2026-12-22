@@ -251,8 +251,10 @@ def test_another_account_changing_the_owners_record_confirms_at_medium():
     (changed(change_path="/api/Feedbacks/8"), {"7"}, "must name the record the owner's write created"),
     (changed(), set(), "must name the record the owner's write created"),
     (_change(changed(), 3, role="account-1"), {"7"}, "the owner sent the second marker itself"),
-    (_change(changed(), 3, role=None), {"7"}, "neither the owner's creation nor the other account's change"),
-    (_change(changed(), 3, role="admin-1"), {"7"}, "neither the owner's creation nor the other account's change"),
+    (_change(changed(), 3, role="admin-1"), {"7"}, "neither the owner's creation nor the change by another normal"),
+    (changed()[:4] + [_change(changed(), 3, role=None)[3]] + changed()[4:], {"7"}, "two identities sent the second"),
+    (_change(changed(change_path="/api/Feedbacks/8"), 3, role=None), {"7"}, "must name the record the owner's write"),
+    (_change(changed(), 3, role=None, identity="account-1"), {"7"}, "the owner's own session"),
     (_change(changed(), 3, identity="account-1"), {"7"}, "the owner's own session"),
     (changed()[:2] + changed()[3:], {"7"}, "does not show the marker before the change"),
     (changed()[:4], {"7"}, "cite the owner's read after the change"),
@@ -271,6 +273,53 @@ def test_write_proof_negative_verdicts():
     assert result.verdict == "inconclusive" and "the change went through" in result.rationale
     result = _check(changed(after=f'{{"comment":"{M}"}}'), "not-reproducible", owned={"7"})
     assert result.verdict == "inconclusive" and "only a 403 or 404" in result.rationale
+
+
+def anonymous_change(**kwargs):
+    return _change(changed(**kwargs), 3, role=None, identity="anonymous")
+
+
+def test_a_change_without_credentials_confirms_and_breaks_the_rule_that_a_login_is_required():
+    """VER-010: the record the test created decides what may be changed, not who sends the change."""
+    result = _check(anonymous_change(), owned={"7"}, scope={}, assume=True)
+    assert result.verdict == "confirmed" and result.confidence == "medium"
+    assert "a request without a login wrote to" in result.proof["scope"]
+    assert result.proof["form"] == "record-change-without-login"
+    restriction = result.proof["access_restriction"]
+    assert restriction["assumed"] and restriction["restriction"] == "The request requires a signed-in account."
+    assert restriction["allowed_roles"] == ["account-1"] and restriction["denied_roles"] == ["anonymous"]
+    # Without the assumption, and with a policy that denies only the other account, the access stays unrated.
+    assert _check(anonymous_change(), owned={"7"}, scope={}).verdict == "inconclusive"
+    assert _check(anonymous_change(), owned={"7"}).verdict == "inconclusive"
+
+
+@pytest.mark.parametrize("may, verdict", [("owner", "confirmed"), ("signed-in", "confirmed"), ("admin", "confirmed"),
+                                          ("anyone", "inconclusive")])
+def test_the_operators_rule_decides_a_change_without_credentials(may, verdict):
+    scope = {"access_rules": [{"request": "PUT /api/Feedbacks/:id", "may": may}]}
+    assert _check(anonymous_change(), owned={"7"}, scope=scope, assume=True).verdict == verdict
+
+
+def test_a_refused_change_without_credentials_is_blocked_also_with_401():
+    kept = f'{{"comment":"{M}"}}'
+    for status in (401, 403, 404):
+        refused = anonymous_change(after=kept, change_status=status)
+        assert _check(refused, "blocked-by-control", owned={"7"}).verdict == "blocked-by-control"
+    # 401 to a signed-in account means its session failed, not that a control refused it.
+    assert _check(changed(after=kept, change_status=401), "blocked-by-control", owned={"7"}).verdict == "inconclusive"
+
+
+def test_each_sender_of_a_change_needs_a_plan_of_its_own(tmp_path):
+    plan = {"kind": "access-control", "path": "/api/Feedbacks/:id", "owner": "account-1", "change": CHANGE,
+            "second_marker": SECOND}
+    c = _change_controller(tmp_path, plan, owned={"7"})
+    send = {"path": "/api/Feedbacks/7", "method": "PUT", "json": {"comment": SECOND}}
+    c.ctx.agent_history = [{"tool": "http_request", "args": {**send, "role": "account-2"}, "result": {"status": 403}}]
+    with pytest.raises(ToolError, match="account-2 already sent this plan's change"):
+        c.before("http_request", dict(send))
+    second = MARKER[0] + "0badcafe"
+    c.plan = {**plan, "second_marker": second}
+    c.before("http_request", {**send, "json": {"comment": second}})
 
 
 def _change_controller(tmp_path, plan=None, owned=(), created=None):
@@ -295,14 +344,15 @@ def test_a_change_plan_reads_the_changed_path_although_the_finding_names_no_get(
                                                                              "path": "/api/Feedbacks/:id"}})
 
 
-def test_only_another_normal_account_changes_and_only_the_record_the_owner_created(tmp_path):
+def test_only_another_normal_account_or_no_credentials_change_and_only_the_record_the_owner_created(tmp_path):
     plan = {"kind": "access-control", "path": "/api/Feedbacks/:id", "owner": "account-1", "change": CHANGE,
             "second_marker": SECOND}
     c = _change_controller(tmp_path, plan, owned={"7"})
     c.before("http_request", {"path": "/api/Feedbacks/7", "method": "PUT", "role": "account-2",
                               "json": {"comment": SECOND}})
+    c.before("http_request", {"path": "/api/Feedbacks/7", "method": "PUT", "json": {"comment": SECOND}})
     for role, path in (("account-2", "/api/Feedbacks/8"), ("account-1", "/api/Feedbacks/7"),
-                       (None, "/api/Feedbacks/7"), ("admin-1", "/api/Feedbacks/7")):
+                       (None, "/api/Feedbacks/8"), ("admin-1", "/api/Feedbacks/7")):
         with pytest.raises(ToolError, match="must not name an existing record|accepted test plan"):
             c.before("http_request", {"path": path, "method": "PUT", "role": role, "json": {"comment": SECOND}})
     with pytest.raises(ToolError, match="must carry"):

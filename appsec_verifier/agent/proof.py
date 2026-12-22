@@ -91,6 +91,7 @@ from .experiments import (
     ObservationError,
     access_check,
     callback_injection_check,
+    change_sender,
     complete_experiment_citations,
     experiment_groups,
     injection_proof,
@@ -368,7 +369,8 @@ def _checked(result, history, cited, ctx=None):
     events = {k: v for k, v in (result.proof or {}).items() if k in ("executed", "callback_hit")}
     scope = "cited requests only"
     if plan.get("change"):
-        scope = (f"cited requests only, on a resource {plan['owner']} created and another account wrote to; the "
+        writer = "a request without a login" if change_sender(history, plan) == "" else "another account"
+        scope = (f"cited requests only, on a resource {plan['owner']} created and {writer} wrote to; the "
                  "record with the markers stays on the target")
         events["marker"] = "".join(getattr(ctx, "marker", None) or ())
         events["second_marker"] = plan.get("second_marker")
@@ -392,7 +394,8 @@ def _checked(result, history, cited, ctx=None):
         "contract": 3,
         "steps": cited or [],
         "kind": plan.get("kind", "marker"),
-        "form": proof_form(getattr(getattr(ctx, "plan", None), "cls", None), plan),
+        "form": ("record-change-without-login" if change_sender(history, plan) == "" else
+                 proof_form(getattr(getattr(ctx, "plan", None), "cls", None), plan)),
         "tested_path": plan.get("path"),
         "variant": plan.get("variant"),
         "hypothesis": plan.get("hypothesis"),

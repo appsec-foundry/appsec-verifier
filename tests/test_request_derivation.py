@@ -1047,8 +1047,8 @@ def test_the_own_record_post_needs_write_permission_and_a_class_that_shows_store
     source(safe, declared, path="server.ts")
     with pytest.raises(ToolError, match="intrusive mode"):
         derive(safe, "/api/Feedbacks", method="POST")
-    for cls, cwe in (("access-control", "CWE-639"), ("open-redirect", "CWE-601"), ("path-traversal", "CWE-22"),
-                     ("xss", "CWE-538")):
+    for cls, cwe in (("open-redirect", "CWE-601"), ("path-traversal", "CWE-22"), ("xss", "CWE-538"),
+                     ("access-control", "CWE-538")):
         ctx = stored(tmp_path, cls=cls, cwe=cwe)
         source(ctx, declared, path="server.ts")
         with pytest.raises(ToolError, match="not the finding's evidence"):
@@ -1272,11 +1272,78 @@ def test_a_write_that_may_not_be_sent_is_not_derived_and_leaves_the_own_record_o
     c.before("http_request", NOTE)
 
 
+OWNER_PLAN = {"kind": "access-control", "owner": "customer-a", "path": "/api/notes/:id"}
+
+
+@pytest.mark.parametrize("files, declared", [
+    ({"server.ts": "app.get('/api/notes/:id', read)\napp.post('/api/notes', auth, create)\n"}, "server.ts:2"),
+    ({"shop/main.py": "from shop.views import bp\napp.register_blueprint(bp, url_prefix='/api')\n",
+      "shop/views.py": "@bp.route('/notes', methods=['POST'])\ndef add(): ...\n"}, "shop/views.py:1"),
+    ({"Notes.java": '@RequestMapping("/api/notes")\npublic class Notes {\n    @PostMapping\n    Note add() {}\n}\n'},
+     "Notes.java:3"),
+])
+def test_the_owner_of_an_access_plan_creates_its_record_from_the_source_declaration(tmp_path, files, declared):
+    """VER-010 with VER-008: the accepted plan's owner, and no one else, sends the creating request once, also when
+    neither the finding nor its evidence names it. A refused attempt leaves the one create open."""
+    ctx = _checkout(stored(tmp_path, cls="access-control", cwe="CWE-639"), tmp_path, files)
+    c = Controller(ctx)
+    for plan, role in ((None, "customer-a"), (OWNER_PLAN, None), (OWNER_PLAN, "customer-b"),
+                       ({**OWNER_PLAN, "owner": None}, "customer-a")):
+        c.plan = plan
+        with pytest.raises(ToolError, match="as the owner of an accepted access-control plan"):
+            c.before("http_request", {**NOTE, "role": role} if role else dict(NOTE))
+        assert not getattr(ctx, "derived_requests", [])
+    c.plan = OWNER_PLAN
+    with pytest.raises(ToolError, match="must carry harmless"):
+        c.before("http_request", {**NOTE, "role": "customer-a", "json": {"text": "x"}})
+    with pytest.raises(ToolError, match="field the sign-in uses"):
+        c.before("http_request", {**NOTE, "role": "customer-a", "json": {"text": "harmless", "password": "x"}})
+    c.before("http_request", {**NOTE, "role": "customer-a"})
+    (request,) = ctx.derived_requests
+    assert f"{request['source_file']}:{request['source_line']}" == declared
+    c.observe("http_request", NOTE, {"status": 201})
+    with pytest.raises(ToolError, match="created once"):
+        c.before("http_request", {**NOTE, "role": "customer-a", "json": {"text": "harmless again"}})
+
+
+def test_a_derived_access_create_is_still_sent_only_by_the_plans_owner(tmp_path):
+    """The agent may derive the request before its plan; sending it follows the same rule."""
+    ctx = _checkout(stored(tmp_path, cls="access-control", cwe="CWE-639"), tmp_path,
+                    {"server.ts": "app.post('/api/notes', create)\n"})
+    ctx.plan = replace(ctx.plan, endpoints=(Endpoint("GET", "/api/notes/:id", None),))
+    source(ctx, "export function other() {}", path="other.ts")
+    assert derive(ctx, "/api/notes", method="POST")["request"]["own_record"]
+    c = Controller(ctx)
+    with pytest.raises(ToolError, match="as the owner of an accepted access-control plan"):
+        c.before("http_request", {**NOTE, "role": "customer-b"})
+    c.plan = OWNER_PLAN
+    c.before("http_request", {**NOTE, "role": "customer-a"})
+
+
+@pytest.mark.parametrize("cls, cwe, plan", [("access-control", "CWE-639", OWNER_PLAN), ("xss", "CWE-79", None)])
+def test_a_derivation_that_is_not_sent_leaves_the_own_record_open(tmp_path, cls, cwe, plan):
+    """VER-008: the declaring file shows `/notes`, a mount in another file makes it `/api/notes`. A derivation of the
+    first sends nothing, so the right path is still derived and sent; after one send no other follows, also
+    where that send got no answer (VER-014)."""
+    files = {"main.py": "from views import bp\napp.register_blueprint(bp, url_prefix='/api')\n",
+             "views.py": "@bp.route('/notes', methods=['POST'])\ndef add(): ...\n"}
+    ctx = _checkout(stored(tmp_path, cls=cls, cwe=cwe), tmp_path, files)
+    source(ctx, files["views.py"], path="views.py")
+    assert derive(ctx, "/notes", method="POST")["request"]["own_record"]
+    c = Controller(ctx)
+    c.plan = plan
+    c.before("http_request", {**NOTE, "role": "customer-a"})
+    with pytest.raises(ToolError, match="created once"):
+        c.before("http_request", {**NOTE, "role": "customer-a", "path": "/notes"})
+    with pytest.raises(ToolError, match="not the finding's evidence"):
+        derive(ctx, "/other", method="POST")
+
+
 def test_a_write_is_not_derived_in_safe_mode_for_another_class_or_without_a_checkout(tmp_path):
     files = {"s.ts": "app.post('/api/notes', add)\n"}
     with pytest.raises(ToolError, match="safe/read-only mode"):
         Controller(_checkout(stored(tmp_path, safe=True), tmp_path, files)).before("http_request", NOTE)
-    for cls, cwe in (("open-redirect", "CWE-601"), ("access-control", "CWE-639"), ("xss", "CWE-538")):
+    for cls, cwe in (("open-redirect", "CWE-601"), ("access-control", "CWE-538"), ("xss", "CWE-538")):
         with pytest.raises(ToolError, match="no matching route"):
             Controller(_checkout(stored(tmp_path, cls=cls, cwe=cwe), tmp_path, files)).before("http_request", NOTE)
     ctx = _checkout(stored(tmp_path), tmp_path, files)

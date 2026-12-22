@@ -21,18 +21,17 @@ checkout the Verifier resolves such routes itself before the agent starts, by th
 same rule applied to whole files (`source_registrations`). For a page script
 without either, a page its file path names can supply it: the file itself, or a
 form or link there that carries an input the file names (VER-056). Unknown
-framework syntax or relationships stay unresolved. One request per finding may come
-from a source file outside these relations: the POST that creates the test's own
-record, for a finding whose weakness shows where stored data is rendered or
-evaluated (`own_record_request`); it may name body fields its declaration does not show, such as
-the record model's. It anchors nothing and backs no test plan, except an injection plan
-with an observing GET, which may carry its controls in it (VER-011); the file that declares it
-may also register the finding's handlers. A plan that names such a POST before it is derived, a write the agent sends
+framework syntax or relationships stay unresolved. One request per finding may come from a source file outside these
+relations: the POST that creates the test's own record, for a finding whose weakness shows where stored data is
+rendered or evaluated, or for an access-control comparison (VER-010; `own_record_request`); it may name body fields
+its declaration does not show, such as the record model's. It anchors nothing and backs no test plan, except an
+injection plan with an observing GET, which may carry its controls in it (VER-011); the file that declares it may
+also register the finding's handlers. A plan that names such a POST before it is derived, a write the agent sends
 and a derivation whose cited step does not show it get it derived by the Verifier from a file of the checkout that
-declares it (`derive_for_plan`, `derive_for_write`), by the same declaration rule, also below a prefix of that file or
-a mount that another file gives it (`_declaring`). A derivation refused because the cited file shows no such request
-names the file that registers it for a handler of the cited file, found by the rule of `source_registrations`. No
-request is sent here.
+declares it (`derive_for_plan`, `derive_for_write`), by the same declaration rule, also below a prefix of that file
+or a mount that another file gives it (`_declaring`). A derivation refused because the cited file shows no such
+request names the file that registers it for a handler of the cited file, found by the rule of
+`source_registrations`. No request is sent here.
 """
 
 from __future__ import annotations
@@ -127,7 +126,7 @@ _HASH_ROUTING = re.compile(r"""\buseHash\s*:\s*true\b|\bwithHashLocation\(|\bcre
 _HASH_MARKERS = ("useHash: true", "withHashLocation(", "createWebHashHistory(", "HashRouter", "createHashRouter(")
 # Weaknesses that show where stored data is rendered or evaluated, or whose boolean proof needs a stored record
 # its baseline matches (VER-008).
-OWN_RECORD_CLASSES = ("xss", "injection")
+OWN_RECORD_CLASSES = ("xss", "injection", "access-control")
 MAX_REGISTERED = 4   # routes resolved from the source before the agent starts, within MAX_DERIVED
 _ROUTES_PER_TEXT = 1000   # registrations examined per text; a whole file is at most 1 MiB (source_reader)
 # Files that declare no route, though their text may show one: documents, data, styles, built scripts.
@@ -164,14 +163,15 @@ def original_routes(ctx):
 
 
 def own_record_request(ctx, method, url) -> bool:
-    """VER-008: whether a request declared outside the finding's file may be derived as the one that creates the
-    test's own record: a POST whose path names no record, once per finding, for a class whose weakness shows where
-    stored data is rendered or evaluated. Marker and write permission are checked where it is sent (VER-014,
-    VER-030)."""
+    """VER-008: whether a request declared outside the finding's file may be derived as the one that creates the test's
+    own record: a POST whose path names no record, until one was sent (Controller.before), for a class whose
+    weakness shows where stored data is rendered or evaluated, or for an access-control comparison, whose owner
+    sends it (VER-010, checked in Controller._creates_as_owner). Marker and write permission are checked where it is
+    sent (VER-014, VER-030)."""
     return (method == "POST" and getattr(ctx.plan, "cls", None) in OWN_RECORD_CLASSES
             and getattr(ctx.plan, "cwe", None) not in EXPOSURE_CWES
             and not record_segments(urlsplit(url).path)
-            and not any(r.get("own_record") for r in getattr(ctx, "derived_requests", [])))
+            and not getattr(ctx, "own_record_used", False))
 
 
 def _parts(path):
@@ -1072,7 +1072,10 @@ def derive_for_plan(ctx, *, method, path, inputs) -> dict | None:
     the steps of reading and citing it. Only body fields, which the own-record request may name without evidence
     (_own_body_field). Returns the derived request, or None where the plan's write is no such request or no file
     declares it, so the plan is refused as before; raises ValueError where the request itself is refused
-    (allowance, scope, write permission)."""
+    (allowance, scope, write permission). A plan's write may change the test identity's account, so none is derived
+    for a plan once any own-record request is derived."""
+    if any(r.get("own_record") for r in getattr(ctx, "derived_requests", [])):
+        return None
     return _derive_declared(ctx, method=method, path=path, inputs=inputs, purpose="plan that names it",
                             for_plan=True) if inputs else None
 

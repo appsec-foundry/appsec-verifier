@@ -83,6 +83,8 @@ PROOF_FORMS = {
                       "Another account read the record the owner created, with its marker"),
     "record-change": ("another account changed the owner's record",
                       "Another account changed the record the owner created"),
+    "record-change-without-login": ("a request without a login changed the owner's record",
+                                    "A request without a login changed the record the owner created"),
     "named-record": ("another account got the owner's record that names the owner",
                      "Another account got the owner's identical answer for a record that names the owner's user name"),
     "listed-record": ("another account got the record only the owner's list shows",
@@ -132,6 +134,8 @@ PROOF_RULES = {
                          "the finding describes.",
     "record-marker": "Another account read the record with the marker that only the owner's request had written.",
     "record-change": "The owner's read showed the second marker, which only the other account's write carried.",
+    "record-change-without-login": "The owner's read showed the second marker, which only a request without "
+                                   "credentials carried.",
     "named-record": "Another account got the owner's identical answer for a record that names the owner's user name "
                     "and not its own, while its own record names its own user name and a request without login did "
                     "not get the record.",
@@ -165,6 +169,7 @@ BECAUSE = {
     "identity-contrast": "the identities' answers show the access the finding describes",
     "record-marker": "another account read the record the owner created",
     "record-change": "another account changed the record the owner created",
+    "record-change-without-login": "a request without a login changed the record the owner created",
     "named-record": "another account read a record that names the owner",
     "listed-record": "another account read a record that only the owner's list shows",
     "privileged-comparison": "a normal account got the privileged account's answer",

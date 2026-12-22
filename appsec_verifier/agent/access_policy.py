@@ -13,7 +13,7 @@ import re
 from urllib.parse import urlsplit
 
 from ..verification_context import record_segment, route_matches
-from .experiments import latest_plan, normal_roles
+from .experiments import change_sender, latest_plan, normal_roles
 
 
 def restriction(ctx, history, cited):
@@ -30,7 +30,7 @@ def restriction(ctx, history, cited):
                 "path": resource["path"], "method": resource.get("method", "GET")}
     operation = plan.get("change") or plan
     allowed_role = plan.get("signed_in") or plan.get("reference") or plan.get("owner") or plan.get("existing")
-    tested_denied = ({"anonymous"} if plan.get("signed_in") else
+    tested_denied = ({"anonymous"} if plan.get("signed_in") or change_sender(history, plan) == "" else
                      set(normal_roles(getattr(ctx, "identities", []))) - {allowed_role})
     for policy in scope.get("access_policies", []):
         if (policy.get("finding_id") != ctx.plan.id
@@ -76,14 +76,23 @@ FINDING_RESTRICTIONS = {
 }
 
 
-def _compared(ctx, plan, form):
+def _form(history, plan) -> tuple[str | None, str | None]:
+    """The comparison form that was checked and the account it compares with. A change sent without credentials
+    breaks what the comparison without credentials does: that the request requires a signed-in account (VER-010)."""
+    if change_sender(history, plan) == "":
+        return "signed_in", plan["owner"]
+    form = next((f for f in FINDING_RESTRICTIONS if plan.get(f)), None)
+    return form, plan.get(form)
+
+
+def _compared(ctx, plan, form, account):
     """The request and identities of the checked comparison `form`: the identity it reads or changes as, and the
     identities whose access it observed."""
     operation = plan.get("change") or plan
     denied = (["anonymous"] if form == "signed_in" else
-              sorted(set(normal_roles(getattr(ctx, "identities", []))) - {plan[form]}))
+              sorted(set(normal_roles(getattr(ctx, "identities", []))) - {account}))
     return {"path": urlsplit(operation.get("path", "")).path, "method": operation.get("method", "GET"),
-            "allowed_roles": [plan[form]], "denied_roles": denied}
+            "allowed_roles": [account], "denied_roles": denied}
 
 
 def finding_restriction(ctx, history):
@@ -92,11 +101,11 @@ def finding_restriction(ctx, history):
     if getattr(ctx, "assume_restrictions", False) is not True:
         return None
     _, plan = latest_plan(history)
-    form = next((f for f in FINDING_RESTRICTIONS if plan.get(f)), None)
+    form, account = _form(history, plan)
     if form is None:
         return None
     return {"source": f"assumed by the Verifier for finding {ctx.plan.id}; no rule was declared for the request",
-            "restriction": FINDING_RESTRICTIONS[form], "assumed": True, **_compared(ctx, plan, form)}
+            "restriction": FINDING_RESTRICTIONS[form], "assumed": True, **_compared(ctx, plan, form, account)}
 
 
 # Who may use a request by the operator's access rule (VER-010), and which rules the access each comparison form
@@ -142,13 +151,13 @@ def operator_restriction(ctx, history):
     """(rule, restriction): the operator's access rule for the checked comparison's request, and the restriction
     it establishes when the observed access breaks it, else None (VER-010)."""
     _, plan = latest_plan(history)
-    form = next((f for f in FINDING_RESTRICTIONS if plan.get(f)), None)
+    form, account = _form(history, plan)
     operation = plan.get("change") or plan
     rule = access_rule(getattr(ctx, "scope", None), operation.get("method", "GET"), operation.get("path", ""))
     if rule is None or form is None or rule["may"] not in BROKEN_BY[form]:
         return rule, None
     return rule, {"source": f"the operator's access rule for {rule['request']} ({rule.get('source') or 'scope'})",
-                  "restriction": ACCESS_RULES[rule["may"]], **_compared(ctx, plan, form)}
+                  "restriction": ACCESS_RULES[rule["may"]], **_compared(ctx, plan, form, account)}
 
 
 def established_restriction(ctx, history, cited):

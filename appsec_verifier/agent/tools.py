@@ -396,9 +396,10 @@ class AgentTools:
         except ValueError as exc:
             # VER-008: the own-record write named here is taken from its declaration in the source, whatever step was
             # cited. Not a request on the finding's own resource: the right step makes that a request a plan may
-            # use, which an own-record write is not.
+            # use, which an own-record write is not; an access-control plan uses no creating request.
             try:
-                request = None if finding_resource(self.ctx, args["path"]) else derive_for_write(
+                request = None if (self.ctx.plan.cls != "access-control"
+                                   and finding_resource(self.ctx, args["path"])) else derive_for_write(
                     self.ctx, method=args["method"], path=args["path"], inputs=args["inputs"])
             except ValueError:
                 request = None
