@@ -1889,12 +1889,28 @@ def shown_ids(text: str, ids, marker: str, field: str) -> set[str]:
     return found
 
 
+def change_sender(history, plan) -> str | None:
+    """Who sent the change of a write proof (VER-010): the role of the first answered write that carries the plan's
+    second marker, "" for one without credentials, None where none was answered. The marker is the plan's own, so
+    a change under another plan is never taken for it."""
+    change, second = plan.get("change"), plan.get("second_marker")
+    if not isinstance(change, dict) or not second:
+        return None
+    for h in history:
+        args = h.get("args") or {}
+        if (h.get("tool") == "http_request" and type((h.get("result") or {}).get("status")) is int
+                and (args.get("method") or "GET").upper() == change["method"] and second in _sent(args)):
+            return args.get("role") or ""
+    return None
+
+
 def changed_check(ctx, history, cited, *, negative=False, blocked=False):
     """A write on a resource the owner created (VER-010, VER-014): the owner writes the marker and reads it back,
-    another normal account writes the second marker to that record by the identifier its creation returned and
-    the owner's read confirmed (ctx.owned), in the path or, with change.id_field, in that body field, and the
-    owner's next read decides: the second marker confirms, the first alone after a 403 or 404 gives
-    blocked-by-control."""
+    another normal account, or a request without credentials, writes the second marker to that record by the
+    identifier its creation returned and the owner's read confirmed (ctx.owned), in the path or, with
+    change.id_field, in that body field, and the owner's next read decides: the second marker confirms, the first
+    alone after a 403 or 404, or a 401 without credentials, gives blocked-by-control. Only one identity may have
+    sent the second marker, so the read shows whose change went through."""
     _, plan = latest_plan(history)
     owner, change = plan["owner"], plan["change"]
     first, second = "".join(getattr(ctx, "marker", None) or ()), plan.get("second_marker") or ""
@@ -1908,6 +1924,8 @@ def changed_check(ctx, history, cited, *, negative=False, blocked=False):
             return "an identity other than the owner sent the marker"
         if second in _sent(args) and (args.get("role") or None) == owner:
             return "the owner sent the second marker itself"
+        if second in _sent(args) and (args.get("role") or "") != change_sender(history, plan):
+            return "two identities sent the second marker, so the owner's read does not show whose change it was"
     writes, reads, error = _access_steps(ctx, history, cited, plan)
     if error:
         return error
@@ -1922,10 +1940,11 @@ def changed_check(ctx, history, cited, *, negative=False, blocked=False):
         args = history[n - 1]["args"]
         if n in creates:
             continue
-        if not (role in normal and role != owner and second in _sent(args)
+        if not ((role is None or role in normal and role != owner) and second in _sent(args)
                 and (args.get("method") or "GET").upper() == change["method"]
                 and route_matches(change["path"], args.get("path", ""))):
-            return "a cited write is neither the owner's creation nor the other account's change"
+            return ("a cited write is neither the owner's creation nor the change by another normal account or "
+                    "without credentials")
         if change.get("id_field"):
             # VER-010: the change names the record in a body field; it must be the one the owner created.
             if body_id(args, change["id_field"]) not in created:
@@ -1938,7 +1957,7 @@ def changed_check(ctx, history, cited, *, negative=False, blocked=False):
             return "the change came from the owner's own session"
         changes.append((n, res))
     if not changes:
-        return "cite the other account's write of the second marker to the created record"
+        return "cite the other account's write of the second marker to the created record, or the one without a role"
     step, answer = min(changes, key=lambda c: c[0])
     if any(n > step for n in creates):
         return "the owner's write must come before the change"
@@ -1961,10 +1980,12 @@ def changed_check(ctx, history, cited, *, negative=False, blocked=False):
     if shows_second:
         return "the owner's read shows the second marker, so the change went through"
     if not blocked:
-        return "a change without effect shows no protection; only a 403 or 404 gives blocked-by-control"
-    if answer["status"] in (403, 404) and shows_first:
+        return ("a change without effect shows no protection; only a 403 or 404, or a 401 without credentials, gives "
+                "blocked-by-control")
+    if answer["status"] in ((403, 404) if change_sender(history, plan) else (401, 403, 404)) and shows_first:
         return None
-    return "the change was not refused with 403 or 404, or the owner's read no longer shows the marker"
+    return ("the change was not refused with 403 or 404 (without credentials also 401), or the owner's read no longer "
+            "shows the marker")
 
 
 REFERENCE_ANONYMOUS = ("a request without a role got a 2xx answer, so the privileged-function comparison cannot "
@@ -2130,7 +2151,8 @@ def _access_proof(plan) -> tuple[str, int] | None:
         return None
     if plan.get("change"):
         return (f"{plan['owner']}'s write that creates the record with the marker, its read that shows the marker, "
-                "another normal account's change of that record with second_marker, and the owner's next read", 4)
+                "the change of that record with second_marker by another normal account or without a role, and the "
+                "owner's next read", 4)
     if plan.get("owner"):
         return (f"{plan['owner']}'s write that creates the record with the marker, its read of the record, the same "
                 "read without a role, and another normal account's read of it", 4)

@@ -526,6 +526,9 @@ def _shown(r: dict, *, detail: bool = True) -> str | None:
             change = next((s for s in writes if s["role"] != owner["role"]), None)
             after = change and next((s for s in reads if s["role"] == owner["role"] and s["step"] > change["step"]),
                                     None)
+            if change and after and change["role"] == "anonymous":
+                return (f"A request without a login changed a record that {who(owner)} created{at(change)}; "
+                        f"{who(owner)}'s next read showed its marker{at(after, request=False)}.")
             if change and after:
                 return (f"{who(change)} changed a record that {who(owner)} created{at(change)}; "
                         f"{who(owner)}'s next read showed {who(change)}'s marker{at(after, request=False)}.")

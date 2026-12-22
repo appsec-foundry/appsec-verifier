@@ -651,7 +651,8 @@ def step_roles(ctx, history: list[dict], shown: list[tuple[int, dict]]) -> dict[
             owner = plan.get("owner") or plan.get("reference")
             normal = set(normal_roles(getattr(ctx, "identities", None))) - {owner}
             owner_paths = {args[n].get("path") for n, _ in shown if role[n] == owner and method[n] == "GET"}
-            changes = [n for n, _ in shown if role[n] in normal and method[n] in ("POST", "PUT", "PATCH", "DELETE")]
+            changers = normal | {None} if plan.get("change") else normal
+            changes = [n for n, _ in shown if role[n] in changers and method[n] in ("POST", "PUT", "PATCH", "DELETE")]
             for n, _ in shown:
                 if role[n] == owner and method[n] != "GET" and plan.get("owner"):
                     roles[n] = ("normal", "owner creates the record")
@@ -661,10 +662,11 @@ def step_roles(ctx, history: list[dict], shown: list[tuple[int, dict]]) -> dict[
                     roles[n] = ("normal", "owner reads its record" if plan.get("owner") else "privileged account")
                 elif args[n].get("path") not in owner_paths and n not in changes:
                     continue        # another resource: not the comparison the plan declares
+                elif n in changes:
+                    roles[n] = ("attack", f"{'another account' if role[n] else 'a request without login'} changes the "
+                                          "owner's record")
                 elif role[n] is None:
                     roles[n] = ("control", "without login")
-                elif n in changes:
-                    roles[n] = ("attack", "another account changes the owner's record")
                 elif role[n] in normal:
                     roles[n] = ("attack", "another account reads the owner's record" if plan.get("owner")
                                 else "normal account calls the privileged function")
@@ -2019,7 +2021,7 @@ def comparison_summary(ctx, history: list[dict], rows: list[dict], result) -> di
     observed; `checks`, the access, each control with what it excludes and the rule with its source, each with
     whether it holds; `closing`, what the verdict makes of them. Without shown access only the lead. `restricted`
     says whether a rule rates the access."""
-    from ..agent.experiments import latest_plan
+    from ..agent.experiments import change_sender, latest_plan
 
     _, plan = latest_plan(history)
     proof, verdict = result.proof or {}, result.verdict
@@ -2038,7 +2040,8 @@ def comparison_summary(ctx, history: list[dict], rows: list[dict], result) -> di
     elif plan.get("reference"):
         shown = f"{attack['who']} gets the same answer from {target} as the privileged account {plan['reference']}"
     elif isinstance(plan.get("change"), dict):
-        shown = f"another account changed the record that {plan.get('owner')} created"
+        by = "a request without login" if change_sender(history, plan) == "" else "another account"
+        shown = f"{by} changed the record that {plan.get('owner')} created"
     elif plan.get("owner"):
         shown = f"{attack['who']} reads the record that {plan['owner']} created"
     elif plan.get("existing"):
@@ -2078,7 +2081,9 @@ def _blocked_lead(ctx, plan, rows, attack, target) -> str:
     status = f"{res['status']} {res.get('statusText') or ''}".strip()
     who = attack["who"]
     if isinstance(plan.get("change"), dict):
-        refused = f"{who}'s change of the record that {plan.get('owner')} created was refused"
+        refused = (f"the change without login of the record that {plan.get('owner')} created was refused"
+                   if who == "without login" else
+                   f"{who}'s change of the record that {plan.get('owner')} created was refused")
     else:
         what = (f"the record that {plan['existing']} already had" if plan.get("existing")
                 else f"the record that {plan['owner']} created" if plan.get("owner") else target)

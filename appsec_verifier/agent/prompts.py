@@ -573,10 +573,12 @@ def _access_hint(ctx) -> str:
             "identifier is a body field and not in the path; path is the GET that "
             "reads the record, the change's own path if the finding names no read. The accepted plan also returns "
             "second_marker. As the owner, create the record with the marker as above and read it back. Then, as "
-            "another normal account, send the change to the identifier the creating answer returned, with "
+            "another normal account, or without a role if the finding is about access without a login, send the "
+            "change to the identifier the creating answer returned, with "
             "second_marker in the field that held the marker; no other identifier is allowed. Then read it as the "
-            "owner again. Confirmed needs that read to show second_marker; 403 or 404 for the change with the "
-            "marker still shown gives blocked-by-control. Cite the creation, the owner's reads and the change."
+            "owner again. Confirmed needs that read to show second_marker; 403 or 404 (401 without a role) for the "
+            "change with the marker still shown gives blocked-by-control. Cite the creation, the "
+            "owner's reads and the change."
         )
     if "existing" in methods:
         hint += (

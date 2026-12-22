@@ -48,6 +48,7 @@ from .experiments import (
     EXPOSURE_CWES,
     body_id,
     brackets,
+    change_sender,
     comparison_plan,
     control_values,
     existing_collection,
@@ -416,11 +417,13 @@ class Controller:
                                 "(VER-010)")
             self._prerequisite(args, method, path)
             return
-        # Under a change plan another normal account writes the second marker to what the owner created (VER-010).
+        # Under a change plan another normal account, or a request without credentials, writes the second marker to
+        # what the owner created (VER-010). The record decides what may be changed, not the sender; a privileged
+        # account still only reads.
         plan = self.plan or {}
         change_write = bool(name == "http_request" and change and method == change["method"]
-                            and args.get("role") in normal_roles(self.ctx.identities)
-                            and args.get("role") != plan.get("owner") and self._matches(change["path"], route_path))
+                            and (not args.get("role") or args["role"] in normal_roles(self.ctx.identities)
+                                 and args["role"] != plan.get("owner")) and self._matches(change["path"], route_path))
         if name == "http_request" and method not in SAFE_METHODS and not any(
                 r["finding_id"] == self.ctx.plan.id and r["path"] == path and r.get("method", "GET") == method
                 for r in self.ctx.scope.get("test_resources", [])):
@@ -430,6 +433,10 @@ class Controller:
                 raise ToolError("the change may name only the record the owner created: put the identifier its "
                                 f"creating answer returned, and the owner's read showed with the marker, in the "
                                 f"{named!r} body field (VER-010, VER-014)")
+            sender = change_sender(getattr(self.ctx, "agent_history", None) or [], plan) if change_write else None
+            if sender is not None and sender != (args.get("role") or ""):
+                raise ToolError(f"{sender or 'a request without a role'} already sent this plan's change; declare the "
+                                "plan again for another sender, so that each has a second_marker of its own (VER-010)")
             self._write_allowed(path, args, matching, created=change_write and self._created(change, path, "owned"))
         # Under an own-resource plan the owner, and only the owner, may also write to the finding's routes (VER-010).
         owner_write = (name == "http_request" and self.plan and self.plan.get("owner") and method not in SAFE_METHODS
@@ -554,8 +561,9 @@ class Controller:
         segment = next(filter(None, (record_segment(r["path"], path) for r in matching)), None)
         if segment is not None and not created:
             raise ToolError(f"a write must not name an existing record in its path ({segment[:80]!r}): it may "
-                            "create, never change what may belong to someone else; only a change plan's other "
-                            "account may change the record its owner created (VER-010, VER-014)")
+                            "create, never change what may belong to someone else; only under a change plan may "
+                            "another normal account, or a request without a role, change the record the plan's owner "
+                            "created (VER-010, VER-014)")
 
     def _key(self, name, args):
         args = dict(args)
