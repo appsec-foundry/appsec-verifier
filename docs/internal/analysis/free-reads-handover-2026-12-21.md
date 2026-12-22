@@ -39,6 +39,16 @@ Steps 1 to 4 are done on branch `claude/youthful-lamport-056za0`, which holds `c
 5. Start here. The maintainer named the stored-XSS findings without a request variant as the next topic on 2026-12-22 (T-027, T-028, T-029 of the full run `20261222-054836_dev_dfc2caa8`, run on `main` with the free reads) and asked for a generic solution. The cause and a changed sentence for VER-008 are in the improvement log (Open problems, 2026-12-22): the create of the test's own record without derivation, the first of the two items under 2. Recommended: the full variant, a write the agent sends or names. The maintainer answered "ok"; confirm the wording before building. Nothing is built: the session that proposed it was stopped by a safety filter when it began the build and did not continue it. After the build, with the maintainer's go: T-026, T-071, T-068, T-069 and T-005 as control from the reference assessment, about 12 minutes. Still to find out: why T-029 stopped after 51 s on source searches.
 6. `graphify update .` is still to run where it is installed.
 
+## Recommended order (2026-12-22, proposed to the maintainer, not decided)
+
+Pull requests 46, 47 and 48 are merged (`main` at `69c1b1c`). Asked what comes next, this order was recommended; the maintainer asked to have it recorded here and has not chosen yet.
+
+1. Build the VER-008 change for the stored-XSS findings in a fresh session (Next steps 5). It needs the maintainer's clear yes to the wording first and a go for the measuring run after the build. Whether a fresh session gets through the build is not known.
+2. Finish the full run of 2026-12-22 (`20261222-054836_dev_dfc2caa8`): in 30 minutes it started 17 of 61 scheduled findings and left 44 at the time limit, so the state of the new assessment with the free reads is unknown, for injection too. It is a run with `--resume` and a higher time limit; the reference run took 100 minutes and USD 17.52 for everything. It needs the maintainer's go and a time limit. Recommended as the thing to do first where no code is to change.
+3. Injection on a second target, before further tuning on Juice Shop ([injection-handover-2026-12-21.md](injection-handover-2026-12-21.md), Next steps). Every measurement so far comes from one target. It needs a target the maintainer is authorised to test.
+
+Smaller open points: the cause of T-029's stop (needs the run's agent log, which is not published) and T-081, undecided in every run at the handler's "already liked" answer.
+
 ## Practical notes
 
 - Checks: Python 3.12 venv in the session's scratchpad (`python3.12 -m venv`, `pip install --require-hashes -r requirements-dev.lock`, `pip install --no-deps --no-build-isolation -e .`); `ruff` is in `~/.local/bin`. The venv does not survive the session.
