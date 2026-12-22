@@ -20,6 +20,7 @@ from jsonschema.validators import validator_for
 
 from .endpoints import Endpoint, finding_brief, finding_endpoints, preparation_endpoints
 from .matchkey import match_key
+from .static_evidence import confirmed_in_code
 from .verification_context import context_errors, finding_context
 from .version_info import resource_root
 
@@ -73,6 +74,7 @@ class FindingPlan:
     variant_digest: str | None = None
     rating: dict = field(default_factory=dict)  # the Analyzer's rating and all variants, for VER-039 on the console
     repository: str | None = None   # the label of its location's repository, in an assessment of several
+    confirmed_in_code: bool = False # the Analyzer's static analysis confirmed it; reporting only (VER-081)
 
 
 def _first_location(threat: dict) -> str | None:
@@ -121,6 +123,7 @@ def classify(threat: dict, catalog: dict[str, dict], surface=None) -> FindingPla
         verification_context=threat.get("verification_context") or {},
         rating={key: threat.get(key)
                 for key in ("likelihood", "impact", "effective_severity", "risk", "verification_context")},
+        confirmed_in_code=confirmed_in_code(threat),
     )
 
 

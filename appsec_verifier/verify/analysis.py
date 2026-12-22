@@ -15,11 +15,11 @@ from pathlib import Path
 import yaml
 from jsonschema.validators import validator_for
 
+from ..static_evidence import no_runtime_result
 from ..version_info import resource_root
 from .effort import PHASES, _reason
 from .narrative import _timestamp
-from .report import RUN_LIMITS, VERIFIED, _display_group, _overall
-from .supporting import SUPPORTING
+from .report import RUN_LIMITS, VERIFIED, _has_support, _overall
 
 _MAX_BYTES = 64 * 1024 * 1024
 _LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
@@ -264,7 +264,10 @@ def _summary(rows):
         verdicts["not-attempted"] -= unsupported
         verdicts["unsupported or incomplete"] = unsupported
     yield "Verdicts  " + _counts(+verdicts)
-    supported = {fid for fid, group in groups.items() if _display_group(group) == SUPPORTING}
+    open_groups = {fid: group for fid, group in groups.items() if _overall(group) == "inconclusive"}
+    supported = {fid for fid, group in open_groups.items() if any(map(_has_support, group))}
+    if in_code := sum(any(map(no_runtime_result, group)) for group in open_groups.values()):
+        yield f"Confirmed in code  {in_code} of {verdicts['inconclusive']} inconclusive"
     if supported:
         yield f"Supporting evidence  {len(supported)} of {verdicts['inconclusive']} inconclusive"
     unstarted = Counter()

@@ -26,7 +26,8 @@ _LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 # As the report names them (verify/report.py, VER-013), by the report summary's keys.
 _VERDICTS = (("confirmed", "verified"), ("shown_without_exploit", "verified without exploit"),
              ("not_reproducible", "not verified: not reproduced"), ("blocked", "not verified: blocked by a control"),
-             ("inconclusive", "undecided"), ("not_attempted", "not attempted"))
+             ("confirmed_in_code", "confirmed in code"), ("inconclusive", "undecided"),
+             ("not_attempted", "not attempted"))
 _STATE_ROLES = {"running": "accent", "finished": "ok", "interrupted": "warn", "unfinished": "warn",
                 "report unreadable": "critical"}
 
@@ -141,6 +142,9 @@ def _read(project: str, path: Path) -> Run:
     if meta is None:
         return Run(project, path, size, changed, "running" if running else "report unreadable")
     summary = meta.get("summary") if isinstance(meta.get("summary"), dict) else {}
+    in_code = summary.get("confirmed_in_code")      # VER-081: these inconclusive results are no undecided findings
+    if all(type(n) is int for n in (in_code, summary.get("inconclusive"))) and 0 < in_code <= summary["inconclusive"]:
+        summary = {**summary, "inconclusive": summary["inconclusive"] - in_code}
     counts = ((summary.get(key), label) for key, label in _VERDICTS)
     return Run(project, path, size, changed,
                "running" if running else "interrupted" if meta.get("interrupted") is True else "finished",

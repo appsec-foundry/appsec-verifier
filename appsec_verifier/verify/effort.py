@@ -7,6 +7,8 @@ from collections import Counter
 from dataclasses import dataclass, field
 from threading import Lock
 
+from ..static_evidence import no_runtime_result
+
 PHASES = ("Test agent", "Technical QA", "Presentation", "Evidence QA")
 
 
@@ -55,7 +57,7 @@ class RunEffort:
 
         lines = []
         limit_hit = None
-        reasons = Counter()
+        reasons, in_code = Counter(), Counter()
         for row in doc["results"]:
             if row.get("retained"):
                 continue
@@ -63,7 +65,7 @@ class RunEffort:
             if limit in RUN_LIMITS:
                 limit_hit = limit
             if row.get("verdict") == "inconclusive":
-                reasons[_reason(row)] += 1
+                (in_code if no_runtime_result(row) else reasons)[_reason(row)] += 1
         if doc["meta"].get("interrupted"):
             lines.append(("Status", "Partial · interrupted"))
         elif limit_hit:
@@ -76,9 +78,10 @@ class RunEffort:
             if self.variants != self.scheduled:
                 coverage += f" · {self.attempts}/{self.variants} runs including variants"
             lines.append(("Coverage", coverage))
-        if reasons:
-            lines.append(("Undecided", " · ".join(f"{n} {reason}" for reason, n in reasons.most_common())
-                          + " (by attempt)"))
+        for label, counts in (("Undecided", reasons), ("Confirmed in code, no runtime result", in_code)):
+            if counts:
+                lines.append((label, " · ".join(f"{n} {reason}" for reason, n in counts.most_common())
+                              + " (by attempt)"))
         for phase in PHASES:
             if row := self._phases.get(phase):
                 text = f"{row.calls} model call{'s' if row.calls != 1 else ''} · {row.seconds:.2f}s"
