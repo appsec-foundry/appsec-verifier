@@ -47,6 +47,22 @@ Next, to be decided by the maintainer: the PoC again with a higher limit per var
 
 It must work beyond Juice Shop, as the maintainer asked for the stored-XSS change: tests in several frameworks, and a run against the PoC `e2e/pocs/idor-orders` (vulnerable and fixed). That PoC has no route that creates an order and passes no source to the agent, so it needs both, or a second small target, before it can measure this.
 
+## Full run on `main` after pull request 51 (2026-12-22, 10:50 UTC)
+
+Workflow run 51038107702, `juice-shop-full-test` with 50 minutes, Verifier `3a0c84e` (pull requests 46, 47, 50 and 51 included), Analyzer `dev` at `2b501f2c`; published as `results/juice-shop/standard/20261222-105035_dev_2b501f2c/`. Verification 50m02s, 271 model calls, USD 9.75, stopped by the time limit (exit code 3). Read from the published files; the agent log is only in the workflow artifact and was not read.
+
+- Coverage: 19 of 44 scheduled findings started, 25 not reached. 10 XSS findings were not testable, because the target without `-browser` has no proof browser; 53 have no proof method.
+- Verdicts: 6 confirmed (T-007, T-006, T-038, T-040, T-054, T-060), T-050 shown without exploit, T-013 blocked by a control (the server overwrites the forged `UserId`), 11 undecided.
+- **It does not measure pull request 51.** The findings items 1 and 2 concern, T-120 (list of all complaints) and T-062 (product update without authentication), were not reached.
+- **The finding numbers changed again.** The workflow verifies the newest published assessment, now this one. Same places: T-066 is now T-062, T-114 is T-120, T-137 is T-094 and T-111 (two findings for the route of `routes/authenticatedUsers.ts`), T-027 is T-029, T-028 is T-030, T-029 is T-031, T-030 is T-032, T-077 is T-129.
+- T-014 (stored eval in the profile page) could not be planned: the assessment's variant names `GET /profile`, the payload is stored with `POST /profile`. A plan with POST is refused because the method does not match the variant, a plan with GET because `observe_path` needs a write; five refusals, then stopped. Dropping the variant in the plan did not help. For access control the same check already accepts the variant's request as the other half of the plan (`as_change` in `agent/tools.py`); for an injection whose `observe_path` is the variant's GET it does not.
+- T-051 (same line, no variant) ran its experiment with the marker after the expression (`#{…}marker`). The handler cuts the first two and the last character and evaluates the rest (`routes/userProfile.ts`), so this form never evaluates. The agent concluded that the challenge is off, which the evidence does not support. Same loss as T-008 in run 50882236470.
+- T-003 (basket) took 13m11s for six variants, about a quarter of the run, and confirmed none. Variant 1 shows the access: account-1 read account-2's basket. A basket names its owner only as `UserId`, and VER-067 accepts a user name or a list. The anchor by account id is candidate 3 in [session-cookie-measurement-2026-12-13.md](session-cookie-measurement-2026-12-13.md); it needs a requirement.
+- T-003 variant 4, T-059 and T-035 took basket 1 for account-1's; it belongs to user 1, account-1 is user 2. The first two never read `whoami`, T-035 only after two failed creates. T-059 also ended because the agent reported "No such tool available" for its actions; cause unknown, to be checked in the agent log.
+- T-054 variant 1 was refused for citing `whoami`, variant 2 confirmed the same access. T-039 found no order of a test account; the run before confirmed it with an order from the administrator's history. T-045 and T-063 were stopped by technical QA (a public key, a configuration the start page may need). T-052, T-053 and T-090 stay at known limits.
+
+Recommended next, not decided: (1) one `juice-shop-verify-browser` run with only the 35 open findings (25 not reached, 10 XSS) and 90 minutes; at this run's average of about 2 minutes and USD 0.39 per attempt that is about 75 minutes and USD 14. (2) The variant check of T-014. (3) The owner anchor by account id for T-003, with its requirement first.
+
 ## State
 
 - Branch `claude/compassionate-pasteur-kxqqdr` in appsec-verifier, from `main` at `b9f8844`. Pushed commits: the design document, its section 1a on free hand, the requirement draft for VER-008 and VER-047, the baseline run. No pull request.
@@ -93,7 +109,7 @@ Pull requests 46, 47 and 48 are merged (`main` at `69c1b1c`). Asked what comes n
 
 0. Access control, decided by the maintainer on 2026-12-22: see "Start here" above.
 1. Afterwards, by the evidence of Next steps 5: the login token in the proof browser's storage, then a second attempt after a failed create. Nothing is proposed in wording or built; each needs its requirement agreed first.
-2. Finish the full run of 2026-12-22 (`20261222-054836_dev_dfc2caa8`): in 30 minutes it started 17 of 61 scheduled findings and left 44 at the time limit, so the state of the new assessment with the free reads is unknown, for injection too. It is a run with `--resume` and a higher time limit; the reference run took 100 minutes and USD 17.52 for everything. It needs the maintainer's go and a time limit. Recommended as the thing to do first where no code is to change.
+2. Finish the full run of 2026-12-22 (`20261222-054836_dev_dfc2caa8`): in 30 minutes it started 17 of 61 scheduled findings and left 44 at the time limit, so the state of the new assessment with the free reads is unknown, for injection too. State 2026-12-22, later: superseded by the full run above, whose open findings are the ones to finish. The workflow cannot resume a verification, since its runner is discarded; it can select the open findings (`verify_findings`). The reference run took 100 minutes and USD 17.52 for everything. It needs the maintainer's go and a time limit. Recommended as the thing to do first where no code is to change.
 3. Injection on a second target, before further tuning on Juice Shop ([injection-handover-2026-12-21.md](injection-handover-2026-12-21.md), Next steps). Every measurement so far comes from one target. It needs a target the maintainer is authorised to test.
 
 Smaller open point: T-081, undecided in every run at the handler's "already liked" answer.
