@@ -273,10 +273,11 @@ def unmarked_controls(plan, marker: str, test_resources=()) -> list[str]:
 def _marker_place(plan, cwe) -> str:
     """Where a write plan's generated controls can carry the finding marker (VER-014), for the refusal that asks
     for it: only what that plan's own controls are built from. The control-character probe has no template; it
-    appends its breaks to the baseline, except for NoSQL, whose breaks are objects."""
+    appends its breaks to the baseline, except for a NoSQL JSON input, whose breaks are operator objects."""
     if not plan.get("error_probe"):
         return "fixed field of the request, or in the template outside the placeholder"
-    return "fixed field of the request" + ("" if cwe == "CWE-943" else ", or in the baseline")
+    nosql_json = cwe == "CWE-943" and plan.get("input_location") == "json"
+    return "fixed field of the request" + ("" if nosql_json else ", or in the baseline")
 
 
 def template_problems(plan, marker: str, test_resources=(), cwe: str = "") -> list[str]:
@@ -604,12 +605,13 @@ class AgentTools:
             if plan["kind"] != "boolean" or cwe not in ENGINE_ERROR_CWES:
                 raise ToolError("the engine-error proof applies to boolean SQL, XPath, NoSQL, template or "
                                 "code-evaluation injection (" + ", ".join(ENGINE_ERROR_CWES) + ")")
-            if cwe == "CWE-943" and plan.get("input_location") != "json":
-                raise ToolError("a NoSQL engine-error proof needs a JSON input; for a value spliced into a server-side "
-                                "JavaScript predicate, declare a boolean plan with js_predicate_template instead")
+            # VER-053: a NoSQL value spliced into a server-side JavaScript predicate ($where) arrives as a string or
+            # path segment and breaks on a string quote, like the other classes; only a JSON input breaks the
+            # operator structure and carries no baseline.
+            nosql_json = cwe == "CWE-943" and plan.get("input_location") == "json"
             part = (getattr(self.ctx, "marker", None) or ("",))[0]
             base = "" if plan.get("baseline") is None else plan["baseline"]
-            if (cwe != "CWE-943" and isinstance(base, str) and unmarked_controls(
+            if (not nosql_json and isinstance(base, str) and unmarked_controls(
                     {**plan, "error_set": [{"name": "", "break": base, "balance": base}]}, part,
                     [r for r in self.ctx.scope.get("test_resources", []) if r.get("finding_id") == self.ctx.plan.id])):
                 # VER-054, VER-014: the probe has no template, so on a write its controls carry the finding marker
@@ -617,7 +619,7 @@ class AgentTools:
                 # Verifier puts the marker before it, as the refusal used to ask of the agent; text before a break
                 # stays literal data for the interpreter.
                 plan = {**plan, "baseline": part + base}
-            if cwe != "CWE-943" and not isinstance(plan.get("baseline"), str | int | float):
+            if not nosql_json and not isinstance(plan.get("baseline"), str | int | float):
                 raise ToolError("the engine-error proof needs a baseline value to append the break metacharacter to")
             try:
                 plan = error_controls(plan, cwe, marker="".join(self.ctx.marker or ()))

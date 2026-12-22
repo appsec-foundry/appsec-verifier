@@ -326,9 +326,10 @@ def fixed_forms(cwe, location) -> list[str]:
 
 
 def error_probe_applies(cwe, location) -> bool:
-    """Whether the engine-error probe (VER-053) reaches an injection of this CWE through this input; NoSQL only
-    through a JSON input, as AgentTools.plan_test accepts it."""
-    return cwe in ENGINE_ERROR_CWES and (cwe != "CWE-943" or location == "json")
+    """Whether the engine-error probe (VER-053) reaches an injection of this CWE through this input. NoSQL is
+    reached through a JSON input, where the break is an operator group, and through a string or path input spliced
+    into a server-side JavaScript predicate such as $where, where it is a string quote."""
+    return cwe in ENGINE_ERROR_CWES
 
 
 PROBE_FIRST = ("the control-character probe has not run on this input yet: declare error_probe true on the same "
@@ -621,15 +622,23 @@ def error_controls(plan, cwe, marker=""):
     unclosed string quote, template delimiter, or NoSQL operator group) should raise a backend engine error that
     its balanced counterpart does not. The error class, classified in code (engine_error_signature), is the
     signal; the error text never reaches the model (VER-016). On a write the controls carry the finding marker,
-    so the request stays attributable (VER-014); the NoSQL break stays an unclosed group either way."""
+    so the request stays attributable (VER-014); a NoSQL JSON input breaks an operator group, a string or path
+    input a quote."""
     if cwe in _STRING_BREAKS or cwe in _TEMPLATE_CWES:
         base = str(plan.get("baseline", ""))
         pairs = _STRING_BREAKS.get(cwe, _TEMPLATE_BREAKS)
         return {**plan, "error_set": [{"name": b, "break": base + b, "balance": base + g} for b, g in pairs]}
     if cwe == "CWE-943":
-        tag = marker or "x"
-        return {**plan, "error_set": [{"name": "$regex", "break": {"$regex": "(" + tag},
-                                       "balance": {"$regex": tag}}]}
+        if plan.get("input_location") == "json":
+            tag = marker or "x"
+            return {**plan, "error_set": [{"name": "$regex", "break": {"$regex": "(" + tag},
+                                           "balance": {"$regex": tag}}]}
+        # A value spliced into a server-side JavaScript predicate ($where) as a string or path segment: an unescaped
+        # quote closes the predicate's string literal and breaks its syntax, the escaped quote stays inside it. Both
+        # quote styles are sent, since the predicate may delimit its string with either.
+        base = str(plan.get("baseline", ""))
+        return {**plan, "error_set": [{"name": b, "break": base + b, "balance": base + e}
+                                      for b, e in (("'", "\\'"), ('"', '\\"'))]}
     raise ValueError("the engine-error form covers SQL, XPath, NoSQL, template and code-evaluation injection")
 
 
