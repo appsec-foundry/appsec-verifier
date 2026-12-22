@@ -50,6 +50,7 @@ def _strict(schema: dict) -> dict:
 
 
 _ARG_VALIDATORS = {t["name"]: Draft202012Validator(_strict(t["input_schema"])) for t in _tool_defs()}
+_VERDICT_REQUIRED = frozenset(_ARG_VALIDATORS["submit_verdict"].schema["required"])
 
 
 def offered(ctx, name: str) -> bool:
@@ -263,23 +264,23 @@ def inconclusive(reason: str) -> dict:
 
 
 def strict_json(text: str):
-    """json.loads that rejects duplicate keys and non-finite numbers."""
+    """json.loads that rejects duplicate keys and non-finite numbers. The message of its ValueError says which."""
     def unique(pairs):
         result = {}
         for key, value in pairs:
             if key in result:
-                raise ValueError("duplicate key")
+                raise ValueError(f"repeats the key {key[:60]!r}")
             result[key] = value
         return result
 
     def finite(value):
         number = float(value)
         if not math.isfinite(number):
-            raise ValueError("non-finite number")
+            raise ValueError("holds a non-finite number")
         return number
 
     def reject(_value):
-        raise ValueError("non-finite number")
+        raise ValueError("holds a non-finite number")
 
     return json.loads(text, object_pairs_hook=unique, parse_float=finite, parse_constant=reject)
 
@@ -295,11 +296,16 @@ def parse_step(step) -> dict:
     validator = _ARG_VALIDATORS.get(name) if isinstance(name, str) else None
     if validator is None:
         return inconclusive(f"agent proposed an unknown action {name!r}")
+    args, fault = None, ""
     try:
         args = strict_json(raw) if isinstance(raw, str) else None
-    except (ValueError, RecursionError):
-        args = None
-    return _with_note(_validated(name, args), step.get("note", ""), step.get("reasoning", ""))
+    except json.JSONDecodeError as error:
+        fault = f"is not valid JSON ({error.msg} at character {error.pos})"
+    except RecursionError:
+        fault = "is nested too deeply"
+    except ValueError as error:
+        fault = str(error)
+    return _with_note(_validated(name, args, fault), step.get("note", ""), step.get("reasoning", ""))
 
 
 def _with_note(action: dict, note, reasoning="") -> dict:
@@ -314,14 +320,19 @@ def _with_note(action: dict, note, reasoning="") -> dict:
     return {**action, **({"note": note} if note else {}), **({"reasoning": reasoning} if reasoning else {})}
 
 
-def _validated(name: str, args) -> dict:
+def _validated(name: str, args, fault: str = "") -> dict:
     """A verdict or a tool call. One whose arguments are not one JSON object or break its schema becomes
     {"refused": name, "args", "error"} ("args" None for the former), without a "tool" or "verdict" key, so nothing
     takes it for a call or a verdict: the loop runs nothing and returns the error to the planner. A verdict is no
-    exception, so a slip in its form does not cost a proof the steps already hold."""
+    exception, so a slip in its form does not cost a proof the steps already hold. The error names the fault
+    found (`fault`), so the next step can correct it, and a verdict's optional text left blank counts as omitted."""
     if not isinstance(args, dict):
+        found = f": it {fault}" if fault else ""
         return {"refused": name, "args": None,
-                "error": f"invalid {name} arguments: args_json must be one JSON object without duplicate keys"}
+                "error": f"invalid {name} arguments: args_json must be one JSON object without duplicate keys{found}"}
+    if name == "submit_verdict":
+        args = {key: value for key, value in args.items()
+                if key in _VERDICT_REQUIRED or not (isinstance(value, str) and not value.strip())}
     error = next(iter(sorted(_ARG_VALIDATORS[name].iter_errors(args), key=str)), None)
     if error is not None:
         message = error.message
@@ -340,6 +351,16 @@ def _validated(name: str, args) -> dict:
     return {"tool": name, "args": args}
 
 
+def _keeping_fault(checked: dict, original: dict) -> dict:
+    """A refusal checked again keeps the fault parse_step found in the text of args_json, which the parsed
+    action no longer holds: only where both refuse the same action for arguments that are no JSON object."""
+    error = original.get("error")
+    if ("refused" in checked and checked["args"] is None and original.get("args") is None
+            and isinstance(error, str) and error.startswith(checked["error"] + ": it ")):
+        return {**checked, "error": error[:ERROR_CAP]}
+    return checked
+
+
 def check_action(action) -> dict:
     """Validate a loop action from ANY planner against the strict tool schemas
     before anything acts on it (VER-017, VER-019): a tool call, a verdict or a
@@ -354,9 +375,15 @@ def check_action(action) -> dict:
             # Refused again, never accepted: a refusal is not a second way to submit a verdict.
             checked = _with_note(_validated("submit_verdict", action.get("args")), action.get("note", ""),
                                  action.get("reasoning", ""))
-            return checked if "refused" in checked else inconclusive("planner refused a verdict that is valid")
+            if "refused" not in checked:
+                return inconclusive("planner refused a verdict that is valid")
+            return _keeping_fault(checked, action)
+        refused = action
         action = {"tool": action["refused"], "args": action.get("args", {}), "note": action.get("note", ""),
                   "reasoning": action.get("reasoning", "")}
+        if action["tool"] in _ARG_VALIDATORS and action["tool"] != "submit_verdict":
+            return _keeping_fault(_with_note(_validated(action["tool"], action["args"]), action["note"],
+                                             action["reasoning"]), refused)
     if isinstance(action, dict) and "tool" in action and set(action) <= {"tool", "args", "note", "reasoning"}:
         name = action["tool"]
         if not isinstance(name, str) or name == "submit_verdict" or name not in _ARG_VALIDATORS:
