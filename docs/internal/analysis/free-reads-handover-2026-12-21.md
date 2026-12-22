@@ -6,6 +6,26 @@ A running handover for a fresh session, updated during the work. It continues [a
 
 The maintainer's interest is points 1 and 2 of the direction: a narrow, fixed safety envelope the agent knows from the start (scope, methods, marker, only own records, limits), and free hand inside it, without plan forms. On 2026-12-21 the maintainer said, in this order: wait for the baseline run, then decide; then "does it not make sense to build the free reads once and measure"; then "ok, build it on a feature branch and then let us start a measuring run from it". So the build of the free reads and one measuring run are approved. The requirement wording is to be confirmed with the merge, not before. Asked to keep this handover current. On 2026-12-22 the maintainer asked to maintain this file continuously and directly on `main`, without a pull request for each update; that covers this file only, not code or other documents.
 
+## Start here: access control (2026-12-22)
+
+The maintainer decided on 2026-12-22 to take access control next, in a new session. Nothing is proposed in wording, built or started for it. The browser token and the second attempt after a failed create (Recommended order 1) wait.
+
+What is known, from the design document (Baseline run 50902453743, Stages) and the improvement log:
+
+- The baseline of six access-control findings on `main` (`b9f8844`) confirmed none. 8 of its 14 refused steps concerned the route or evidence of a request the test needs, mostly the create of the test's own record; 2 concerned the change of the test's own product without credentials.
+- Free reads (pull request 46) did not help there: T-058 read the owner, but no proof check can use it.
+- Pull request 50 derives the create of the test's own record from the source, for XSS and injection only (`OWN_RECORD_CLASSES` in `agent/derivation.py`). Access control still has to evidence it.
+
+Recommended, in this order, each to be agreed as a requirement first:
+
+1. The Verifier derives the owner's create for access-control findings too, with the code of pull request 50 (`derive_for_write`, `_declaring`). To settle in the wording: today such a create is sent once per finding and is neither a plan nor a route of the finding, while an own-record proof (VER-010) needs it as the owner's write under an accepted plan, and reads and changes that record afterwards. Check that a body naming another account's record stays covered as today.
+2. A change of the test's own record is admitted for any sender, the other account or none, since the record and not the sender is what the rule protects. This touches VER-010 and VER-014, a safety invariant, so it needs the maintainer's explicit decision and tests of the refused cases.
+3. After that the record and judge of stage 1, then stages 2 and 3 of the design. A PUT below a parent record, a record without a text field and a create in another account's name are not reached by 1 and 2.
+
+Measuring: the workflow verifies the newest published assessment, `20261222-054836_dev_dfc2caa8`. Its full run reached no access-control finding before its time limit (38 results not attempted), so there is no baseline for that assessment, and the numbers of the baseline above belong to the older one. Before a build, run the chosen findings once on `main`, then the same on the branch. Candidates there, by the shape of the older cases: T-055 (edit another user's review, `routes/updateProductReviews.ts:18`), T-066 (product update without authentication), T-114 (list of all complaints), T-061 and T-126 (basket items). Confirm the choice against the assessment. Both runs need the maintainer's go and a limit; six findings took 13m29s and USD 2.41.
+
+It must work beyond Juice Shop, as the maintainer asked for the stored-XSS change: tests in several frameworks, and a run against the PoC `e2e/pocs/idor-orders` (vulnerable and fixed). That PoC has no route that creates an order and passes no source to the agent, so it needs both, or a second small target, before it can measure this.
+
 ## State
 
 - Branch `claude/compassionate-pasteur-kxqqdr` in appsec-verifier, from `main` at `b9f8844`. Pushed commits: the design document, its section 1a on free hand, the requirement draft for VER-008 and VER-047, the baseline run. No pull request.
@@ -46,11 +66,12 @@ Steps 1 to 4 are done on branch `claude/youthful-lamport-056za0`, which holds `c
    - The scan workflow verifies the newest published assessment, `20261222-054836_dev_dfc2caa8`. The finding numbers of the reference assessment (T-026, T-071, T-068, T-069, T-005) no longer fit there.
 6. `graphify update .` is still to run where it is installed.
 
-## Recommended order (2026-12-22, proposed to the maintainer, not decided)
+## Recommended order (2026-12-22; only item 0 is decided)
 
-Pull requests 46, 47 and 48 are merged (`main` at `69c1b1c`). Asked what comes next, this order was recommended; the maintainer asked to have it recorded here and has not chosen yet.
+Pull requests 46, 47 and 48 are merged (`main` at `69c1b1c`). Asked what comes next, the order of items 1 to 3 was recommended.
 
-1. Start here. By the evidence of Next steps 5: the login token in the proof browser's storage, then a second attempt after a failed create. Nothing is proposed in wording or built; each needs its requirement agreed first.
+0. Access control, decided by the maintainer on 2026-12-22: see "Start here" above.
+1. Afterwards, by the evidence of Next steps 5: the login token in the proof browser's storage, then a second attempt after a failed create. Nothing is proposed in wording or built; each needs its requirement agreed first.
 2. Finish the full run of 2026-12-22 (`20261222-054836_dev_dfc2caa8`): in 30 minutes it started 17 of 61 scheduled findings and left 44 at the time limit, so the state of the new assessment with the free reads is unknown, for injection too. It is a run with `--resume` and a higher time limit; the reference run took 100 minutes and USD 17.52 for everything. It needs the maintainer's go and a time limit. Recommended as the thing to do first where no code is to change.
 3. Injection on a second target, before further tuning on Juice Shop ([injection-handover-2026-12-21.md](injection-handover-2026-12-21.md), Next steps). Every measurement so far comes from one target. It needs a target the maintainer is authorised to test.
 
