@@ -711,7 +711,8 @@ def test_the_verifier_puts_the_marker_before_the_baseline_of_a_probe_on_a_write(
     was refused until the agent moved the marker, and no wording of that refusal worked. The Verifier now puts the
     marker before the probe's text baseline itself, so the probe runs and the declared plan after it. A request
     that already carries the marker is left as declared. Refused as before: a baseline that is no text; a NoSQL
-    probe's breaks are objects, so only a fixed field is named there; a plan with a template keeps its own advice."""
+    JSON input's breaks are operator objects, so only a fixed field is named there, while a $where string or path
+    input appends to a baseline; a plan with a template keeps its own advice."""
     from appsec_verifier.agent.tools import _marker_place
 
     def probe_of(script):
@@ -740,5 +741,7 @@ def test_the_verifier_puts_the_marker_before_the_baseline_of_a_probe_on_a_write(
     assert "was refused: on a write every control must carry the finding marker" in refused
     assert "put it in a fixed field of the request, or in the baseline" in refused
     assert "template" not in refused and sent == []
-    assert _marker_place({"error_probe": True}, "CWE-943") == "fixed field of the request"
+    assert _marker_place({"error_probe": True, "input_location": "json"}, "CWE-943") == "fixed field of the request"
+    assert (_marker_place({"error_probe": True, "input_location": "path"}, "CWE-943")
+            == "fixed field of the request, or in the baseline")   # a $where string break appends to the baseline
     assert "template outside the placeholder" in _marker_place({"expression_template": "x"}, "CWE-95")

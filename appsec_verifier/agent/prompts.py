@@ -404,7 +404,7 @@ def _class_rules(ctx) -> str:
                 "segment, uses js_predicate_template: the baseline value itself, then && and one {{predicate}} "
                 "placeholder; for baseline 1, 1 && {{predicate}} or, quoted, 1' && {{predicate}} && 'x'=='x, never "
                 "||. The tool generates fresh complementary predicates; the true ones must repeat the baseline's "
-                "answer, the false ones suppress it. Such an input has no engine-error probe. A query parameter "
+                "answer, the false ones suppress it. A query parameter "
                 "may instead take operator_challenge=nosql: the controls travel in bracket notation (q[$in][]=…), "
                 "which Express 4 and PHP turn into an object. ")
         if getattr(ctx.plan, "cwe", None) in ("CWE-94", "CWE-95"):
@@ -472,7 +472,7 @@ def _injection_rules() -> str:
         "literal data. "
         "An intended calculator or query language is not an injection vulnerability. "
         "For SQL, XPath, NoSQL, template or code-evaluation injection the Verifier first runs its control-character "
-        "probe on an input with your first plan's request, baseline and fixed values (a JSON input for NoSQL). "
+        "probe on an input with your first plan's request, baseline and fixed values. "
         "It sends a per-class set of syntax-breaking "
         "metacharacters, each with a balanced counterpart, and confirms when a break raises a backend engine error "
         "its counterpart does not. The error text stays owner-only; rely on the engine_error field. LDAP and "

@@ -652,12 +652,18 @@ def test_returned_marker_and_engine_error_forms_are_gated_by_cwe(tmp_path):
            "baseline": "zzz", "strategy": STRATEGY, "error_probe": True}
     for cwe in ("CWE-89", "CWE-643"):                          # SQL and XPath share the string break
         assert AgentTools(ctx_for(cwe)).plan_test(**err)["accepted"] is True
-    with pytest.raises(ToolError, match="NoSQL engine-error proof needs a JSON input"):
-        AgentTools(ctx_for("CWE-943")).plan_test(**err)
+    # VER-053: a NoSQL value spliced into a server-side JavaScript predicate ($where) arrives as a string or path
+    # segment and takes the string-quote break, like SQL and XPath, with its baseline.
+    string = AgentTools(ctx_for("CWE-943")).plan_test(**err)
+    assert string["accepted"] is True
+    assert string["experiment"]["error_set"] == [{"name": "'", "break": "zzz'", "balance": "zzz\\'"},
+                                                  {"name": '"', "break": 'zzz"', "balance": 'zzz\\"'}]
+    with pytest.raises(ToolError, match="needs a baseline value"):   # the string break appends to a baseline
+        AgentTools(ctx_for("CWE-943")).plan_test(**{k: v for k, v in err.items() if k != "baseline"})
     nosql = {k: v for k, v in err.items() if k != "baseline"}
     nosql.update(method="POST", input_location="json", input_name="q")
     accepted = AgentTools(ctx_for("CWE-943")).plan_test(**nosql)
-    assert accepted["accepted"] is True
+    assert accepted["accepted"] is True                        # a JSON input still breaks the operator structure
     assert accepted["experiment"]["error_set"] == [{"name": "$regex", "break": {"$regex": "(x"},
                                                     "balance": {"$regex": "x"}}]
     for refused in ("CWE-90", "CWE-78"):                       # LDAP and command keep their own forms
@@ -667,7 +673,7 @@ def test_returned_marker_and_engine_error_forms_are_gated_by_cwe(tmp_path):
 
 @pytest.mark.parametrize("cwe, form, gated", [
     ("CWE-89", {"sql_template": "1' AND {{predicate}} -- "}, True),
-    ("CWE-943", {"js_predicate_template": "1 && {{predicate}}"}, False),   # a query parameter has no NoSQL probe
+    ("CWE-943", {"js_predicate_template": "1 && {{predicate}}"}, True),   # a $where string input has the probe too
 ])
 def test_another_form_waits_for_the_probe_where_it_reaches_the_input(tmp_path, probe_gate, cwe, form, gated):
     """VER-054: where the engine-error form reaches the input, a plan of another form is refused and sends nothing

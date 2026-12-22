@@ -605,6 +605,41 @@ def test_a_query_layer_stack_confirms_only_with_the_break_balance_asymmetry():
     assert _error_probe_check(both, plan) is not None             # a crash on both does not
 
 
+def test_error_controls_breaks_a_nosql_where_string_on_a_quote_and_the_operator_on_json():
+    """VER-053: a NoSQL value spliced into a server-side JavaScript predicate ($where) as a string or path segment
+    takes the string-quote break from its baseline, like SQL and XPath; only a JSON input breaks the operator
+    group. Each quote is paired with its escaped counterpart, so only the unescaped one leaves the literal open."""
+    from appsec_verifier.agent.experiments import error_controls
+
+    string = error_controls({"baseline": "42", "input_location": "path"}, "CWE-943")
+    assert string["error_set"] == [{"name": "'", "break": "42'", "balance": "42\\'"},
+                                   {"name": '"', "break": '42"', "balance": '42\\"'}]
+    params = error_controls({"baseline": "42", "input_location": "params"}, "CWE-943")
+    assert params["error_set"] == string["error_set"]          # a query parameter splices the same way
+    js = error_controls({"input_location": "json"}, "CWE-943", marker="vrf1")
+    assert js["error_set"] == [{"name": "$regex", "break": {"$regex": "(vrf1"}, "balance": {"$regex": "vrf1"}}]
+
+
+def test_a_nosql_where_syntax_error_confirms_only_with_the_break_balance_asymmetry():
+    """VER-053: the $where string break raises a JavaScript SyntaxError the Verifier catches by the engine-error
+    class, driver stack or not; the escaped counterpart stays inside the literal and raises none, so only the
+    asymmetry confirms."""
+    from appsec_verifier.agent.experiments import _error_probe_check, engine_error_signature, error_controls
+
+    plan = error_controls({"baseline": "42", "input_location": "path"}, "CWE-943")
+    syntax = '{"error":"SyntaxError: Unexpected end of input"}'   # MarsDB has no stack frame of its own
+    ok = '{"status":"error","error":{"message":"Order not found"}}'
+
+    def rec(body):
+        return {"engine_error": engine_error_signature(body)}
+
+    asym = {"break:'": [(2, rec(syntax)), (4, rec(syntax))], "balance:'": [(3, rec(ok)), (5, rec(ok))]}
+    both = {"break:'": [(2, rec(syntax)), (4, rec(syntax))], "balance:'": [(3, rec(syntax)), (5, rec(syntax))]}
+    quote_plan = {"error_set": [plan["error_set"][0]]}
+    assert _error_probe_check(asym, quote_plan) is None            # break-only SyntaxError confirms
+    assert _error_probe_check(both, quote_plan) is not None        # a crash on both does not
+
+
 def test_marker_controls_builds_only_null_and_a_concatenated_marker():
     """VER-053: the Verifier owns the SELECT list, so no FROM or real column can be injected, and each marker is a
     concatenation the database computes (an echo cannot reproduce the joined value)."""
