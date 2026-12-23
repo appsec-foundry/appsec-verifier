@@ -186,7 +186,7 @@ Not included, and needed for the stored-XSS findings to gain: whether an execute
 
 Simpler variant: the first replacement and VER-047 only, writes and the own record as today.
 
-Stages 2 and 3 get their drafts when stage 1 is measured. Their starting texts are drafts A and B in the agent-latitude handover on branch `claude/elegant-mccarthy-0kjrj0`.
+Stages 2 and 3 get their drafts when stage 1 is measured. Their starting texts are drafts A and B in the [agent-latitude handover](agent-latitude-2026-12-20.md).
 
 ## Open decisions
 

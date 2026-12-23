@@ -12,7 +12,7 @@ Two pull requests of this session are merged into `main` (44: a held injection p
 
 - `main` at `77ae0ae`: pull requests 42, 43 and 44 merged. Pull request 44 was measured in workflow run 50894910486 (T-007, T-035, T-008, T-062: 4 of 4 confirmed, T-007 by the Verifier's conclusion).
 - `claude/tender-bell-cxmk7z` at `d39017a`: `change.id_field` (VER-010) and the clearer refusals. Suite 3385 passed, 14 skipped; ruff clean. The sentence added to VER-010 in `requirements.md` was built at the maintainer's request and still needs the maintainer's confirmation with a merge. Measured once (below).
-- `claude/elegant-mccarthy-0kjrj0`: an older, unmerged branch of another session with two experiments behind environment switches and four requirement drafts for access-control writes (A create-side proof, B records without a field for the marker, C DELETE of the test's own record, D the body field). It conflicts with `main`. D is rebuilt on `claude/tender-bell-cxmk7z` without a switch and with a stricter check; do not merge the old branch, take from it only the analysis in the agent-latitude handover.
+- `claude/elegant-mccarthy-0kjrj0`: an older, unmerged branch of another session with two experiments behind environment switches and four requirement drafts for access-control writes (A create-side proof, B records without a field for the marker, C DELETE of the test's own record, D the body field). It conflicts with `main`. D is rebuilt on `claude/tender-bell-cxmk7z` without a switch and with a stricter check; its analysis and drafts A to C are in the [agent-latitude handover](agent-latitude-2026-12-20.md) since 2026-12-23, and the branch is deleted.
 
 ## Measuring run 50899048442 (`claude/tender-bell-cxmk7z`, T-053, T-051, T-031)
 
