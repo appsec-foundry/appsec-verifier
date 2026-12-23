@@ -406,10 +406,11 @@ class HostPlanner:
         return reply.step
 
 
-def call_process(host, argv: list[str], *, input: str, cwd, timeout: float):
-    """Run a CLI host once; returns (code, stdout, stderr) or a failed HostReply."""
+def call_process(host, argv: list[str], *, input: str, cwd, timeout: float, env: dict | None = None):
+    """Run a CLI host once, with `env` added to its environment; returns (code, stdout, stderr) or a failed
+    HostReply."""
     try:
-        return host.run(argv, input=input, cwd=cwd, env=host.env, timeout=timeout)
+        return host.run(argv, input=input, cwd=cwd, env={**host.env, **(env or {})}, timeout=timeout)
     except subprocess.TimeoutExpired:
         return HostReply(error=f"no answer within {timeout:.0f}s")
     except (OSError, subprocess.SubprocessError) as exc:

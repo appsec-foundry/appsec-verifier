@@ -1,5 +1,5 @@
 """`claude` profile: Claude CLI (`claude -p`) with its login or external
-credentials, as AppSec Analyzer uses it (VER-023, VER-028). The counterpart is
+credentials, as AppSec Analyzer uses it (VER-023, VER-028, VER-060). The counterpart is
 the Analyzer's `scripts/runtime/analyst_host.py`; this profile is stricter
 (`--setting-sources ""`, `--permission-mode dontAsk`) and stays so.
 
@@ -16,6 +16,14 @@ CLI's fallback model answered after a refusal, the action log names that model
 and the category (VER-017). As in
 AppSec Analyzer, the CLI bills the API when ANTHROPIC_API_KEY is set or its
 login reports an API key or a cloud provider.
+
+A step prompt goes to the CLI as one message of several text blocks with cache
+markers, so a finding's next step reads the steps before it from the provider's
+prompt cache (VER-060). The CLI by itself marks only the system prompt and the
+end of the message, which changes with every call. It forwards a caller's
+markers and drops only its own with DISABLE_PROMPT_CACHING, as observed with
+Claude CLI 2.1.357 and used by AppSec Analyzer; its documentation does not
+describe the first.
 """
 
 from __future__ import annotations
@@ -40,13 +48,19 @@ from .hosts import (
     run_process,
     usage_counts,
 )
-from .steps import STEP_SCHEMA
+from .steps import STEP_SCHEMA, prompt_blocks
 
 # claude-sonnet-5 at effort low: claude-sonnet-5-5 refuses many security calls (`cyber`) and the CLI falls back with
 # a cold cache; at low effort claude-sonnet-5 was the cheapest and fastest setting the effort PoC of 2026-12-13
 # measured, with no confirmation lost against medium (VER-023).
 DEFAULT_MODEL = "claude-sonnet-5"
 DEFAULT_EFFORT = "low"
+# The first block of every step prompt. Its marker ends the part all findings with the same instructions share: the
+# CLI's marker on the system prompt is off then, and the finding's own text follows.
+_HEAD = "The finding and its recorded steps follow.\n"
+# A marker finds an earlier entry at most 20 blocks back. The controls the Verifier sends by itself can add many steps
+# between two calls, so a second marker stands this many blocks before the last one.
+_LOOKBACK = 18
 _SUBTYPE = re.compile(r"error_[a-z_]{1,40}")
 _ALLOWED_SESSION_TOOLS = {"StructuredOutput"}   # the tool --json-schema adds; nothing else
 # ANTHROPIC_API_KEY and CLAUDE_CODE_OAUTH_TOKEN pass through: like Analyzer, the
@@ -68,6 +82,9 @@ class ClaudeHost:
         self.api_billing = api_billing
         self.env = host_env(environ, _ENV)
         self.env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1"
+        # A login's calls would write the cache for an hour at twice the input price; a finding's steps follow each
+        # other within minutes, and every read renews an entry (VER-060).
+        self.env["FORCE_PROMPT_CACHING_5M"] = "1"
         self.run = run
         self.broken: str | None = None
 
@@ -102,7 +119,7 @@ class ClaudeHost:
     supports_images = True   # through --input-format stream-json, for an evidence review (VER-042)
     caps_call_cost = True    # --max-budget-usd stops a call at the allowance it is given (VER-015, VER-065)
 
-    def command(self, system: str, max_usd: float | None, *, schema=None, images=False) -> list[str]:
+    def command(self, system: str, max_usd: float | None, *, schema=None, stream_input=False) -> list[str]:
         return [
             self.binary, "-p",
             "--model", self.model,
@@ -116,7 +133,7 @@ class ClaudeHost:
             "--permission-mode", "dontAsk",
             "--permission-prompts", "none",     # anything that would prompt is denied
             "--output-format", "stream-json", "--verbose",
-            *(["--input-format", "stream-json"] if images else []),   # one user message with image blocks
+            *(["--input-format", "stream-json"] if stream_input else []),   # one user message of several blocks
             "--json-schema", json.dumps(schema if schema is not None else STEP_SCHEMA),
             "--system-prompt", system,
             *(["--max-budget-usd", f"{max_usd:.2f}"] if max_usd is not None else []),
@@ -124,15 +141,19 @@ class ClaudeHost:
         ]
 
     def call(self, system: str, prompt: str, timeout: float, budget, *, schema=None, images=()) -> HostReply:
+        content, env = None, None
         if images:
-            prompt = json.dumps({"type": "user", "message": {"role": "user", "content": [
-                *({"type": "image", "source": {"type": "base64", "media_type": "image/png",
-                                               "data": png_base64(image)}} for image in images),
-                {"type": "text", "text": prompt}]}}) + "\n"
+            content = [*({"type": "image", "source": {"type": "base64", "media_type": "image/png",
+                                                      "data": png_base64(image)}} for image in images),
+                       {"type": "text", "text": prompt}]
+        elif len(blocks := prompt_blocks(prompt)) > 1:
+            content, env = _marked(blocks), {"DISABLE_PROMPT_CACHING": "1"}
+        if content is not None:
+            prompt = json.dumps({"type": "user", "message": {"role": "user", "content": content}}) + "\n"
         with tempfile.TemporaryDirectory(prefix="appsec-verifier-claude-") as cwd:
             result = call_process(self, self.command(system, budget.call_allowance(), schema=schema,
-                                                     images=bool(images)),
-                                  input=prompt, cwd=cwd, timeout=timeout)
+                                                     stream_input=content is not None),
+                                  input=prompt, cwd=cwd, timeout=timeout, env=env)
         if isinstance(result, HostReply):
             return result
         code, out, err = result
@@ -164,6 +185,17 @@ class ClaudeHost:
         if init is None:
             return HostReply(usd=usd, error="session did not report its tool set", usage=usage)
         return HostReply(step=final.get("structured_output"), usd=usd, usage=usage, fallback=fallback)
+
+
+def _marked(blocks: list[str]) -> list[dict]:
+    """The step prompt's blocks as message content with at most four cache markers, the API's limit: after the fixed
+    first block, the seed and the last recorded step, and one further back. The last block changes with every call; a
+    marker there would be written and never read."""
+    content = [{"type": "text", "text": text} for text in (_HEAD, *blocks)]
+    last = len(content) - 2
+    for n in {0, 1, last, max(1, last - _LOOKBACK)}:
+        content[n]["cache_control"] = {"type": "ephemeral"}
+    return content
 
 
 def _events(stdout: str) -> tuple[dict | None, dict | None, str | None, dict | None]:
