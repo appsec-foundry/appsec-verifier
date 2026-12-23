@@ -205,6 +205,10 @@ def _shown(h: dict):
             **{k: v for k, v in result.items() if k not in ("body_excerpt", "body_sha256")}}
 
 
+_STEPS_HEAD = "\nSteps so far (JSON):\n"
+_BUDGET_HEAD = "\n\nController budget (including this decision): "
+
+
 def prompt(ctx, history: list[dict]) -> str:
     """The finding's seed, its steps so far, then what changes with every call: the controller budget. A step's
     entry never changes once recorded, so each prompt begins with the whole previous one up to its last step, and a
@@ -212,11 +216,31 @@ def prompt(ctx, history: list[dict]) -> str:
     sessions = getattr(ctx, "sessions", None)
     steps = [{"step": n, "action": h.get("tool"), "args": h.get("args"),
               "result": bounded(model_data(_shown(h), sessions))} for n, h in enumerate(history, 1)]
-    return (_seed(ctx) + "\nSteps so far (JSON):\n" + prompt_json(model_data(steps, sessions))
-            + "\n\nController budget (including this decision): "
-            + prompt_json(model_data(getattr(ctx, "controller_state", {}), sessions))
+    return (_seed(ctx) + _STEPS_HEAD + prompt_json(model_data(steps, sessions))
+            + _BUDGET_HEAD + prompt_json(model_data(getattr(ctx, "controller_state", {}), sessions))
             + "\n\nExperiment state (not proof or request permission): "
             + prompt_json(model_data(_experiment_state(ctx, history), sessions)) + "\n\nReply with the next step.")
+
+
+def prompt_blocks(text: str) -> list[str]:
+    """A step prompt cut where a later prompt of the finding repeats it: the seed, each recorded step, and the rest,
+    which changes with every call. The blocks joined are the text. It is cut as sent, after credentials were withheld
+    from the whole of it. Any other text, such as a review's payload, stays one block (VER-060).
+
+    The steps and what follows them are JSON, which holds no raw line break and no unescaped quote inside a string,
+    so the last headings are the real ones and recorded content cannot pass for the start of a step."""
+    end = text.rfind(_BUDGET_HEAD)
+    start = text.rfind(_STEPS_HEAD, 0, max(end, 0))
+    if start < 0:
+        return [text]
+    cuts, n = [0, start + len(_STEPS_HEAD)], 1
+    while (at := text.find(f'{{"step":{n},"action":', cuts[-1], end)) >= 0:
+        if n > 1:
+            cuts.append(at - 1)     # the comma goes with the step it introduces
+        n += 1
+    if n > 1:
+        cuts.append(end - 1)        # the list's closing bracket goes with the rest
+    return [text[a:b] for a, b in zip(cuts, [*cuts[1:], len(text)], strict=True)]
 
 
 def _experiment_state(ctx, history):
