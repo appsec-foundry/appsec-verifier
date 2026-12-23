@@ -50,7 +50,7 @@ def test_the_page_has_the_analyzer_reports_policy_and_layout(tmp_path):
     page = to_html(MD, tmp_path, "../in/a.html")
     assert "default-src 'none'; img-src data:" in page and "<script" not in page.replace("&lt;script", "")
     assert '<div class="cover-page">\n<h1 id="verification-report">Verification report</h1>' in page
-    assert '<nav class="report-nav" aria-label="Report contents">' in page
+    assert '<nav class="report-nav" id="report-contents" aria-label="Report contents">' in page
     assert '<a href="#tested-findings">Tested findings</a></summary><ul><li><a href="#injection">' in page
     assert '<a class="heading-link" href="#summary"' in page
     assert '<a id="t-001"></a>' in page and '<a href="#t-001">T-001</a>' in page
@@ -79,7 +79,7 @@ def test_table_anchor_only_for_its_own_finding_and_only_at_the_start(tmp_path):
     from test_report import _report
 
     page = to_html(_report(), tmp_path)
-    assert '<td><a id="t-038"></a>T-038 · Path | traversal &lt;b&gt;x&lt;/b&gt;</td>' in page
+    assert '<td data-label="Finding"><a id="t-038"></a>T-038 · Path | traversal &lt;b&gt;x&lt;/b&gt;</td>' in page
     assert '&lt;a id=' not in page
     hostile = """| Finding | Reason |
 | --- | --- |
@@ -88,3 +88,24 @@ def test_table_anchor_only_for_its_own_finding_and_only_at_the_start(tmp_path):
 | &lt;a id="t-004"&gt;&lt;/a&gt;T-004 · title | text |"""
     body = to_html(hostile, tmp_path).split("<tbody>")[1]
     assert '<a id=' not in body and '<script>' not in body and body.count('&lt;a id=') == 4
+
+
+def test_on_a_phone_the_contents_follow_the_title_and_wide_tables_name_their_columns(tmp_path):
+    page = to_html(MD + """
+| Step | Request "x" <b> | Answer |
+| --- | --- | --- |
+| 1 | GET / | 200 |
+""", tmp_path)
+    assert page.index('<div class="cover-page">') < page.index('<nav class="report-nav"') < page.index('id="summary"')
+    assert '<a class="to-contents" href="#report-contents">' in page
+    assert ('<tr><td data-label="Step">1</td><td data-label="Request &quot;x&quot; &lt;b&gt;">GET /</td>'
+            '<td data-label="Answer">200</td></tr>') in page
+    assert page.count('<table class="stack">') == 1 and "<table><thead><tr><th>Result</th><th>Finding</th>" in page
+    style = page[page.index("<style>"):page.index("</style>")]
+    phone = style.index("@media screen and (max-width:760px){")
+    assert "table.stack" in style[phone:] and "table.stack" not in style[:phone]      # wider windows stay as they are
+
+
+def test_a_heading_cannot_take_the_id_of_the_contents(tmp_path):
+    page = to_html(MD.replace("### Injection", "### Report-contents"), tmp_path)
+    assert page.count('id="report-contents"') == 1 and '<h3 id="report-contents-1">' in page

@@ -513,6 +513,20 @@ _BADGE_TEXT = {"confirmed": "verified", "shown-without-exploit": "verified witho
                "not-reproducible": "not reproduced", "blocked-by-control": "blocked by a control",
                SUPPORTING: LABEL, "inconclusive": "undecided"}
 _CONTRADICTS = "Contradicts the static analysis"      # the sentence is in the result section (VER-081)
+# On a phone, a row of a table with three or more columns is a block that names its columns (data-label); as in
+# report-html.css of AppSec Analyzer (export_html.label_table_cells), so both kinds of table look the same.
+PHONE = "@media screen and (max-width:760px)"
+PHONE_TABLES = """table.stack,table.stack tbody,table.stack tfoot,table.stack tr,table.stack td{display:block;
+width:auto}
+table.stack{border:0}
+table.stack thead,table.stack td:empty{display:none}
+table.stack tr{border:1px solid #d0d7de;border-radius:6px;margin:0 0 .6rem;overflow:hidden}
+table.stack td,table.stack tr:nth-child(n) td{border:0;padding:4px 10px;background:#fff}
+table.stack tr:not(.joined) td:first-child{padding:6px 10px;background:#f6f8fa;border-bottom:1px solid #d0d7de}
+table.stack td:last-child{padding-bottom:8px}
+table.stack td[data-label]::before{content:attr(data-label) ": ";font-weight:600;color:#57606a}
+table.stack td[data-label=""]::before{content:none}
+"""
 _STYLE = """<style>
 /* AppSec Verifier: the results of the runtime test (VER-038) */
 .ver-badge{display:inline-block;padding:1px 8px;border-radius:10px;font-size:.78em;font-weight:700;
@@ -574,6 +588,15 @@ border-radius:.5rem;padding:.4rem .8rem .65rem;min-width:0}
 .ver-summary:has(#ver-after:checked) .ver-grid tr>:nth-child(3){display:none}
 }
 @media print{.ver-summary .ver-filters{display:none}.ver-summary .ver-grid{max-height:none;overflow:visible}}
+""" + PHONE + "{\n" + PHONE_TABLES + """.ver-box,.ver-summary{padding:2px 10px 8px}
+.ver-summary .ver-grid table{min-width:0}
+.ver-summary .ver-grid table.stack td,.ver-summary .ver-grid td:first-child{width:auto}
+.ver-summary .ver-grid table.stack td{padding:4px 10px}
+.ver-summary .ver-grid table.stack td:first-child{padding:6px 10px;background:#f6f8fa}
+.ver-summary .ver-grid table.stack tfoot td:empty{display:block}
+.ver-filters fieldset{width:100%;box-sizing:border-box}
+.ver-filters label{padding:.2rem 0}
+}
 </style>
 """
 _HTML_AFTER_ANCHOR = re.compile(r'(?:<a id="[^"<>]*"></a>|\s)*(?:</p>)?\s*', re.I)
@@ -830,7 +853,8 @@ def _html_row(t: dict, placed: set) -> str:
     return (f'<tr class="{" ".join(classes)}" data-context="{block["context"]["status"]}">'
             f'<td>{finding} {html.escape(_one_line(t.get("title")))}'
             f'<small class="ver-context">{context_note(block)}</small></td>'
-            f'<td>{badge}</td><td>{before}</td><td>{after}</td></tr>')
+            f'<td data-label="Result">{badge}</td><td data-label="Severity (Analyzer)">{before}</td>'
+            f'<td data-label="After verification">{after}</td></tr>')
 
 
 def _html_summary(annotated: dict, doc: dict, tested: list[dict], placed: set, entries: list[dict]) -> str:
@@ -853,7 +877,7 @@ def _html_summary(annotated: dict, doc: dict, tested: list[dict], placed: set, e
             f'<p class="ver-context-counts"><strong>Verification context</strong> · {context_summary(entries)}</p>']
     if entries:
         out += [_filters(bool(tested), any(t["dynamic_verification"]["verdict"] == IN_CODE for t in tested)),
-                '<div class="ver-grid"><table>',
+                '<div class="ver-grid"><table class="stack">',
                 "<thead><tr><th>Finding</th><th>Result</th><th>Severity (Analyzer)</th>"
                 "<th>After verification</th></tr></thead>", "<tbody>",
                 *[_html_row(t, placed) for t in entries],
@@ -921,9 +945,12 @@ def _md_html(lines: list[str], out_dir: Path, hrefs: frozenset = frozenset(), *,
                 rows.append(_md_cells(lines[i]))
                 i += 1
             head = "".join(f"<th>{_md_inline(c, hrefs)}</th>" for c in rows[0])
-            body = "".join("<tr>" + "".join(_md_cell(c, n, hrefs) for n, c in enumerate(row)) + "</tr>"
+            stacked = len(rows[0]) > 2                  # a block per row on a phone (PHONE_TABLES)
+            names = [_md_column_name(c) for c in rows[0]] if stacked else []
+            body = "".join("<tr>" + "".join(_md_cell(c, n, hrefs, names) for n, c in enumerate(row)) + "</tr>"
                            for row in rows[1:])
-            out.append(f"<table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>")
+            table = '<table class="stack">' if stacked else "<table>"
+            out.append(f"{table}<thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>")
             continue
         elif image := _MD_IMAGE.fullmatch(line.strip()):
             flush()
@@ -945,14 +972,21 @@ def _md_html(lines: list[str], out_dir: Path, hrefs: frozenset = frozenset(), *,
     return "\n".join(out)
 
 
-def _md_cell(text: str, column: int, hrefs: frozenset) -> str:
-    """Only the generated anchor immediately before its own finding id can be markup in a table."""
+def _md_column_name(text: str) -> str:
+    """The visible text of a column's header, for its data-label."""
+    return html.unescape(re.sub(r"<[^>]+>", "", _md_inline(text)))
+
+
+def _md_cell(text: str, column: int, hrefs: frozenset, names: list[str]) -> str:
+    """Only the generated anchor immediately before its own finding id can be markup in a table. `names` are the
+    columns' names a phone shows before the values."""
     anchor = ""
     if column == 0 and (match := _MD_ANCHOR.match(text)):
         name, sep, _ = text[match.end():].partition(" · ")
         if sep and match.group() == f'<a id="{_slug(name)}"></a>':
             anchor, text = match.group(), text[match.end():]
-    return f"<td>{anchor}{_md_inline(text, hrefs)}</td>"
+    label = f' data-label="{html.escape(names[column])}"' if column < len(names) else ""
+    return f"<td{label}>{anchor}{_md_inline(text, hrefs)}</td>"
 
 
 def _md_cells(row: str) -> list[str]:

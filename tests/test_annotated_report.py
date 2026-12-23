@@ -401,7 +401,7 @@ def test_html_marks_labels_and_summarises_the_run(tmp_path):
     assert "may show target data; review before sharing" in summary and "2 of 3 ratings changed." in summary
     assert ('<td><a href="#t-001">F-001</a> Stored XSS'
             '<small class="ver-context">Analyzer context missing · Request source: unknown</small></td>'
-            '<td><a href="#t-001-verification"><span class="ver-badge '
+            '<td data-label="Result"><a href="#t-001-verification"><span class="ver-badge '
             'is-verified">Runtime · verified</span></a> · high confidence</td>') in summary
     assert ('<td>F-004 Not in the report<small class="ver-context">Analyzer context missing · '
             'Request source: unknown</small></td>') in summary                    # not placed: no link to it
