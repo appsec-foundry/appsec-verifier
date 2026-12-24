@@ -170,6 +170,7 @@ In colour, long lines wrap at spaces under their own column, at most 140 columns
 | Exit code | Meaning |
 | --- | --- |
 | `0` | All selected findings were tested, whatever the verdicts. |
+| `1` | An unexpected error ended the command. When it can be a defect in the Verifier, the message has a `Report bug` line with a link to [Report a problem](../README.md#report-a-problem). |
 | `2` | The run did not start, for example because of an invalid file, an unreachable target, a failed login or a missing confirmation. The error message says what to do. |
 | `3` | A limit was reached, such as the cost limit or the end of the test period. |
 | `130` | Stopped with Ctrl-C. |

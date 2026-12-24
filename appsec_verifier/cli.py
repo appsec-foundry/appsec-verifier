@@ -42,6 +42,7 @@ from .preflight import (
     proxy_for,
     render,
 )
+from .problem import report_hint, unexpected_error
 from .progress import RunProgress, duration, short_model, spent_text
 from .scope import ScopeGuard
 from .static_evidence import IN_CODE, NO_RESULT, no_runtime_result, note_static_evidence
@@ -54,6 +55,7 @@ from .verify.supporting import SUPPORTING, explanation
 from .version_info import resource_root, version_string
 
 EXIT_OK = 0
+EXIT_ERROR = 1              # an unexpected error ended the command
 EXIT_BLOCKED = 2            # run could not start (bad input, unconfirmed, etc.)
 EXIT_LIMIT = 3              # a limit stopped at least one finding
 EXIT_INTERRUPTED = 130      # Ctrl-C; a verify run still writes what it found so far
@@ -1295,6 +1297,8 @@ def _verify(args: argparse.Namespace, invocation: str | None, default_yes: bool,
     if debug_file is not None and debug_file.written:
         extra.append(("Debug file", f"{debug_file.path} (private: why the test of "
                                     f"{_count(debug_file.written, 'finding')} failed)"))
+        if debug_file.errors:       # an error in the Verifier; a failed model call or a stuck agent is none
+            extra.append(("Report bug", report_hint()))
     if console is not None:
         extra.append(("Console", str(console.path)))
     if args.annotate and source is None:    # the results above are written; only the copies are missing
@@ -3060,6 +3064,14 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:       # a verify run already handles it and writes its report (runner.py)
         print("\ninterrupted.", file=sys.stderr)
         return EXIT_INTERRUPTED
+    except BrokenPipeError:         # the reader of a pipe, such as `head`, has what it wanted
+        with open(os.devnull, "w") as sink:     # so Python's flush at exit does not fail again
+            os.dup2(sink.fileno(), sys.stdout.fileno())
+        return EXIT_ERROR
+    except Exception as exc:        # noqa: BLE001 - a defect ends the command with a message, not a traceback
+        sys.stdout.flush()
+        print("\n" + "\n".join(printable(line) for line in unexpected_error(exc).split("\n")), file=sys.stderr)
+        return EXIT_ERROR
 
 
 def _main(argv: list[str] | None) -> int:

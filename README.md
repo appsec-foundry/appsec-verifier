@@ -219,9 +219,20 @@ The [Dockerfile](Dockerfile) builds an image that runs a single Verifier command
 - Custom request headers and browser interactions such as clicks are not supported; findings that need them are shown as untestable.
 - An OIDC sign-in from an identities file works when the application's API accepts the identity provider's token; `--browser-login` also covers applications that keep their own session cookie after SSO, but needs a display and a terminal. Copied sessions are not renewed during a run.
 
+## Report a problem
+
+Reports of failed runs help improve the Verifier. When a run stops or a test fails because of a possible defect, the message links here. Fill in the [Run failed form](https://github.com/appsec-foundry/appsec-verifier/issues/new?template=run-failure.yml) with:
+
+- the Verifier version, the command and the complete error message
+- for an open-source application, its version and how you started it, which is usually enough to repeat the run
+
+Issues are public. Replace private paths, host names and account names, and leave out credentials, findings, reports, recorded requests and `failed-findings.json`. Findings can describe an unpatched vulnerability, even in an open-source application. Keep the output directory in case a maintainer asks for details. The Verifier sends no report by itself.
+
+For ideas and questions, open a [blank issue](https://github.com/appsec-foundry/appsec-verifier/issues/new). Report vulnerabilities in the Verifier itself [privately](SECURITY.md).
+
 ## Development
 
-Setup, checks and repository layout: [`AGENTS.md`](AGENTS.md). Requirements and their VER-IDs: [`requirements.md`](requirements.md).
+How to contribute: [`CONTRIBUTING.md`](CONTRIBUTING.md). Setup, checks and repository layout: [`AGENTS.md`](AGENTS.md). Requirements and their VER-IDs: [`requirements.md`](requirements.md).
 
 ## License
 

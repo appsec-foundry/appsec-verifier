@@ -11,7 +11,7 @@ from pathlib import Path
 import httpx
 import yaml
 
-from appsec_verifier import cli
+from appsec_verifier import cli, problem
 from appsec_verifier.agent.hosts import MAX_FAILED_CALLS, HostPlanner, HostReply
 from appsec_verifier.agent.registry import agent_registry
 from appsec_verifier.auth import SessionManager
@@ -248,11 +248,22 @@ def test_verify_names_the_debug_file_only_when_a_test_failed(tmp_path, monkeypat
     out = capsys.readouterr().out
     path = tmp_path / "out" / FILE_NAME
     assert f"{path} (private: why the test of 1 finding failed)" in out
+    assert "Report bug" not in out              # a failed model call is no defect in the Verifier
     data = json.loads(path.read_text())
     assert data["run"]["target"] == BASE and data["findings"][0]["failure"]["kind"] == "model"
     report = yaml.safe_load((tmp_path / "out" / "verification.yaml").read_text())
     assert report["results"][0]["rationale"] == "Fake host call failed: quota_exhausted (exit 1)"
     assert FILE_NAME not in (tmp_path / "out" / "verification.md").read_text()
+
+    class Broken:
+        def next_step(self, ctx, history):
+            raise TypeError("defect")
+
+    monkeypatch.setattr(cli, "_build_planner_factory", lambda args: (Broken, dict(info)))
+    cli.main([*argv, "--overwrite"])
+    out = capsys.readouterr().out
+    assert json.loads(path.read_text())["findings"][0]["failure"]["kind"] == "error"
+    assert "Report bug" in out and problem.REPORT_URL in out
 
     monkeypatch.setattr(cli, "_build_planner_factory", lambda args: (Checked, dict(info)))
     cli.main([*argv, "--overwrite"])

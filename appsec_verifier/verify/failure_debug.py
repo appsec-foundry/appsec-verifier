@@ -157,6 +157,7 @@ class FailureDebug:
         self.schemas: dict[str, object] = {}
         self.code: dict[str, dict] = {}
         self.written = 0             # how many findings the file on disk holds
+        self.errors = 0              # how many of them an error in the Verifier made fail
         self.disabled = False
         self._lock = threading.Lock()
 
@@ -172,6 +173,7 @@ class FailureDebug:
                 self.findings.append(self._entry(plan, ctx, result, why))
                 self._write()
                 self.written = len(self.findings)
+                self.errors += why["kind"] == "error"
         except Exception as exc:  # noqa: BLE001 - the debug file must never change the run or replace its error
             self.disabled = True
             print(f"debug file not written ({type(exc).__name__}); the run goes on", file=sys.stderr)
