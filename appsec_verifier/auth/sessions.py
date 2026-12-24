@@ -135,6 +135,12 @@ COOKIE_NAME = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,128}$")
 COOKIE_VALUE = re.compile(r'^[\x21\x23-\x2B\x2D-\x3A\x3C-\x5B\x5D-\x7E]*$')   # RFC 6265 cookie-octet
 
 
+# The JSON members a login answer keeps its token in, the preferred one first, compared without case, "_" and "-":
+# `accessToken` is `access_token`. Only names that say session token, so that a CSRF, refresh or reset token
+# beside it is never sent as the session.
+_TOKEN_MEMBERS = ("accesstoken", "token", "idtoken", "jwt", "authtoken", "sessiontoken", "bearertoken", "jwttoken")
+
+
 def _extract_token(resp) -> tuple[str, str] | None:
     """The token of a login answer and the name of the JSON member that held it, or None."""
     try:
@@ -143,8 +149,12 @@ def _extract_token(resp) -> tuple[str, str] | None:
         return None
     if not isinstance(body, dict):
         return None
-    for key in ("access_token", "token", "id_token", "jwt"):
-        if body.get(key):
+    members: dict[str, str] = {}
+    for key in body:
+        if body[key]:
+            members.setdefault(re.sub(r"[_-]", "", key).lower(), key)
+    for name in _TOKEN_MEMBERS:
+        if key := members.get(name):
             return str(body[key]), key
     nested = body.get("authentication")
     if isinstance(nested, dict) and nested.get("token"):

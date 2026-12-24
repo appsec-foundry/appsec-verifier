@@ -19,10 +19,10 @@ How to measure a change to the Verifier on the few findings it concerns, instead
 The workflow `scan-suite.yml` in matthiasrohr/appsec-analyzer-test verifies the reference assessment again with only the selected findings. With `verifier` it takes the Verifier from the pull request's branch, so the change is measured before its merge:
 
 ```sh
-gh workflow run scan-suite.yml -f target=juice-shop-verify-browser -f verify_minutes=20 -f verify_findings=T-068 -f verifier=claude/x
+gh workflow run scan-suite.yml -f app=juice-shop -f action=verify -f browser=true -f verify_minutes=20 -f verify_findings=T-068 -f verifier=claude/x
 ```
 
-`gh workflow run` may be refused in a cloud session; the same dispatch goes through the REST API with `gh api -X POST repos/matthiasrohr/appsec-analyzer-test/actions/workflows/scan-suite.yml/dispatches -f ref=main -f 'inputs[target]=…' …`. `verify_category` selects a class instead of numbers. `-browser` targets run the proof browser, which XSS confirmations need. The result goes to `verify-<time of the run>/` beside the full verification and does not replace it; the manifest names the selection and the Verifier's branch and commit. The job log shows each refused step with its rule and the agent's reason. Do not wait in a loop for the run: schedule one check after the estimated time.
+`gh workflow run` may be refused in a cloud session; the same dispatch goes through the REST API with `gh api -X POST repos/matthiasrohr/appsec-analyzer-test/actions/workflows/scan-suite.yml/dispatches -f ref=main -f 'inputs[app]=…' -f 'inputs[action]=verify' -f 'inputs[browser]=true' …`. `verify_category` selects a class instead of numbers. `browser` runs the proof browser, which XSS confirmations need. The result goes to `verify-<time of the run>/` beside the full verification and does not replace it; the manifest names the selection and the Verifier's branch and commit. The job log shows each refused step with its rule and the agent's reason. Do not wait in a loop for the run: schedule one check after the estimated time.
 
 ## Reading the result
 

@@ -10,7 +10,7 @@ import httpx
 import pytest
 
 from appsec_verifier.auth import SessionManager
-from appsec_verifier.auth.sessions import token_session
+from appsec_verifier.auth.sessions import AuthError, token_session
 from appsec_verifier.limits import Limits, RunBudget
 from appsec_verifier.scope import ScopeGuard
 from appsec_verifier.tools import GuardedHttpClient
@@ -50,10 +50,29 @@ def test_a_juice_shop_token_is_sent_as_header_and_as_cookie_token():
     assert sessions.headers_for("account-1") == {"Authorization": f"Bearer {JWT}", "Cookie": f"token={JWT}"}
 
 
-@pytest.mark.parametrize("member", ["access_token", "token", "id_token", "jwt"])
+@pytest.mark.parametrize("member", ["access_token", "token", "id_token", "jwt", "auth_token", "session_token",
+                                    "bearer_token", "jwt_token", "accessToken", "authToken", "Auth-Token"])
 def test_the_cookie_is_named_after_the_member_that_held_the_token(member):
     sessions, _ = _manager(_json_login({member: JWT}))
     assert sessions.headers_for("account-1")["Cookie"] == f"{member}={JWT}"
+
+
+def test_the_session_token_is_taken_whatever_stands_beside_it():
+    others = {"status": "success", "refreshToken": "r3fr3sh", "csrf_token": "c5rf", "message": "Logged in."}
+    sessions, _ = _manager(_json_login({**others, "auth_token": JWT}))
+    assert sessions.headers_for("account-1") == {"Authorization": f"Bearer {JWT}", "Cookie": f"auth_token={JWT}"}
+    sessions, _ = _manager(_json_login({"auth_token": "0th3r", "accessToken": JWT}))
+    assert sessions.headers_for("account-1")["Authorization"] == f"Bearer {JWT}"      # the preferred name wins
+
+
+@pytest.mark.parametrize("answer", [
+    {"status": "fail", "message": "Password is not correct for the given username."},     # a refusal with 200
+    {"auth_token": None}, {"auth_token": ""},
+    {"csrf_token": JWT}, {"refresh_token": JWT}, {"resetToken": JWT}, {"device_token": JWT}])
+def test_an_answer_without_a_session_token_is_no_login(answer):
+    sessions, _ = _manager(_json_login(answer))
+    with pytest.raises(AuthError, match="did not return a recognisable token"):
+        sessions.headers_for("account-1")
 
 
 def test_token_cookie_names_another_cookie():

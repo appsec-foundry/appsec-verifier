@@ -57,6 +57,6 @@ This is a change to the plan mechanism and to what VER-010, VER-011 and VER-043 
 
 ## Practical notes
 
-- Selective runs: `gh api -X POST repos/matthiasrohr/appsec-analyzer-test/actions/workflows/scan-suite.yml/dispatches -f ref=main -f 'inputs[target]=juice-shop-verify-browser' -f 'inputs[verify_minutes]=10' -f 'inputs[verify_findings]=…' -f 'inputs[verifier]=<branch>'`, only with the maintainer's go and a time limit; runs queue one at a time. Results appear as the newest `verify-<date>-<time>/` directory; `verification-*.analysis.txt` lists refused steps, `verification-*.yaml` holds rationale, proof and observations per finding.
+- Selective runs: `gh api -X POST repos/matthiasrohr/appsec-analyzer-test/actions/workflows/scan-suite.yml/dispatches -f ref=main -f 'inputs[app]=juice-shop' -f 'inputs[action]=verify' -f 'inputs[browser]=true' -f 'inputs[verify_minutes]=10' -f 'inputs[verify_findings]=…' -f 'inputs[verifier]=<branch>'`, only with the maintainer's go and a time limit; runs queue one at a time. Results appear as the newest `verify-<date>-<time>/` directory; `verification-*.analysis.txt` lists refused steps, `verification-*.yaml` holds rationale, proof and observations per finding.
 - Checks in a cloud session: a Python 3.12 venv with `requirements-dev.lock`, as the injection handover describes. graphify is not installed there.
 - Cost of this session's two runs: about USD 2.05 (50894910486) and USD 1.01 (50899048442); the runs earlier in the day on other branches are in the injection handover.
