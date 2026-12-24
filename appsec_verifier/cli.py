@@ -428,8 +428,8 @@ def _check_identities(path: str | None, guard: ScopeGuard, env, *, interactive: 
         for header in auth.get("headers_env") or {}:
             if problem := header_problem(header):
                 errors.append(f"{role}: {problem}")
-        if "token_cookie" in auth and method != "form":
-            errors.append(f"{role}: token_cookie applies only to method form")
+        errors += [f"{role}: {key} applies only to method form" for key in ("token_cookie", "token_field")
+                   if key in auth and method != "form"]
         if method == "command":
             errors += [f"{role}: {problem}" for name in auth.get("headers") or [] if (problem := header_problem(name))]
             program = auth["command"][0]

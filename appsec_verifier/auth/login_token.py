@@ -2,7 +2,8 @@
 
 Known member names come first, at the top of the answer, then below it. Without one, a value is taken for what
 it is: a JSON Web Token, whatever its member is called. Nothing is guessed: a token that names another purpose,
-such as a refresh or CSRF token, is never taken, and of several tokens that fit equally well none is. What an
+such as a refresh or CSRF token, is never taken, and of several tokens that fit equally well none is. Where the
+identity names the member (`token_field`), only that one counts. What an
 answer without a usable token holds is described by its field names, never by a value (VER-016)."""
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ _MAX_DEPTH, _MAX_VALUES, _MAX_TOKEN = 6, 2000, 16 * 1024
 # A field name that may be shown: short, and without the digits an identifier or a secret used as a name has.
 _SHOWN_NAME = re.compile(r"^(?!(?:.*\d){3})[A-Za-z_$][A-Za-z0-9_$-]{0,39}$")
 _SHOWN_FIELDS = 12
+_HINT = "token_field in an identities file names the one that holds the token"
 
 
 def _segment(part: str) -> dict | None:
@@ -54,12 +56,17 @@ def _other_purpose(name: str) -> bool:
     return any(word in _plain(name) for word in _OTHER_PURPOSE)
 
 
-def _token(value) -> str | None:
-    """`value` as a token that can be the session, without a leading `Bearer `, or None."""
+def _bare(value) -> str | None:
+    """`value` as a token without a leading `Bearer `, or None where it cannot be one."""
     if not isinstance(value, str):
         return None
     token = re.sub(r"^bearer\s+", "", value.strip(), flags=re.IGNORECASE)
-    if not token or len(token) > _MAX_TOKEN or re.search(r"\s", token):
+    return None if not token or len(token) > _MAX_TOKEN or re.search(r"\s", token) else token
+
+
+def _token(value) -> str | None:
+    """`value` as a token that can be the session: `_bare`, and by its own account not for another purpose."""
+    if (token := _bare(value)) is None:
         return None
     claims = jwt_claims(token) or {}
     return None if any(_other_purpose(str(claims.get(kind, ""))) for kind in _KIND_CLAIMS) else token
@@ -91,11 +98,15 @@ def _body(resp):
         return text if isinstance(text, str) else None
 
 
-def _candidates(resp) -> dict[str, tuple[str, ...]]:
-    """The tokens that fit equally well, each with the path of its member; more than one is ambiguous."""
+def _candidates(resp, field: str | None = None) -> dict[str, tuple[str, ...]]:
+    """The tokens that fit equally well, each with the path of its member; more than one is ambiguous. With
+    `field`, a member's path such as `data.token`, only what stands there."""
     if resp.status_code >= 400:
         return {}               # a refused login; what it holds, such as a token for the second factor, is no session
     body = _body(resp)
+    if field:
+        return {token: path for path, value in _members(body)
+                if ".".join(path) == field and (token := _bare(value))}
     if isinstance(body, str):
         token = _token(body)
         return {token: ()} if token and _is_jwt(token) else {}
@@ -112,10 +123,10 @@ def _candidates(resp) -> dict[str, tuple[str, ...]]:
     return named[min(named)] if named else jwts
 
 
-def extract_token(resp) -> tuple[str, str] | None:
+def extract_token(resp, field: str | None = None) -> tuple[str, str] | None:
     """The token of a login answer and the name of the JSON member that held it (empty for a bare token), or
-    None where there is none or more than one that fits equally well."""
-    found = _candidates(resp)
+    None where there is none or more than one that fits equally well. `field` names the only member to take."""
+    found = _candidates(resp, field)
     if len(found) != 1:
         return None
     (token, path), = found.items()
@@ -129,15 +140,15 @@ def _shown(paths) -> str:
     return ", ".join(names[:_SHOWN_FIELDS]) + (f" and {more} more" if more > 0 else "")
 
 
-def missing_token(resp) -> str:
+def missing_token(resp, field: str | None = None) -> str:
     """What an answer that `extract_token` refused holds instead, to end a message with; "" where nothing helps."""
     if resp.status_code >= 400:
         return ""
-    if len(found := _candidates(resp)) > 1:
-        fields = _shown(found.values())
-        return "; it holds several possible tokens" + (f" ({fields})" if fields else "") + " and none is preferred"
+    if len(found := _candidates(resp, field)) > 1:
+        fields = f" ({shown})" if (shown := _shown(found.values())) else ""
+        return f"; it holds several possible tokens{fields} and none is preferred; {_HINT}"
     body = _body(resp)
     if not isinstance(body, dict | list):
         return "; the answer is not a JSON object"
     fields = _shown(path for path, value in _members(body) if not isinstance(value, dict | list))
-    return f"; the fields of its answer are {fields}" if fields else ""
+    return f"; the fields of its answer are {fields}" + ("" if field else f"; {_HINT}") if fields else ""

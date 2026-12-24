@@ -17,6 +17,7 @@ def _jwt(sub="x", **claims) -> str:
     return ".".join(base64.urlsafe_b64encode(json.dumps(p).encode()).decode().rstrip("=") for p in parts) + ".c2ln"
 
 
+HINT = "token_field in an identities file names the one that holds the token"
 JWT, OTHER = _jwt("one"), _jwt("two")
 
 
@@ -70,7 +71,7 @@ def test_what_is_no_session_token_is_not_taken(answer):
 def test_several_tokens_that_fit_equally_well_are_not_guessed_among(answer, fields):
     assert _found(answer) is None
     assert missing_token(httpx.Response(200, json=answer)) == \
-        f"; it holds several possible tokens ({fields}) and none is preferred"
+        f"; it holds several possible tokens ({fields}) and none is preferred; {HINT}"
 
 
 def test_a_refused_login_yields_no_token():
@@ -82,13 +83,27 @@ def test_the_message_names_the_fields_and_no_value():
     answer = {"status": "s3cr3t", "data": {"ticket": "t1ck3t", "list": ["v4lue"]}, "refresh_token": JWT,
               "9f8e7d6c5b4a": "x", "with space\n": "x"}      # names that could be a value are left out
     text = missing_token(httpx.Response(200, json=answer))
-    assert text == "; the fields of its answer are status, refresh_token, data.ticket"
+    assert text == f"; the fields of its answer are status, refresh_token, data.ticket; {HINT}"
 
 
 def test_a_long_or_deep_answer_stays_bounded():
     text = missing_token(httpx.Response(200, json={f"field{chr(97 + i)}": 1 for i in range(20)}))
-    assert text.endswith("fieldl and 8 more")
+    assert text.endswith(f"fieldl and 8 more; {HINT}")
     deep = {"token": "0paque"}
     for _ in range(50):
         deep = {"x": deep}
     assert _found(deep) is None
+
+
+@pytest.mark.parametrize("answer, field, expected", [
+    ({"data": {"ticket": "0paque"}, "token": JWT}, "data.ticket", ("0paque", "ticket")),
+    ({"one": JWT, "two": OTHER}, "two", (OTHER, "two")),
+    ({"device_token": "0paque"}, "device_token", ("0paque", "device_token")),      # the operator knows better
+    ({"token": JWT}, "data.ticket", None), ({"data": {"ticket": ""}}, "data.ticket", None),
+    ({"ticket": "0paque"}, "data.ticket", None)])
+def test_a_named_field_is_the_only_one_taken(answer, field, expected):
+    assert extract_token(httpx.Response(200, json=answer), field) == expected
+
+
+def test_a_named_field_does_not_make_a_refused_login_a_session():
+    assert extract_token(httpx.Response(401, json={"ticket": "0paque"}), "ticket") is None

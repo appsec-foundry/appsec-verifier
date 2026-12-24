@@ -622,6 +622,7 @@ class SessionManager:
             raise AuthError("form login needs a login_url")
         user = (auth.get("username_field", "username"), self._env_get(auth.get("username_env")))
         password = (auth.get("password_field", "password"), self._env_get(auth.get("password_env")))
+        field = auth.get("token_field")
         cookies: dict[str, str] = {}
         page, page_url = self._exchange("GET", login_url, cookies)
         form = html_login.find_form(page.text) if html_login.is_html(page) and 200 <= page.status_code < 300 else None
@@ -636,10 +637,9 @@ class SessionManager:
                                       purpose="auth", json={user[0]: user[1], password[0]: password[1]})
             self._observe_cookies(resp, "POST", login_url)
             html_login.keep_cookies(resp, cookies, self._clock())
-            found_token = extract_token(resp)
+            found_token = extract_token(resp, field)
             if not found_token:
-                raise AuthError(f"form login did not return a recognisable token (HTTP {resp.status_code})"
-                                f"{self.redact(missing_token(resp))}")
+                raise AuthError(self._no_token(resp, field))
             return self._with_token_facts(token_session(*found_token, cookies, auth))
         if form.method != "post":
             raise AuthError("form login: the login form sends GET, which would put the password in the URL")
@@ -649,13 +649,15 @@ class SessionManager:
                             "and credentials go only to login_url")
         data, auth["username_field"], auth["password_field"] = html_login.submission(form, user, password)
         resp, landed = self._exchange("POST", action, cookies, data=data)
-        found_token = extract_token(resp)
+        found_token = extract_token(resp, field)
         token = found_token[0] if found_token else None
         headers = {"Authorization": f"Bearer {token}"} if token else {}
         if not token and not 200 <= resp.status_code < 300:
             raise AuthError(f"form login: the login form was answered HTTP {resp.status_code}")
         if not token and html_login.is_html(resp) and html_login.find_form(resp.text):
             raise AuthError("form login ended on the login form again; check the user name and password")
+        if field and not token:
+            raise AuthError(self._no_token(resp, field))      # the cookies alone are not what the identity asked for
         self._check_target(page_url, landed, cookies, headers)
         if found:
             auth["login_url"] = page_url          # renewals start at the page found
@@ -668,6 +670,10 @@ class SessionManager:
         if problem:
             raise AuthError(f"form login: {problem}")
         return Session({"Cookie": cookie})
+
+    def _no_token(self, resp, field: str | None) -> str:
+        what = f"a token in the field {field}" if field else "a recognisable token"
+        return f"form login did not return {what} (HTTP {resp.status_code}){self.redact(missing_token(resp, field))}"
 
     def _check_target(self, login_page: str, landed: str, cookies: dict, headers: dict) -> None:
         """After an HTML form login the target URL must no longer lead to the login form; where it still does, the
