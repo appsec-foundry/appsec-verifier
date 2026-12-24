@@ -122,13 +122,34 @@ def test_a_finding_with_one_location_is_planned_as_before(instances):
 
 
 def test_a_variant_belongs_to_the_location_its_evidence_names():
+    unnamed = {k: v for k, v in _variant("v3", "/other", None).items() if k != "evidence"}
     context = {"version": 1, "variants": [_variant("v1", "/search", _instance(SEARCH)),
-                                          _variant("v2", "/about", _instance("about.ts:9")),
-                                          _variant("v3", "/other", _instance("other.ts:1"))]}
+                                          _variant("v2", "/about", _instance("about.ts:9")), unnamed]}
     plans = _plans(_threat(verification_context=context))
     assert Counter((p.location, p.variant_id) for p in plans) == Counter(
         [(SEARCH, "v1"), (ABOUT, "v2"), (ABOUT, "v3"), (ADMIN, None)])
     assert len({evidence_id(p) for p in plans}) == 4
+    assert expand_variants(plans) == plans
+
+
+@pytest.mark.parametrize("cwe, named", [("CWE-79", {ABOUT: "v1"}), ("CWE-639", {})])
+def test_a_variant_for_code_outside_the_group_is_reported_but_proves_none_of_its_locations(cwe, named):
+    """The Analyzer can move a location into a finding of its own and leave its variant with the group."""
+    variants = [_variant("v1", "/about", _instance(ABOUT))] if named else []
+    variants.append(_variant("v2", "/moved", _instance("moved.ts:146")))
+    plans = _plans(_threat(cwe=cwe, instances=[_instance(ABOUT), _instance(ADMIN)],
+                           verification_context={"version": 1, "variants": variants}))
+    # A primary location without a variant of its own is still tested.
+    assert {(p.location, p.variant_id) for p in plans if p.status == "dynamic"} == {
+        (ABOUT, named.get(ABOUT)), (ADMIN, None)}
+    assert not any("/moved" in str(e) for p in plans if p.status == "dynamic" for e in p.endpoints)
+    ran, doc = _run(plans, {("T-1", None): "confirmed"})
+    assert sorted(ran) == [("T-1", ABOUT), ("T-1", ADMIN)]
+    (row,) = [r for r in doc["results"] if r["finding_ref"].get("variant") == "v2"]
+    assert (row["verdict"], row["finding_ref"].get("location")) == ("not-attempted", None)
+    assert "none of the finding's locations" in row["rationale"]
+    assert _overall(doc["results"]) == "inconclusive"
+    assert coverage(doc["results"]) == "2/2 locations tested"
 
 
 def test_a_location_of_an_unsupported_class_is_reported_as_not_tested():

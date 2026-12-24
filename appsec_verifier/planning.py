@@ -9,7 +9,7 @@ import unicodedata
 from dataclasses import replace
 from urllib.parse import urlsplit
 
-from .locations import read_first
+from .locations import elsewhere, read_first
 from .verification_context import bounded, unsendable_input
 
 TEXT = {"type": "string", "minLength": 10, "maxLength": 1000}
@@ -292,15 +292,29 @@ def _by_location(p):
             for part in sorted(p.locations, key=lambda part: (part.status != "dynamic", read_first(part)))]
 
 
+def _elsewhere(p):
+    """The variants of a grouped finding for code outside its locations: reported, not tested, since their proof would
+    say nothing about the finding (VER-082)."""
+    if not p.locations:
+        return []
+    context = p.verification_context
+    return [replace(p, locations=(), status="input-incomplete", variant_id=v["id"], variant_digest=variant_key(p, v),
+                    verification_context={**context, "variants": [v]},
+                    reason="the variant's evidence names none of the finding's locations")
+            for v in elsewhere(context.get("variants", []), [part.location for part in p.locations])]
+
+
 def expand_variants(plans):
     """One plan per location of a grouped finding (VER-082) and per variant. Within a finding or location, variants that
     need no write come first and variants whose declared input the Verifier cannot send last, otherwise in
-    assessment order; equivalent completed tests alone permit reuse (VER-026, VER-039)."""
+    assessment order; equivalent completed tests alone permit reuse (VER-026, VER-039). A grouped finding's variants
+    for code outside its locations come last and are not tested."""
     out = []
-    for p in (part for plan in plans for part in _by_location(plan)):
+    for p in (part for plan in plans for part in [*_by_location(plan), *_elsewhere(plan)]):
         variants = p.verification_context.get("variants", [])
         if not variants or p.variant_id:        # or expanded already
             out.append(p)
+            continue
         for v in sorted(variants, key=lambda v: (unsendable_input(v), _needs_write(v))):
             out.append(
                 replace(
