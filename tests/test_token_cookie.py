@@ -75,6 +75,19 @@ def test_an_answer_without_a_session_token_is_no_login(answer):
         sessions.headers_for("account-1")
 
 
+def test_a_failed_login_names_the_fields_of_the_answer_but_no_value():
+    sessions, _ = _manager(_json_login({"status": "s3cr3t", "data": {"ticket": "0paque"}, "refresh_token": JWT}))
+    with pytest.raises(AuthError) as error:
+        sessions.headers_for("account-1")
+    assert "the fields of its answer are status, refresh_token, data.ticket" in str(error.value)
+    assert not any(value in str(error.value) for value in ("s3cr3t", "0paque", JWT))
+
+
+def test_a_bare_token_is_sent_as_the_header_only():
+    sessions, _ = _manager(_json_login(JWT))
+    assert sessions.headers_for("account-1") == {"Authorization": f"Bearer {JWT}"}
+
+
 def test_token_cookie_names_another_cookie():
     sessions, _ = _manager(_json_login({"authentication": {"token": JWT}}), _ident(token_cookie="auth"))
     assert sessions.headers_for("account-1")["Cookie"] == f"auth={JWT}"
