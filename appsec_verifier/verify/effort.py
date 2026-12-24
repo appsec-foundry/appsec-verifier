@@ -130,6 +130,8 @@ def short_reason(row: dict) -> str:
         return "Interrupted"
     if rationale.startswith("no answered target request"):
         return "No answered target request"
+    if rationale.startswith("not tested: this location was already confirmed"):
+        return "Location already confirmed"
     if rationale.startswith(("not tested: another variant", "not tested: the finding was already confirmed")):
         return "Covered by another variant"
     reason = _reason(row)

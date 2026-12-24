@@ -205,6 +205,7 @@ class FailureDebug:
         return self._clean({
             "finding": plan.id,
             "variant": plan.variant_id,
+            **({"location": plan.location} if plan.location else {}),
             "title": plan.title or None,
             "class": plan.cls,
             "cwe": plan.cwe or None,

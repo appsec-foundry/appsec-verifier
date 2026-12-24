@@ -2,6 +2,7 @@
 VER-016, VER-017, VER-024, VER-026, VER-039, VER-042, VER-046, VER-065, VER-066, VER-072, VER-073, VER-076,
 VER-079, VER-081).
 
+A grouped finding shows its result at its first confirmation and again after its other locations (VER-082).
 Compact progress combines all variants once their shared review is complete. Its duration
 sums the time spent on that finding, including reviews and excluding unrelated work.
 With --verbose each event is one grid entry, ``TIME  FINDING  EVENT  PROGRESS  ELAPSED  ETA  BUDGET  DETAIL``.
@@ -86,6 +87,7 @@ from collections import Counter
 from contextlib import contextmanager
 
 from .agent.experiments import agent_controls
+from .locations import located, location_results, plan_part, tested_text
 from .planning import category, category_name, evidence_id
 from .preflight import printable
 from .static_evidence import IN_CODE, NO_RESULT
@@ -100,6 +102,7 @@ from .verify.report import (
     _display_group,
     _first_sentence,
     _lead,
+    _overall,
     not_verified_text,
     review_flags,
     why_not_confirmed,
@@ -207,11 +210,11 @@ def _clip(text, limit: int = _CLIP) -> str:
 
 
 def _variant_detail(plan) -> str | None:
-    """For a variant, its key and its own request, so sibling variants of one finding do not read alike."""
-    variant = getattr(plan, "variant_id", None)
+    """For a location or variant, its name and its own request, so siblings of one finding do not read alike."""
+    variant = plan_part(plan)
     variants = (getattr(plan, "verification_context", {}) or {}).get("variants") or []
     if not variant or not variants:
-        return None
+        return " · ".join([variant, *map(str, getattr(plan, "endpoints", ())[:2])]) if variant else None
     request = variants[0].get("request") or {}
     path = request.get("path")
     route = f"{request.get('method', 'GET')} {path}" if path else None
@@ -468,6 +471,7 @@ class RunProgress:
         self._attempts_done = 0
         self._outlook = []
         self._variant_names = {}
+        self._further = "variant"
         self._testing = False
         self._stream = sys.stderr if stream is None else stream
         self._out_dir = out_dir           # where the evidence paths of a result lie
@@ -548,7 +552,9 @@ class RunProgress:
         self._finding_seconds.clear()
         self._attempts_done = 0
         self._outlook = []
-        self._variant_names = {evidence_id(p): p.variant_id for p in plans if getattr(p, "variant_id", None)}
+        self._variant_names = {evidence_id(p): name for p in plans if (name := plan_part(p))}
+        # Further variants are only recorded; the further locations of a confirmed finding are tested (VER-082).
+        self._further = "test" if any(getattr(p, "location", None) for p in plans) else "variant"
         self._warned_time = False
         if not total:
             return
@@ -952,8 +958,10 @@ class RunProgress:
                     path = os.path.join(self._out_dir, entry["path"]) if self._out_dir else entry["path"]
                     self._record("img", _line(f"screenshot {printable(path)}"))
 
-    def finding_result(self, plan, rows: list[dict], rating: dict) -> None:
-        """One compact outcome after the last sibling, including deferred and blocked variants."""
+    def finding_result(self, plan, rows: list[dict], rating: dict, further: int = 0) -> None:
+        """One compact outcome after the last sibling, including deferred and blocked variants. A grouped finding has
+        one at its first confirmation, with `further` locations to test after the other findings, and one when these
+        are done (VER-082)."""
         with self._lock:
             seconds = self._finding_seconds.pop(plan.id, 0)
             if plan.id not in self._completed:
@@ -970,12 +978,17 @@ class RunProgress:
                      *([f"confidence {confidence}"] if group != IN_CODE else []), duration(seconds)]
             if self._spent is not None:
                 parts.append([("run" + _NBSP,), *self._spend()])
-            if len(rows) > 1:
-                parts.append(f"{sum(r['verdict'] != 'not-attempted' for r in rows)}/{len(rows)} variants tested")
+            if len(rows) > 1 or located(rows):
+                parts.append(tested_text(rows, further))
+                if group in VERIFIED_VERDICTS:
+                    parts.extend(_clip(self._text(said), 320) for said in location_results(rows, _overall))
+            if further:
+                parts.append(f"{further} more after the other findings")
             if group == IN_CODE:
                 parts.append(f"runtime test: {NO_RESULT}, {short_reason(lead) if lead else 'Mixed variant results'}")
             elif group in ("inconclusive", "not-attempted"):
-                parts.append(short_reason(lead) if lead else "Mixed variant results")
+                parts.append(short_reason(lead) if lead else
+                             f"Mixed {'location' if located(rows) else 'variant'} results")
             elif group in VERIFIED_VERDICTS and (lead.get("proof") or {}).get("checked"):
                 if shown := proof_shown(lead["proof"], lead.get("class")):
                     parts.append(shown[0])
@@ -1071,7 +1084,7 @@ class RunProgress:
         line, or before the further variants of confirmed findings, ``Confirmed findings: 5 further variants not
         tested`` (VER-026); underlined as long as it is, so it stands out from the findings' bold titles."""
         if kind == _FURTHER:
-            size, name, noun = self.runs - self.runs_started, "Confirmed findings", "further variant"
+            size, name, noun = self.runs - self.runs_started, "Confirmed findings", f"further {self._further}"
         else:
             start = self._order.index(finding) if finding in self._order else len(self._order)
             later = (n for n, other in enumerate(self._order[start:]) if self._kinds.get(other) != kind)
@@ -1082,7 +1095,8 @@ class RunProgress:
             return
         plural = "" if size == 1 else "s"
         # VER-026: a confirmed finding's further variants are recorded as not tested; no agent runs for them.
-        rest = f": {size} {noun}{plural} not tested" if kind == _FURTHER else f": testing {size} {noun}{plural}"
+        rest = f": {size} {noun}{plural}" + (" not tested" if self._further == "variant" else "") \
+            if kind == _FURTHER else f": testing {size} {noun}{plural}"
         self._write("")
         self._write(self._fit([(name, "bold"), (rest,)], hang=len(name) + 2))
         self._write(self.st("─" * min(len(name + rest), min(columns(), self.MAX_COLUMNS) - 1), "accent"))
@@ -1110,7 +1124,7 @@ class RunProgress:
         if self._group is None:
             return ""
         if self._group == _FURTHER:
-            return f"further variants {self._group_runs} of {self._group_size}"
+            return f"further {self._further}s {self._group_runs} of {self._group_size}"
         return f"{category_name(self._group)} {len(self._group_ids)} of {self._group_size}"
 
     def _rating(self, rating: dict) -> None:
@@ -1444,5 +1458,5 @@ class ParallelProgress:
             self._inner._completion = (self._done, self._inner._clock())
         self._event("finished", plan, result, rating=rating)
 
-    def finding_result(self, plan, rows: list[dict], rating: dict) -> None:
-        self._event("finding_result", plan, rows, rating)
+    def finding_result(self, plan, rows: list[dict], rating: dict, further: int = 0) -> None:
+        self._event("finding_result", plan, rows, rating, further)

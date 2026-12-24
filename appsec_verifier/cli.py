@@ -50,7 +50,7 @@ from .static_evidence import LABEL as IN_CODE_LABEL
 from .term_style import Style, columns, logo
 from .verify import build_annotations, run_verification, write_reports
 from .verify.effort import short_reason
-from .verify.report import annotate_assessment, read_report, review_flags, write_text_atomically
+from .verify.report import annotate_assessment, checked_verdict, read_report, review_flags, write_text_atomically
 from .verify.supporting import SUPPORTING, explanation
 from .version_info import resource_root, version_string
 
@@ -1250,6 +1250,8 @@ def _verify(args: argparse.Namespace, invocation: str | None, default_yes: bool,
             failures=debug_file,
             parallel=parallel,
             earlier_hints=earlier,
+            confirmed_before=[r for r in (existing or {}).get("results") or []
+                              if r["verdict"] == "confirmed" and checked_verdict(r)],
         )
     finally:
         if progress is not None:
@@ -2079,6 +2081,7 @@ def _test_cases(st, plans, blocked: dict[str, tuple[str, str]], hints: dict[str,
     if not plans:
         return []
     from .agent.derivation import page_candidates
+    from .locations import plan_part
     from .planning import category, category_name, evidence_id
 
     tested = [p for p in plans if evidence_id(p) not in blocked]
@@ -2090,7 +2093,8 @@ def _test_cases(st, plans, blocked: dict[str, tuple[str, str]], hints: dict[str,
         groups.setdefault(p.id, []).append(p)
     # `plans` holds one entry per variant; the head counts findings, and the runs their variants add.
     findings = len({p.id for p in plans})
-    runs = f" ({len(tested)} runs with their variants)" if len(tested) > len(groups) else ""
+    units = "locations and variants" if any(getattr(p, "location", None) for p in tested) else "variants"
+    runs = f" ({len(tested)} runs with their {units})" if len(tested) > len(groups) else ""
     head = (
         f"{len(groups)} of {_count(findings, 'finding')} will be tested{runs}"
         if tested
@@ -2125,7 +2129,7 @@ def _test_cases(st, plans, blocked: dict[str, tuple[str, str]], hints: dict[str,
         from .verification_context import proof_limitations
 
         for vp in group:
-            label = printable(vp.variant_id or vp.id)
+            label = printable(plan_part(vp) or vp.id)
             for note in proof_limitations(vp):
                 lines.extend(f"{indent}{line}" for line in _wrap_whole(
                     f"{label}: {note}", max(columns() - 1 - width, 40)))
@@ -2140,7 +2144,10 @@ def _test_cases(st, plans, blocked: dict[str, tuple[str, str]], hints: dict[str,
         title = printable(p.title or p.cwe or "")
         # Declared variants name their own requests: a row each when they differ, otherwise the shared one here.
         rows = [variant_request(v) for v in group] if any(getattr(v, "variant_id", None) for v in group) else []
-        distinct = len(set(rows)) > 1
+        if getattr(p, "location", None):    # VER-082: a row per location with what the assessment names for it
+            rows = [((asked, inputs) if asked else (", ".join(map(request, v.endpoints[:2])), inputs))
+                    for v in group for asked, inputs in (variant_request(v),)]
+        distinct = len(set(rows)) > 1 or bool(getattr(p, "location", None))
         if distinct:
             named = []
         elif rows and rows[0][0]:
@@ -2164,7 +2171,7 @@ def _test_cases(st, plans, blocked: dict[str, tuple[str, str]], hints: dict[str,
             lines.append(lead + text[a:min(b, len(title))] + (st(rest, "muted") if rest else ""))
         if distinct:
             for n, (vp, (req_text, inputs)) in enumerate(zip(group, rows, strict=True), start=1):
-                vid = printable(getattr(vp, "variant_id", None) or f"v{n}")
+                vid = printable(plan_part(vp) or f"v{n}")
                 body = f"{vid}  {req_text or 'no request declared'}" + (f"  {inputs}" if inputs else "")
                 pieces = _wrap_whole(body, max(columns() - 1 - width, 20)) if st.enabled else [body]
                 lines += [f"{indent}{st(piece, 'muted')}" for piece in pieces]
@@ -2186,11 +2193,13 @@ def _test_cases(st, plans, blocked: dict[str, tuple[str, str]], hints: dict[str,
             if p.id not in tested_ids:
                 blocked_ids.add(p.id)
             access_route |= blocked[evidence_id(p)][0] == "route" and p.cls == "access-control"
-    groups = {key: [printable(fid) + (f" ({_count(n, 'variant')})" if fid in tested_ids else "")
+    in_places = {p.id for p in plans if getattr(p, "location", None)}
+    groups = {key: [printable(fid) + (f" ({_count(n, 'test' if fid in in_places else 'variant')})"
+                                      if fid in tested_ids else "")
                     for fid, n in found.items()] for key, found in variants.items()}
     partly = len({fid for found in variants.values() for fid in found} & tested_ids)
     whole = _count(len(blocked_ids), "finding")
-    some = f"variants of {_count(partly, 'finding')} it tests"
+    some = f"{'some tests' if in_places else 'variants'} of {_count(partly, 'finding')} it tests"
     who = (f"{whole}, and {some}," if blocked_ids and partly else whole if blocked_ids else some)
     lines += [
         "",
@@ -2314,7 +2323,8 @@ _VERDICT_ORDER = ("confirmed", "shown-without-exploit", IN_CODE, SUPPORTING, "no
 def _compact_results(st: Style, results, severity, need) -> list[str]:
     """VER-013, VER-073. Use the report's finding verdict even when its variants disagree."""
     from .loader import _SEVERITY_RANK
-    from .verify.report import _VERDICT_LABEL, _display_group, _has_support
+    from .locations import located, location_results, part, tested_text
+    from .verify.report import _VERDICT_LABEL, VERIFIED_VERDICTS, _display_group, _has_support, _overall
 
     groups: dict[str, list] = {}
     for row in results:
@@ -2360,12 +2370,16 @@ def _compact_results(st: Style, results, severity, need) -> list[str]:
             counts = Counter(r["verdict"] for r in group)
             details = []
             names = {**_VERDICT_LABEL, **({"inconclusive": NO_RESULT} if any(map(no_runtime_result, group)) else {})}
-            if len(counts) > 1:
+            if located(group):      # VER-082: confirmed locations by name, below with the others' result
+                details.append(tested_text(group))
+            elif len(counts) > 1:
                 details.append(", ".join(f"{counts[v]} {names[v]}" for v in _VERDICT_ORDER if counts[v]))
             elif len(group) > 1:
                 details.append(_count(len(group), "variant"))
             reasons = dict.fromkeys(short_reason(r) for r in group if r["verdict"] == "inconclusive"
                                     and (r.get("limits_hit") or not r.get("supporting_evidence")))
+            if located(group) and verdict in VERIFIED_VERDICTS:
+                reasons = {}        # why another location is undecided is no reason of the confirmed one
             if verdict == SUPPORTING:
                 reasons.pop("No conclusive proof", None)
             if verdict == IN_CODE:          # VER-081: a plain note after what the code shows
@@ -2379,11 +2393,14 @@ def _compact_results(st: Style, results, severity, need) -> list[str]:
                 title = title[:room - 1].rstrip() + "…"
             lines.append(f"  {st(mark, *roles)} {cells}{title}{st(suffix, 'muted')}".rstrip())
 
+            for said in location_results(group, _overall) if located(group) else ():
+                lines += ["    " + st(piece, "muted") for piece in _wrap_whole(
+                    printable(said), max(width - 4, 20) if st.enabled else 10_000)]
             if flags := review_flags(group):
                 lines.append("    " + st(" · ".join(flags), "warn"))
             for r in group:
                 if _has_support(r):
-                    variant = printable(r["finding_ref"].get("variant") or "")
+                    variant = printable(part(r["finding_ref"]))
                     prefix = f"{variant} · " if variant else ""
                     text = prefix + explanation(r["supporting_evidence"])
                     for line in textwrap.wrap(text, max(width - 4, 20)):
@@ -2411,6 +2428,7 @@ def _results(st: Style, doc, plans, blocked: dict[str, tuple[str, str]], *, full
     is coloured (VER-005); on a terminal a long title or reason wraps at spaces under its column, a title
     under the id where its column is too narrow."""
     from .loader import _SEVERITY_RANK
+    from .locations import part
     from .verify.report import (
         _VERDICT_LABEL,
         _display_group,
@@ -2444,7 +2462,8 @@ def _results(st: Style, doc, plans, blocked: dict[str, tuple[str, str]], *, full
     grouped = {}
     for entry in doc["results"]:
         grouped.setdefault(entry["finding_ref"].get("id"), []).append(entry)
-    rows = [r for r in doc["results"] if full or (r.get("eligibility") or {}).get("status") == "dynamic"]
+    rows = [r for r in doc["results"] if full or r["finding_ref"].get("location")
+            or (r.get("eligibility") or {}).get("status") == "dynamic"]
     if not rows:
         return []
     unlisted = len({r["finding_ref"].get("id") for r in doc["results"]} - {r["finding_ref"].get("id") for r in rows})
@@ -2465,13 +2484,19 @@ def _results(st: Style, doc, plans, blocked: dict[str, tuple[str, str]], *, full
         # unconfirmed variant is not read as the finding's result. Variants alike in finding, result and reason
         # share one line that counts them.
         confirmed = {r["finding_ref"].get("id") for r in rows if r["verdict"] == "confirmed"}
+        confirmed_at = {(r["finding_ref"].get("id"), r["finding_ref"].get("location"))
+                        for r in rows if r["verdict"] == "confirmed"}
         for r in rows:
-            if r["finding_ref"].get("id") in confirmed and r["verdict"] not in ("confirmed", "not-attempted"):
+            # Another location of a grouped finding is listed also when it was not tested (VER-082).
+            place = (r["finding_ref"].get("id"), r["finding_ref"].get("location"))
+            elsewhere = r["verdict"] == "not-attempted" and place[1] and place not in confirmed_at
+            if place[0] in confirmed and (elsewhere or r["verdict"] not in ("confirmed", "not-attempted")):
                 further.setdefault(r["finding_ref"].get("id"), []).append(r)
         rows = [r for r in rows if r["verdict"] == "confirmed" or r["finding_ref"].get("id") not in confirmed]
     alike: dict[tuple, list[dict]] = {}
     for r in rows:
-        key = (r["finding_ref"].get("id"), _display_group([r]), need(r) or r.get("rationale"))
+        key = (r["finding_ref"].get("id"), r["finding_ref"].get("location"), _display_group([r]),
+               need(r) or r.get("rationale"))
         # Supporting steps belong to this particular variant.
         alike.setdefault((*key, id(r)) if r.get("supporting_evidence") else key, []).append(r)
     rows = [group[0] for group in alike.values()] if not full else rows
@@ -2509,13 +2534,15 @@ def _results(st: Style, doc, plans, blocked: dict[str, tuple[str, str]], *, full
             reason = explanation(r["supporting_evidence"]) + " " + reason
         if no_runtime_result(r):
             reason = f"Runtime test: {NO_RESULT}. {reason}".rstrip()
+        if fr.get("location"):
+            reason = f"{printable(part(fr))}: {reason}"
         if variants.get(id(r), 1) > 1:
             reason = f"{reason} · {variants[id(r)]} variants" if reason else f"{variants[id(r)]} variants"
         if reason:
             lines += [" " * indent + st(piece, "muted") for piece in _wrap_whole(reason, max(room - indent, 30))]
         for other in further.pop(fr.get("id"), []):
             why = why_not_confirmed(other, variant_of(other, declared.get(fr.get("id"))))
-            said = f"{printable(other['finding_ref'].get('variant') or 'another variant')}: "
+            said = f"{printable(part(other['finding_ref']) or 'another variant')}: "
             said += NO_RESULT if no_runtime_result(other) else result(other)
             if _has_support(other):
                 said += " · " + explanation(other["supporting_evidence"])

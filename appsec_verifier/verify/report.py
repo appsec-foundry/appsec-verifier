@@ -34,12 +34,14 @@ import html
 import os
 import re
 from collections import Counter
+from dataclasses import replace
 from pathlib import Path
 from urllib.parse import quote
 
 import yaml
 
 from ..loader import load_verifiable_cwes
+from ..locations import by_location, located, location_results, part, tested_text
 from ..planning import category, category_name
 from ..static_evidence import (
     ATTRIBUTION,
@@ -110,14 +112,43 @@ def checked_verdict(r: dict) -> bool:
 
 
 def remaining_variants(plans, existing):
-    """Old aggregate results never invent coverage for a named variant. A finding one variant confirmed is done:
-    its other variants are not taken up again (VER-026)."""
+    """Old aggregate results never invent coverage for a named variant or location. A location one variant confirmed
+    is done: its other variants are not taken up again (VER-026); other locations of the finding are (VER-082)."""
     from ..planning import expand_variants
 
-    checked = [r for r in existing.get("results", []) if checked_verdict(r)]
-    completed = {(r["finding_ref"]["id"], r["finding_ref"].get("variant_digest")) for r in checked}
-    confirmed = {r["finding_ref"]["id"] for r in checked if r.get("verdict") == "confirmed"}
-    return [p for p in expand_variants(plans) if (p.id, p.variant_digest) not in completed and p.id not in confirmed]
+    checked: dict[str, list[dict]] = {}
+    for r in existing.get("results", []):
+        if checked_verdict(r):
+            checked.setdefault(r["finding_ref"]["id"], []).append(r)
+    expanded = expand_variants(plans)
+    completed = {id(p): [r for r in checked.get(p.id, []) if _covers(r["finding_ref"], p)] for p in expanded}
+    confirmed = {(p.id, p.location) for p in expanded
+                 if any(r.get("verdict") == "confirmed" for r in (completed[id(p)] if p.location else
+                                                                  checked.get(p.id, [])))}
+    return [p for p in expanded if not completed[id(p)] and (p.id, p.location) not in confirmed]
+
+
+def _covers(ref: dict, plan) -> bool:
+    """Whether a result is that of `plan`. One saved without a location, before VER-082, is the result of the
+    location or declared variant it tested and of no other."""
+    from ..planning import variant_key
+
+    if ref.get("location") or not plan.location:
+        return ref.get("variant_digest") == plan.variant_digest
+    if plan.variant_id:
+        variant = plan.verification_context["variants"][0]
+        return ref.get("variant_digest") == variant_key(replace(plan, location=None), variant)
+    return not ref.get("variant_digest") and ref.get("instance") == plan.location
+
+
+def _superseded(row: dict, new: list[dict]) -> bool:
+    """Whether a result saved without a location has a new result for the location it tested (VER-082)."""
+    ref = row.get("finding_ref") or {}
+    if ref.get("location"):
+        return False
+    return any(n.get("id") == ref.get("id") and n.get("location") and (
+        n.get("variant") == ref["variant"] if ref.get("variant") else n["location"] == ref.get("instance"))
+        for n in (r.get("finding_ref") or {} for r in new))
 
 
 def _tested_build(row, meta):
@@ -138,7 +169,8 @@ def merge_reports(existing: dict, new: dict) -> dict:
     order: list[str] = []
     rows = [dict(r, source_generated=r.get("source_generated", doc["meta"].get("generated")),
                  tested_build=_tested_build(r, doc["meta"]), retained=retained)
-            for doc, retained in ((existing, True), (new, False)) for r in doc.get("results") or []]
+            for doc, retained in ((existing, True), (new, False)) for r in doc.get("results") or []
+            if not (retained and _superseded(r, new.get("results") or []))]
     for r in rows:
         ref = r.get("finding_ref", {})
         key = (ref.get("id") or r.get("result_id"), ref.get("variant_digest") or
@@ -368,7 +400,7 @@ def _no_result_text(rows: list[dict], threats: dict | None = None) -> str:
     why = next((w for r in rows if r["verdict"] == "inconclusive"
                 and (w := why_not_confirmed(r, _declared_variant(r, threats or {})))), "")
     if len({r["verdict"] for r in rows}) > 1:
-        why = "The variants gave different results. " + why
+        why = f"The {'locations' if located(rows) else 'variants'} gave different results. " + why
     return _sentence(f"{NO_RESULT}. {why[:1].upper()}{why[1:]}".strip())
 
 
@@ -713,6 +745,8 @@ def why_not_confirmed(r: dict, variant: dict | None = None) -> str | None:
             return f"Limit reached before this finding: {reached}."
         if why == "the finding's cost limit was reached by an earlier variant":
             return f"Limit reached: {_LIMITS['finding-cost']}; an earlier variant spent it."
+        if why == "the finding's cost limit was reached at an earlier location":
+            return f"Limit reached: {_LIMITS['finding-cost']}; an earlier location spent it."
         if why == "the run was interrupted":
             return "Interrupted: the run was stopped before this finding."
         if why.startswith("another variant"):
@@ -863,8 +897,8 @@ def to_markdown(doc: dict, assessment: dict | None = None, *, analyzer_report: s
 
 
 def _variant(r: dict) -> str:
-    variant = (r.get("finding_ref") or {}).get("variant")
-    return f" · variant {_inline(variant)}" if variant else ""
+    ref = r.get("finding_ref") or {}
+    return "".join(f" · {key} {_inline(ref[key])}" for key in ("location", "variant") if ref.get(key))
 
 
 
@@ -1034,7 +1068,10 @@ def _proof_limits(rows: list[dict]) -> str:
     lead = _lead(rows)
     proof = lead.get("proof") or {}
     parts = []
-    if len(rows) > 1:
+    if located(rows):       # VER-082: the confirmed locations by name, the others with their result
+        parts += [tested_text(rows).replace("/", " of ") + ".", *(
+            f"{said}." for said in location_results(rows, _overall, _code))]
+    elif len(rows) > 1:
         attempted = sum(r["verdict"] != "not-attempted" for r in rows)
         parts.append(f"{attempted} of {len(rows)} variants tested.")
         if _overall(rows) in VERIFIED_VERDICTS and (name := (lead.get("finding_ref") or {}).get("variant")):
@@ -1120,7 +1157,11 @@ def _summary(tested, untested, threats: dict, ratings: dict, kinds: dict) -> lis
                 lines += ["", f"### {category_name(kinds[fid])} · {verified} of {len(members)} verified", "",
                           "| Result | Finding | Severity | What the test showed |", "| --- | --- | --- | --- |"]
             verdict, anchor, fr = _display_group(rows), _anchor(fid), (rows[0].get("finding_ref") or {})
-            label = _LABEL.get(verdict, verdict).capitalize() + (f" ({len(rows)} variants)" if len(rows) > 1 else "")
+            places = by_location(rows).values()
+            confirmed = f"{sum(_overall(g) == verdict for g in places)} of " if verdict in VERIFIED_VERDICTS else ""
+            label = _LABEL.get(verdict, verdict).capitalize() + (
+                f" ({confirmed}{len(places)} locations)" if located(rows) else
+                f" ({len(rows)} variants)" if len(rows) > 1 else "")
             result = f"{_RESULT_BADGE.get(verdict, '')} " + (f"**{label}**" if verdict == "confirmed" else label)
             link = f"[{_inline(fid, cell=True)}](#{anchor})" if anchor else _inline(fid, cell=True)
             if flags := review_flags(rows):
@@ -1207,7 +1248,8 @@ def _entry(r: dict, rating: dict | None, *, first: bool, details: bool, analyzer
     if not several and (flags := _evidence_flags([r])):
         head.append("Evidence review")
         cells.append(" · ".join(flags))
-    title = (f"##### {badge} Variant {_inline(fr.get('variant') or r['result_id'])}" if several else
+    title = (f"##### {badge} {'Location' if fr.get('location') else 'Variant'} {_inline(part(fr) or r['result_id'])}"
+             if several else
              f"#### {badge} {_inline(fid)} · {_inline(fr.get('title') or fr.get('cwe'))}")
     out = ["", *([f'<a id="{anchor}"></a>'] if first and anchor else []), title,
            "",
@@ -1385,8 +1427,8 @@ def _evidence_markdown(rows: list[dict], level: int) -> list[str]:
     names = {}
     for row in rows:
         ref = row.get("finding_ref") or {}
-        if ref.get("variant") and ref.get("variant_digest"):
-            names[f"{ref.get('id')}-{ref['variant_digest'][:16]}"] = ref["variant"]
+        if part(ref) and ref.get("variant_digest"):
+            names[f"{ref.get('id')}-{ref['variant_digest'][:16]}"] = part(ref)
     out = []
     for review in _evidence_reviews(rows):
         out.extend(_review_details(review, level, names))
@@ -1592,7 +1634,14 @@ def _rating_input(rows: list[dict], coverage: str | None) -> tuple[str | None, b
 
 def _coverage(threat: dict, variants: list[dict]) -> str | None:
     """``complete`` when each variant the threat names has a checked proof, else ``partial``; None for a threat
-    tested without variants."""
+    tested without variants. Of a grouped finding each location counts: one confirmed variant or a checked proof for
+    all of its variants settles it (VER-082)."""
+    if located(variants):
+        def checked(row):
+            return (row.get("proof") or {}).get("checked") is True
+
+        return "complete" if all(any(row["verdict"] == "confirmed" and checked(row) for row in rows)
+                                 or all(map(checked, rows)) for rows in by_location(variants).values()) else "partial"
     if not any(row["finding_ref"].get("variant") for row in variants):
         return None
     expected = {v["id"] for v in (threat.get("verification_context") or {}).get("variants", [])}
@@ -1668,7 +1717,9 @@ def annotate_assessment(assessment: dict, doc: dict, *, verification_report: str
         r = by_id.get(t.get("id")) or by_key.get(match_key(k) or "")
         if not r:
             continue
-        variants = [row for row in doc["results"] if row["finding_ref"].get("id") == t.get("id")]
+        # A grouped finding matched by its cross-run key keeps the results of all its locations (VER-082).
+        fid = r["finding_ref"].get("id") if r["finding_ref"].get("location") else t.get("id")
+        variants = [row for row in doc["results"] if row["finding_ref"].get("id") == fid]
         coverage = _coverage(t, variants)
         rows = variants if coverage else [r]
         # One verdict for all variants, as verification.md gives it; the head cites the result that carries it.
@@ -1688,7 +1739,9 @@ def annotate_assessment(assessment: dict, doc: dict, *, verification_report: str
         if coverage:
             t["dynamic_verification"].update({
                 "coverage": coverage,
-                "variants": [{"variant": row["finding_ref"].get("variant"), "verdict": row["verdict"],
+                "variants": [{"variant": row["finding_ref"].get("variant"),
+                              **({"location": row["finding_ref"]["location"]}
+                                 if row["finding_ref"].get("location") else {}), "verdict": row["verdict"],
                               "result_ref": row["result_id"], "tested_scope": _tested_scope(row),
                               "tested_build": _tested_build(row, doc["meta"]), "retained": row.get("retained", False)}
                              for row in variants],

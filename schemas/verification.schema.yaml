@@ -252,6 +252,11 @@ properties:
               description: >-
                 "file:line" of the specific location verified, when a finding
                 has several. Disambiguates two findings that share a match_key.
+            location:
+              type: string
+              description: >-
+                Only for a finding that groups several code locations: the "file:line" this result covers, and no
+                other (VER-082).
             title: { type: [string, "null"] }
             cwe:   { type: [string, "null"], pattern: "^CWE-\\d+$" }
 

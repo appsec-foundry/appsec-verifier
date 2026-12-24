@@ -809,7 +809,10 @@ def _seed(ctx) -> str:
     extra = model_data(extra, getattr(ctx, "sessions", None))
     return (
         f"Finding {p.id} ({p.cwe}, class {p.cls}): {p.title}\n"
-        f"Evidence location: {p.instance}\n"
+        f"Evidence location: {p.instance}"
+        # VER-082: the finding's other locations have tests of their own.
+        + ("; verify only this one of the finding's locations, with a request that reaches it"
+           if getattr(p, "location", None) else "") + "\n"
         + (
             f"Requests the assessment names ((login): needs an identity; page: a browser route): {requests}\n"
             if requests

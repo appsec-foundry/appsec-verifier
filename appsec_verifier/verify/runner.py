@@ -1,5 +1,6 @@
 """Orchestrate a verification run over already-selected findings (VER-008,
-VER-020, VER-027, VER-037, VER-046, VER-051, VER-065, VER-068, VER-073, VER-075, VER-076). Pure, injectable logic:
+VER-020, VER-027, VER-037, VER-046, VER-051, VER-065, VER-068, VER-073, VER-075, VER-076, VER-082). Pure, injectable
+logic:
 the probe registry, HTTP client, budget and clock are injected for offline testing. An optional
 `progress` (progress.RunProgress) shows each finding with a probe, its
 steps, its proof and, once its last variant is done, a changed rating
@@ -20,6 +21,9 @@ A finding the run cannot confirm (cli._blocker) is not tested and says why,
 also one that only safe mode keeps from being tested. In a terminal the test
 agent can ask for a write while it tests: a yes runs that finding in intrusive
 mode; each answer is kept on its result (VER-052).
+
+Each location of a grouped finding is an entry of its own (VER-082). Once one is confirmed, the finding's evidence is
+reviewed and its result shown; its other locations are tested when every other selected finding is done.
 
 With `parallel` above 1 that many worker threads test findings at the same time
 (VER-065), in the same order: each takes the next entry whose finding is not
@@ -110,6 +114,7 @@ def _result_entry(idx: int, plan: FindingPlan, res: ProbeResult) -> dict:
             "cwe": plan.cwe or None,
             "variant": plan.variant_id,
             "variant_digest": plan.variant_digest,
+            **({"location": plan.location} if plan.location else {}),
         },
         "class": plan.cls,
         "eligibility": {"status": plan.status, "reason": plan.reason},
@@ -202,6 +207,7 @@ def run_verification(
     failures=None,
     parallel: int = 1,
     earlier_hints: dict | None = None,
+    confirmed_before: list[dict] | None = None,
 ) -> dict:
     """`skipped` maps a finding id to why this run cannot confirm it; such a
     finding is not tested and reports that reason (not-attempted).
@@ -213,7 +219,9 @@ def run_verification(
     allows writes for runs in intrusive mode.
     `parallel` is how many findings are tested at the same time (VER-065); 1 tests them one after another.
     `earlier_hints` maps a finding variant (earlier.plan_key) to the hint of an earlier run's confirmation its test
-    agent starts from (VER-068); None when the operator turned them off, which the report's meta records."""
+    agent starts from (VER-068); None when the operator turned them off, which the report's meta records.
+    `confirmed_before` are the confirmed results of the report a resumed run continues: what is left of their
+    findings, other locations, is tested last (VER-082)."""
     now = now or datetime.now(timezone.utc)
     from ..auth.model_data import model_data
     from ..planning import evidence_id
@@ -265,10 +273,12 @@ def run_verification(
             return allowed
 
         with lock:
-            # The finding's variants in test order: the tested ones, the one under test, then those to come.
+            # The finding's variants in test order: the tested ones, the one under test, then those to come. Another
+            # location's result says nothing about this one (VER-082).
+            same = [m for m, (p, _) in enumerate(entries) if place(p) == place(plan)]
             variants = [(m, entry_results.get(m)) for m in (
-                *sorted((m for m in order if entries[m][0].id == plan.id), key=order.__getitem__),
-                *sorted(m for m in pending if entries[m][0].id == plan.id))]
+                *sorted((m for m in order if m in same), key=order.__getitem__),
+                *sorted(m for m in pending if m in same))]
             earlier = [r for r in tested() if r["finding_ref"]["id"] in related][-12:]
 
         ctx = ProbeContext(
@@ -350,10 +360,15 @@ def run_verification(
     order: dict[int, tuple] = {}            # a started entry's place in the test order
     entry_results: dict[int, dict] = {}
     groups = {}
-    deferred: set[str] = set()  # VER-026: confirmed findings, whose remaining variants wait behind the others
-    confirmed_ids: set[str] = set()  # Findings eligible for evidence review.
-    confirmed_by: dict[str, str] = {}  # VER-026: the variant that confirmed each finding
-    tested_signatures: dict[str, set] = {}  # VER-039: a request already tested is not tested again
+    before: dict[str, list[dict]] = {}      # what the report a resumed run continues confirmed, per finding
+    for r in confirmed_before or []:
+        before.setdefault(r["finding_ref"]["id"], []).append(r)
+    # VER-026, VER-082: confirmed findings, whose remaining variants and locations wait behind the others
+    deferred: set[str] = set(before)
+    confirmed_by: dict[tuple, str] = {}  # VER-026: the variant that confirmed each finding, per location
+    tested_signatures: dict[tuple, set] = {}  # VER-039: a request already tested is not tested again there
+    told: set[str] = set()      # findings whose result was shown before their other locations were tested
+    retested: set[str] = set()  # of these, the ones a further location was tested of
     # stopped: the run-wide limit that stopped an earlier finding. writer: the entry that may send write requests,
     # tested alone; waiting: entries under test that wait to become it (VER-065). failed: an error that ends the run.
     state = {"stopped": None, "interrupted": False, "failed": None, "writer": None, "waiting": 0}
@@ -362,6 +377,16 @@ def run_verification(
         """The results so far in test order: the planned order, a confirmed finding's further variants last."""
         with lock:
             return [entry_results[n] for n in sorted(entry_results, key=order.__getitem__)]
+
+    def place(plan) -> tuple:
+        """What one confirmation settles: the finding, for a grouped one the location (VER-082)."""
+        return plan.id, plan.location
+
+    def waits(n: int) -> bool:
+        """Whether entry `n` is a further location of a confirmed finding while another finding is not done."""
+        plan, shown = entries[n]
+        return (shown and plan.id in deferred and place(plan) not in confirmed_by
+                and any(entries[m][0].id not in deferred for m in (*pending, *running)))
 
     def take() -> int | None:
         """The next entry to test, started: the first in test order whose finding is not under test and whose
@@ -372,7 +397,7 @@ def run_verification(
         busy = set(running.values())
         for n in sorted(pending, key=lambda n: (entries[n][0].id in deferred, n)):
             plan, shown = entries[n]
-            if plan.id in busy:
+            if plan.id in busy or waits(n):
                 continue
             needs = set(plan.context.get("dependencies", []))
             if needs and any(m < n and entries[m][0].id in needs and entries[m][0].id not in deferred
@@ -420,8 +445,8 @@ def run_verification(
         except LimitExceeded:
             finding_exhausted = True
         with lock:
-            repeated = shown and _variant_signature(plan) in tested_signatures.get(plan.id, set())
-            confirmed_via = confirmed_by.get(plan.id) if shown else None
+            repeated = shown and _variant_signature(plan) in tested_signatures.get(place(plan), set())
+            confirmed_via = confirmed_by.get(place(plan)) if shown else None
             interrupted, stopped = state["interrupted"], state["stopped"]
         attempted = False
         if key in skipped:
@@ -436,7 +461,8 @@ def run_verification(
         elif confirmed_via:
             # VER-026: one confirmed variant establishes the weakness; another vector to it changes no verdict.
             res = ProbeResult(verdict="not-attempted",
-                              rationale=f"not tested: the finding was already confirmed through {confirmed_via}")
+                              rationale=f"not tested: {'this location' if plan.location else 'the finding'} was "
+                                        f"already confirmed through {confirmed_via}")
             if progress is not None:
                 progress.finding(plan, agent=False)
         elif shown and interrupted:
@@ -451,7 +477,8 @@ def run_verification(
                 progress.finding(plan, agent=False)  # no agent starts for it
         elif shown and finding_exhausted:
             res = ProbeResult(verdict="not-attempted", limits_hit="finding-cost",
-                              rationale="not tested: the finding's cost limit was reached by an earlier variant")
+                              rationale="not tested: the finding's cost limit was reached "
+                                        + ("at an earlier location" if plan.location else "by an earlier variant"))
             if progress is not None:
                 progress.finding(plan, agent=False)
         else:
@@ -480,14 +507,14 @@ def run_verification(
                 if res.limits_hit in _RUN_LIMITS:
                     state["stopped"] = res.limits_hit
                 if res.verdict == "confirmed":
-                    confirmed_ids.add(plan.id)
-                    confirmed_by.setdefault(plan.id, plan.variant_id or evidence_id(plan))
+                    confirmed_by.setdefault(place(plan), plan.variant_id or evidence_id(plan))
                     # VER-026: the finding is confirmed, so its remaining variants are not tested: they wait until
-                    # every other selected finding has been tested and are then recorded as not tested.
+                    # every other selected finding has been tested and are then recorded as not tested. Its other
+                    # locations wait as long and are then tested (VER-082).
                     deferred.add(plan.id)
                 signature = _variant_signature(plan)
                 if shown and signature is not None and (res.proof or {}).get("checked") is True:
-                    tested_signatures.setdefault(plan.id, set()).add(signature)
+                    tested_signatures.setdefault(place(plan), set()).add(signature)
         group = review_reason = None
         with lock:
             entry_results[n] = _result_entry(0, plan, res)      # numbered once the run is over
@@ -502,8 +529,15 @@ def run_verification(
                 groups.setdefault(plan.id, []).append((n, plan, ctx, res))
             # A finding is reviewed and rated once, after its last variant; deferral (above) keeps a confirmed
             # finding's later variants together, so this is still a single group of all its tested variants.
-            last_variant = all(entries[m][0].id != plan.id for m in pending)
-            if last_variant and plan.id in groups:
+            # A grouped finding is reviewed at its first confirmation, and what its other locations gave at the end.
+            left = [entries[m] for m in pending if entries[m][0].id == plan.id]
+            further = {p.location for p, test_it in left if test_it and place(p) not in confirmed_by}
+            last_variant = not left
+            settled = last_variant or (res.verdict == "confirmed" and bool(further) and plan.id not in told
+                                       and plan.id not in before)
+            if attempted and plan.id in told:
+                retested.add(plan.id)
+            if settled and plan.id in groups:
                 group = groups.pop(plan.id)
                 # VER-042: the evidence presentation is reviewed only for a finding with a confirmed variant; an
                 # unconfirmed finding records a not-reviewed state without a model call. A run interruption or
@@ -512,7 +546,7 @@ def run_verification(
                     review_reason = "interrupted"
                 elif state["stopped"]:
                     review_reason = state["stopped"]
-                elif plan.id not in confirmed_ids:
+                elif all(r.verdict != "confirmed" for _, _, _, r in group):
                     review_reason = "no confirmed variant to present"
         if group is not None:
             from .evidence_review import review_finding
@@ -535,17 +569,19 @@ def run_verification(
                     contexts.pop(evidence_id(reviewed_plan), None)
         # Include unscheduled siblings in the compact verdict, just as the report does (VER-073).
         compact = plan.id in compact_ids
-        if progress is not None and not state["interrupted"] and (shown or (compact and last_variant)):
+        if progress is not None and not state["interrupted"] and (shown or (compact and settled)):
             rating = None
-            if last_variant:      # the rating rests on all variants of the finding (VER-039)
+            again = plan.id in told
+            if settled:      # the rating rests on all variants of the finding (VER-039)
                 from .report import rating_after_verification
 
-                rows = [r for r in tested() if r["finding_ref"]["id"] == plan.id]
-                rating = rating_after_verification(plan.rating, rows)
+                rows = [*before.get(plan.id, []), *(r for r in tested() if r["finding_ref"]["id"] == plan.id)]
+                told.add(plan.id)
+                rating = {} if again else rating_after_verification(plan.rating, rows)
             if shown:
                 progress.finished(plan, res, rating=rating)
-            if compact and last_variant:
-                progress.finding_result(plan, rows, rating)
+            if compact and settled and (not again or plan.id in retested):
+                progress.finding_result(plan, rows, rating, len(further))
 
     def work() -> None:
         """Test entries until none is left: the whole run in a run that tests one finding at a time, one of

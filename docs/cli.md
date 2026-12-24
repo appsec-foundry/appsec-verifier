@@ -71,7 +71,7 @@ Without a selection, `verify` tests every finding that can be tested against a r
 
 Options combine, so `--category xss --min-severity high` tests the XSS findings of severity high and critical. `--cwe` and `--class` select by CWE or weakness class.
 
-The run tests the `quick` findings first, then the others, most severe first. A finding the assessment describes with several variants, that is several requests for the same weakness, stops once one variant confirms it.
+The run tests the `quick` findings first, then the others, most severe first. A finding the assessment describes with several variants, that is several requests for the same weakness, stops once one variant confirms it. A finding that groups several code locations is tested at each of them: it counts as confirmed with the first confirmed location, and its other locations follow after all other findings, as far as the limits allow. Set a higher `--max-duration` when you want a result for each location.
 
 ### Model and costs
 
