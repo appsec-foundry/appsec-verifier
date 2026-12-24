@@ -110,6 +110,13 @@ properties:
               description: "method=command: header names the program may set; default [Authorization]."
               minItems: 1
               items: { type: string, pattern: "^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,64}$" }
+            token_field:
+              type: string
+              pattern: "^[^\\s\\x00-\\x1f\\x7f]{1,200}$"
+              description: |
+                method=form: the member of the login's JSON answer that holds the token, by its
+                path from the top, e.g. data.ticket (VER-028); then only that one is taken.
+                Default: found by its name or content.
             token_cookie:
               description: |
                 method=form: the cookie that carries a token the login returns, besides the
