@@ -36,6 +36,7 @@ import secrets
 from pathlib import Path
 from urllib.parse import unquote
 
+from ..locations import part
 from ..static_evidence import ATTRIBUTION, IN_CODE, NO_RESULT, no_runtime_result
 from ..static_evidence import LABEL as IN_CODE_LABEL
 from .annotation_view import context_note, context_summary, findings, image_note, rating_change, summary_lines
@@ -413,7 +414,9 @@ def _section(t: dict, results: dict, *, head: bool = True) -> list[str]:
     if block["contradiction"]:
         out += ["", f"**Contradiction:** {block['contradiction']}"]
     if block.get("coverage") == "partial":
-        out += ["", "Not every declared variant has a checked result; the verdict covers the tested variants only."]
+        unit = "location" if any(v.get("location") for v in block.get("variants") or []) else "declared variant"
+        out += ["", f"Not every {unit} has a checked result; the verdict covers the tested "
+                    f"{unit.removeprefix('declared ')}s only."]
     refs = [v.get("result_ref") for v in block.get("variants") or []] or [block.get("result_ref")]
     rows = [results[ref] for ref in refs if ref in results]
     if rows:
@@ -428,7 +431,8 @@ def _section(t: dict, results: dict, *, head: bool = True) -> list[str]:
         ref = r["result_id"]
         if block.get("variants"):
             result = NO_RESULT if no_runtime_result(r) else _verdict(r)
-            details += ["", f"**Variant {_md_text(r['finding_ref'].get('variant'))}:** {result}"]
+            details += ["", f"**{'Location' if r['finding_ref'].get('location') else 'Variant'} "
+                            f"{_md_text(part(r['finding_ref']))}:** {result}"]
         if no_runtime_result(r):
             details += ["", f"**Saved runtime verdict:** `inconclusive`, {_md_text(r.get('confidence'))} confidence"]
         out += _supporting_lines(r)

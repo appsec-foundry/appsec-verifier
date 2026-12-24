@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections import Counter
 
+from ..locations import located, location_results, tested_text
 from ..static_evidence import contradiction, with_static_evidence
 from .annotation_context import annotation_context, context_counts
 from .effort import short_reason
@@ -19,6 +20,7 @@ from .report import (
     _display_group,
     _gap,
     _lead,
+    _overall,
     review_flags,
 )
 
@@ -40,7 +42,7 @@ def _reason(block: dict, rows: list[dict], lead: dict) -> str:
         return gap.capitalize()
     if block["verdict"] == "inconclusive":
         if not lead:
-            return "Variant results differ"
+            return f"{'Location' if located(rows) else 'Variant'} results differ"
         if lead.get("limits_hit"):
             return short_reason(lead)
         if lead.get("class") == "xss" and not any(
@@ -99,9 +101,11 @@ def findings(annotated: dict, doc: dict) -> tuple[dict, list[dict], list[dict]]:
             block = {"verdict": verdict, "rating": {"changed": False, "analyzer": {"severity": severity}}}
         skipped = verdict in ("not-attempted", "unmatched")
         reason = _reason(block, rows, lead)
-        partial = verdict in VERIFIED_VERDICTS and block.get("coverage") == "partial"
+        partial = verdict in VERIFIED_VERDICTS and block.get("coverage") == "partial" and not located(rows)
         if partial:
             reason = " · ".join(filter(None, ("Only some variants have checked results", reason)))
+        if verdict in VERIFIED_VERDICTS and located(rows):      # VER-082: the section lists the other locations
+            reason = " · ".join(filter(None, (reason, location_results(rows, _overall)[0], tested_text(rows))))
         images = _screenshots(rows)
         view = {**block, "verdict": verdict, "reason": reason, "partial": partial,
                 "context": annotation_context(t, rows),

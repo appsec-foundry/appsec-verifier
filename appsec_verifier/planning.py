@@ -1,4 +1,4 @@
-"""Assessment relationships, bounded planning context and supplemental selection (VER-005/008/026)."""
+"""Assessment relationships, bounded planning context and supplemental selection (VER-005/008/026/082)."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ import unicodedata
 from dataclasses import replace
 from urllib.parse import urlsplit
 
+from .locations import read_first
 from .verification_context import bounded, unsendable_input
 
 TEXT = {"type": "string", "minLength": 10, "maxLength": 1000}
@@ -262,7 +263,9 @@ def dependency_order(plans):
 
 
 def variant_key(plan, variant):
-    material = {"finding": plan.match_key, "variant": {k: v for k, v in variant.items() if k != "id"}}
+    material = {"finding": plan.match_key, "variant": {k: v for k, v in (variant or {}).items() if k != "id"}}
+    if plan.location:
+        material["location"] = plan.location
     return hashlib.sha256(json.dumps(material, sort_keys=True).encode()).hexdigest()
 
 
@@ -272,14 +275,31 @@ def _needs_write(variant) -> bool:
     return method not in _READ_METHODS or "state-change" in (variant.get("required_capabilities") or [])
 
 
+# What a location's plan takes from its own entry instead of from the finding (VER-082).
+_OF_LOCATION = ("cwe", "instance", "status", "cls", "reason", "technique", "endpoints", "preparation", "brief",
+                "verification_context", "location")
+# What enrich() adds to a finding's context; it holds for each of its locations.
+_OF_FINDING = ("architecture", "dependencies", "attack_chains", "walkthrough")
+
+
+def _by_location(p):
+    """A grouped finding as one plan per location, those a read can test first (VER-082); any other plan alone."""
+    if not p.locations:
+        return [p]
+    return [replace(p, locations=(), variant_digest=variant_key(part, None),
+                    context={**part.context, **{k: p.context[k] for k in _OF_FINDING if k in p.context}},
+                    **{k: getattr(part, k) for k in _OF_LOCATION})
+            for part in sorted(p.locations, key=lambda part: (part.status != "dynamic", read_first(part)))]
+
+
 def expand_variants(plans):
-    """One plan per variant. Within a finding, variants that need no write come first and variants whose declared
-    input the Verifier cannot send last, otherwise in assessment order; equivalent completed tests alone permit
-    reuse (VER-026, VER-039)."""
+    """One plan per location of a grouped finding (VER-082) and per variant. Within a finding or location, variants that
+    need no write come first and variants whose declared input the Verifier cannot send last, otherwise in
+    assessment order; equivalent completed tests alone permit reuse (VER-026, VER-039)."""
     out = []
-    for p in plans:
+    for p in (part for plan in plans for part in _by_location(plan)):
         variants = p.verification_context.get("variants", [])
-        if not variants:
+        if not variants or p.variant_id:        # or expanded already
             out.append(p)
         for v in sorted(variants, key=lambda v: (unsendable_input(v), _needs_write(v))):
             out.append(

@@ -63,7 +63,7 @@ Only the maintainer releases a version. Coding agents do not change `ENGINE_VERS
 | Path | Role |
 | --- | --- |
 | `appsec_verifier/cli.py` | argparse entry point: `scope`, `verify`, `preflight`, `export`, `runs`, `update`; without a command the guided run (`guided.py`) |
-| `loader.py`, `matchkey.py` | read the assessment, classify and select findings (offline) |
+| `loader.py`, `matchkey.py`, `locations.py` | read the assessment, classify and select findings, narrow a grouped finding to each location (VER-082) (offline) |
 | `scope/guard.py` | `ScopeGuard`: allows or refuses each host, port, path and scheme |
 | `preflight.py` | confirmation gate (VER-002) and the pre-flight checks before the first finding (VER-032) |
 | `limits.py`, `budget_prompt.py` | `RunBudget`: request, model-call, cost and time caps, raises `LimitExceeded`; in an interactive run the question for a higher cost ceiling (VER-015) |

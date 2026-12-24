@@ -1,6 +1,7 @@
 """Read the assessment and the verifiable-CWE catalog, and classify each finding
-for verification planning (VER-005, VER-006, VER-026). The assessment is checked
-against schemas/assessment.schema.yaml, which covers only the fields read here,
+for verification planning (VER-005, VER-006, VER-026), a grouped finding also
+per location (VER-082). The assessment is checked against
+schemas/assessment.schema.yaml, which covers only the fields read here,
 and its finding ids must be unique (VER-032). Error messages name the place and
 the rule; the only value they quote is a repeated id, escaped by repr. Each plan
 also carries the requests the finding names and its scenario (endpoints.py).
@@ -19,6 +20,7 @@ import yaml
 from jsonschema.validators import validator_for
 
 from .endpoints import Endpoint, finding_brief, finding_endpoints, preparation_endpoints
+from .locations import split
 from .matchkey import match_key
 from .static_evidence import confirmed_in_code
 from .verification_context import context_errors, finding_context
@@ -74,6 +76,8 @@ class FindingPlan:
     variant_digest: str | None = None
     rating: dict = field(default_factory=dict)  # the Analyzer's rating and all variants, for VER-039 on the console
     repository: str | None = None   # the label of its location's repository, in an assessment of several
+    location: str | None = None     # the one location of a grouped finding this plan tests (VER-082)
+    locations: tuple[FindingPlan, ...] = ()  # a grouped finding narrowed to each location; see planning.expand_variants
     confirmed_in_code: bool = False # the Analyzer's static analysis confirmed it; reporting only (VER-081)
 
 
@@ -105,6 +109,8 @@ def classify(threat: dict, catalog: dict[str, dict], surface=None) -> FindingPla
     else:
         status, cls, reason = "dynamic", entry["class"], f"proof: {entry.get('proof_method')}"
     endpoints = finding_endpoints(threat, surface)
+    # VER-082: a grouped finding is tested once per location, each classified from its own entry.
+    parts = [(spot, classify(narrow, catalog, surface)) for spot, narrow in split(threat)] if entry else []
     return FindingPlan(
         id=str(threat.get("id") or ""),
         cwe=cwe,
@@ -123,6 +129,8 @@ def classify(threat: dict, catalog: dict[str, dict], surface=None) -> FindingPla
         verification_context=threat.get("verification_context") or {},
         rating={key: threat.get(key)
                 for key in ("likelihood", "impact", "effective_severity", "risk", "verification_context")},
+        locations=tuple(replace(part, location=spot, brief=part.brief or finding_brief(threat))
+                        for spot, part in parts),
         confirmed_in_code=confirmed_in_code(threat),
     )
 

@@ -119,13 +119,15 @@ $defs:
         additionalProperties: true
       coverage:
         enum: [complete, partial]
-        description: Only for a finding with declared variants.
+        description: Only for a finding with declared variants or several locations (VER-082).
       variants:
         type: array
         items:
           type: object
           required: [variant, verdict, result_ref]
           additionalProperties: true
+          properties:
+            location: { type: string, description: "The file:line the result covers, for a finding with several." }
       rating:
         type: object
         description: |

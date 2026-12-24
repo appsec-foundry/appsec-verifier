@@ -204,6 +204,31 @@ def test_resume_tests_only_the_findings_without_a_verdict_and_keeps_the_rest(tmp
     assert log[0]["finding"] == "T-1" and log[-1]["finding"] in ("T-3", "T-4")  # both runs in one log
 
 
+def test_resume_tests_the_other_locations_of_a_confirmed_finding_last(tmp_path, monkeypatch, capsys):
+    """VER-082: a location the first run did not reach is taken up, after the findings without a verdict."""
+    grouped = {**THREATS[0], "instances": [{"file": "a.ts", "line": 1}, {"file": "b.ts", "line": 7}]}
+    threats = [grouped, THREATS[1]]
+    asked = []
+
+    class Planner:
+        def next_step(self, ctx, history):
+            asked.append((ctx.plan.id, ctx.plan.location))
+            return {"verdict": {"verdict": "inconclusive", "rationale": "checked"}}
+
+    assert _verify(tmp_path, monkeypatch, Planner, "--parallel", "1", threats=threats)[0] == cli.EXIT_OK
+    path = tmp_path / "out" / "verification.yaml"
+    doc = yaml.safe_load(path.read_text())
+    doc["results"][0].update(verdict="confirmed", confidence="high", proof={
+        "checked": True, "contract": 3, "steps": [1], "access_restriction": {"restriction": "r", "source": "s"}})
+    path.write_text(yaml.safe_dump(doc))
+    asked.clear()
+    assert _verify(tmp_path, monkeypatch, Planner, "--resume", "--parallel", "1", threats=threats)[0] == cli.EXIT_OK
+    assert list(dict.fromkeys(asked)) == [("T-2", None), ("T-1", "b.ts:7")]
+    assert "Confirmed at a.ts:1" in capsys.readouterr().out
+    rows = [r for r in yaml.safe_load(path.read_text())["results"] if r["finding_ref"]["id"] == "T-1"]
+    assert {r["finding_ref"]["location"]: r["verdict"] for r in rows}["a.ts:1"] == "confirmed" and len(rows) == 2
+
+
 def test_resume_with_nothing_left_contacts_nothing(tmp_path, monkeypatch, capsys):
     assert _verify(tmp_path, monkeypatch, Checked)[0] == cli.EXIT_OK
     _saved_checked_results(tmp_path, 4)
