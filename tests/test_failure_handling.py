@@ -14,6 +14,7 @@ import json
 import math
 import os
 import stat
+import subprocess
 import sys
 import threading
 import time
@@ -25,7 +26,7 @@ import httpx
 import pytest
 import yaml
 
-from appsec_verifier import cli
+from appsec_verifier import cli, problem
 from appsec_verifier.agent import AgentTools, ToolError
 from appsec_verifier.agent.host_claude import ClaudeHost
 from appsec_verifier.agent.hosts import MAX_FAILED_CALLS, HostPlanner, HostReply
@@ -42,6 +43,7 @@ from appsec_verifier.tools.httpx_transport import HttpxTransport, ResponseTooLar
 from appsec_verifier.verify import report
 from appsec_verifier.verify.probes import ProbeRegistry
 from appsec_verifier.verify.runner import run_verification
+from appsec_verifier.version_info import version_string
 
 BASE = "https://app.example.com"
 SCOPE = {"schema_version": 1, "base_url": BASE, "owner": {"name": "tester"},
@@ -605,7 +607,7 @@ def test_a_refused_login_is_not_tried_again_in_the_run():
 
 # ── files are replaced atomically (VER-020, VER-027) ───────────────────────────
 
-def test_a_failed_write_of_the_annotated_copy_leaves_no_partial_file(tmp_path, monkeypatch):
+def test_a_failed_write_of_the_annotated_copy_leaves_no_partial_file(tmp_path, monkeypatch, capsys):
     real_replace = os.replace
 
     def replace(src, dst, **directory_fds):
@@ -614,8 +616,9 @@ def test_a_failed_write_of_the_annotated_copy_leaves_no_partial_file(tmp_path, m
         return real_replace(src, dst, **directory_fds)
 
     monkeypatch.setattr(report.os, "replace", replace)
-    with pytest.raises(OSError):
-        _verify(tmp_path, monkeypatch, Checked, "--annotate")
+    code, _ = _verify(tmp_path, monkeypatch, Checked, "--annotate")
+    assert code == cli.EXIT_ERROR
+    assert "✗ The command stopped: No space left on device" in capsys.readouterr().err
     assert yaml.safe_load((tmp_path / "a.yaml").read_text()) == {"threats": THREATS}
     out = tmp_path / "out"
     assert not (out / "a.annotated.yaml").exists()
@@ -706,3 +709,55 @@ def test_the_run_settings_name_a_missing_identity_before_anything_is_contacted(t
     assert rc == cli.EXIT_OK and target.calls == []
     assert "  Identities : unavailable (no test identity); access-control findings cannot be confirmed" in (
         capsys.readouterr().out)
+
+
+def _failing(error):
+    def fail(args):
+        raise error
+    return fail
+
+
+def test_an_unexpected_error_ends_with_a_message_and_where_to_report_it(monkeypatch, capsys):
+    monkeypatch.delenv("APPSEC_VERIFIER_TRACEBACK", raising=False)
+    # The text can hold a credential or target data (VER-016), so only the type and the code location are shown.
+    monkeypatch.setattr(cli, "cmd_scope", _failing(KeyError("s3cr3t-pa55")))
+    assert cli.main(["scope", "--scope", "s.yaml"]) == cli.EXIT_ERROR
+    err = capsys.readouterr().err
+    assert "✗ The command stopped by an internal error" in err and "KeyError" in err
+    assert "in _main (cli.py:" in err and str(Path.home()) not in err
+    assert f"Report bug: possible defect in Verifier {version_string()}" in err and problem.REPORT_URL in err
+    assert "s3cr3t-pa55" not in err and "Traceback" not in err
+
+    monkeypatch.setenv("APPSEC_VERIFIER_TRACEBACK", "1")
+    monkeypatch.setattr(cli, "cmd_scope", _failing(KeyError("x\x1b[2J")))
+    assert cli.main(["scope", "--scope", "s.yaml"]) == cli.EXIT_ERROR
+    err = capsys.readouterr().err
+    assert "Traceback (most recent call last)" in err and "\x1b" not in err
+
+
+def test_an_operating_system_error_names_its_cause_and_is_not_called_a_defect(monkeypatch, capsys):
+    monkeypatch.setattr(cli, "cmd_export", _failing(OSError(28, "No space left on device", "/data/out.json")))
+    assert cli.main(["export", "--verification", "v.yaml"]) == cli.EXIT_ERROR
+    err = capsys.readouterr().err
+    assert "✗ The command stopped: No space left on device: /data/out.json" in err
+    assert "Report bug" not in err and "Traceback" not in err
+
+
+def test_a_closed_output_pipe_ends_without_a_message():
+    # `appsec-verifier --help | head -0`: the reader is gone before anything is written.
+    code = ("import os, sys; from appsec_verifier import cli; r, w = os.pipe(); os.close(r); os.dup2(w, 1); "
+            "cli.cmd_scope = lambda args: print('x' * 100000, flush=True) or 0; "
+            "sys.exit(cli.main(['scope', '--scope', 's.yaml']))")
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+    assert (done.returncode, done.stderr) == (cli.EXIT_ERROR, "")
+
+
+def test_the_report_address_leads_to_an_existing_readme_section_and_issue_form():
+    root = Path(__file__).resolve().parents[1]
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    headings = {line.lstrip("# ").lower().replace(" ", "-") for line in readme.splitlines() if line.startswith("## ")}
+    assert problem.REPORT_URL.partition("#")[2] in headings
+    form = yaml.safe_load((root / ".github/ISSUE_TEMPLATE/run-failure.yml").read_text(encoding="utf-8"))
+    assert "issues/new?template=run-failure.yml" in readme
+    required = {field["id"] for field in form["body"] if field.get("validations", {}).get("required")}
+    assert required == {"version", "command", "message", "application"}

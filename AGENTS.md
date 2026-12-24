@@ -2,7 +2,7 @@
 
 AppSec Verifier is a Python CLI that tests the findings of an AppSec Analyzer `appsec-assessment.yaml` against a running application and reports per finding whether the weakness reproduces. It is an active security test tool, so its safety controls are part of the product, not optional hardening.
 
-User-facing overview: `README.md`. User guide to commands and files: `docs/cli.md`. Detailed behaviour for maintainers and agents: `docs/specification.md`. Requirements and their VER-IDs: `requirements.md`. Internal analyses and handoffs: `docs/internal/analysis/<topic>-<YYYY-MM-DD>.md` (not packaged). Running record of findings, open problems, ideas and decisions about improving the Verifier: [docs/internal/improvement-log.md](docs/internal/improvement-log.md).
+User-facing overview: `README.md`. For contributors: `CONTRIBUTING.md`, and `SECURITY.md` for vulnerabilities. User guide to commands and files: `docs/cli.md`. Detailed behaviour for maintainers and agents: `docs/specification.md`. Requirements and their VER-IDs: `requirements.md`. Internal analyses and handoffs: `docs/internal/analysis/<topic>-<YYYY-MM-DD>.md` (not packaged). Running record of findings, open problems, ideas and decisions about improving the Verifier: [docs/internal/improvement-log.md](docs/internal/improvement-log.md).
 
 ## Setup and checks
 
@@ -68,6 +68,7 @@ Only the maintainer releases a version. Coding agents do not change `ENGINE_VERS
 | `preflight.py` | confirmation gate (VER-002) and the pre-flight checks before the first finding (VER-032) |
 | `limits.py`, `budget_prompt.py` | `RunBudget`: request, model-call, cost and time caps, raises `LimitExceeded`; in an interactive run the question for a higher cost ceiling (VER-015) |
 | `write_prompt.py` | in an interactive run the question for write requests safe mode does not send (VER-052) |
+| `problem.py` | the message for an unexpected error and the address for reporting a possible defect |
 | `term_style.py` | console colour and logo, adapted from AppSec Analyzer; colour only after `printable` |
 | `progress.py` | `RunProgress`: the run's progress grid and live status line during `verify`, as in AppSec Analyzer |
 | `run_dirs.py`, `runs.py` | without `--output`, each run's own private directory in the user data directory, and the run `--resume` continues (VER-058); the lock of a run in progress, and `runs`: list and remove runs after a yes (VER-064) |
