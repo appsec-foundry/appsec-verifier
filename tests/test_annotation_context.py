@@ -58,8 +58,8 @@ def test_counts_all_findings_once_even_when_skipped_or_outside_run(tmp_path):
     assert ann["threats"][0]["dynamic_verification"]["context"] == {"status": "none", "sources": ["verifier-derived"]}
     page = annotate_html(HTML_REPORT, ann, doc, tmp_path)
     for copy in (page, annotate_report(REPORT, ann, doc)):
-        assert "1 with variants · 1 without a variant · 2 without details" in copy
-        assert "Coverage: 2 of 4 assessment findings tested" in copy
+        assert "2 of 4 findings tested" in copy
+        assert "with variants ·" not in copy                 # the groups stand at each finding, not in the summary
         assert "Analyzer context missing · Request source: Verifier derivation" in copy
         assert "Analyzer recorded no request variant" in copy
         assert "Analyzer provided request variants · No request source recorded" in copy

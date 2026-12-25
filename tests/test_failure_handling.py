@@ -688,7 +688,7 @@ def test_annotate_writes_copies_and_leaves_the_analyzers_files_alone(tmp_path, m
     assert annotated["dynamic_verification"]["verification_report"] == str(out / "verification.yaml")
     copy = (out / "a.annotated.md").read_text()
     assert copy.index("## Dynamic verification") < copy.index("## Findings Register")
-    assert "0 findings tested" in copy and "4 not tested" in copy
+    assert "0 of 4 findings tested" in copy and "4 not tested" in copy
 
 
 def test_annotate_without_the_analyzers_report_says_so(tmp_path, monkeypatch, capsys):
