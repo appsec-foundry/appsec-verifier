@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import socket
 import ssl
 from types import SimpleNamespace
@@ -769,3 +770,29 @@ def test_verify_does_not_test_any_finding_when_the_model_test_fails(tmp_path, mo
     assert rc == cli.EXIT_BLOCKED and asked == [] and not (tmp_path / "out" / "verification.yaml").exists()
     captured = capsys.readouterr()
     assert cause in captured.out and "no finding was tested" in captured.err
+
+
+def test_a_path_too_long_for_a_row_is_cut_at_the_front_unless_the_check_failed(monkeypatch):
+    """A CI log breaks a longer row again at column 0. A failed check and a URL keep every character."""
+    from appsec_verifier.preflight import Check, render
+    from appsec_verifier.term_style import Style
+
+    monkeypatch.setenv("COLUMNS", "120")
+    path = "/home/runner/work/some-project/some-project/.work/sources/app/" + "2ce4a9b3f6" * 4
+    url = "https://app.example/" + "a/" * 60
+
+    def rows(status, message):
+        return re.sub(r"\x1b\[[0-9;]*m", "", render([Check("Source", status, message)], Style(True))).splitlines()
+
+    (row,) = rows("ok", f"{path}: readable source checkout")
+    assert len(row) <= 119 and "…/" in row
+    assert row.endswith("/sources/app/" + "2ce4a9b3f6" * 4 + ": readable source checkout")
+    long = rows("warn", f"{path}: " + "word " * 40)          # no single row: the path takes one of its own
+    assert len(long) > 2 and all(len(r) <= 119 for r in long) and "…/" in long[0]
+    windows = rows("ok", "C:\\" + "folder\\" * 20 + "app: readable source checkout")
+    assert len(windows) == 1 and windows[0].endswith("\\folder\\app: readable source checkout")
+    assert path in rows("fail", f"{path}: not a directory")[0]
+    assert url in rows("ok", f"{url} answers")[0]
+    short = "/srv/app: readable source checkout"
+    assert rows("ok", short)[0].endswith(" " + short)
+    assert path in render([Check("Source", "ok", path)])       # without colour nothing wraps

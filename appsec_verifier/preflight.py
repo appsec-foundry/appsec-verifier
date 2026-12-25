@@ -102,9 +102,25 @@ def printable(text) -> str:
     return "".join(ch for ch in str(text) if unicodedata.category(ch) not in ("Cc", "Cf"))
 
 
+def _shorten_paths(message: str, fit: int) -> str:
+    """`message` with each path wider than a row cut at the front to `…/its/last/parts`: to what leaves the whole
+    message on one row, otherwise to what fits a row of its own. A URL stays whole, and so does a path whose
+    last part alone is too wide."""
+    for word in message.split():
+        if len(word) <= fit or "://" in word:
+            continue
+        tails = ["…" + word[i:] for i, ch in enumerate(word) if ch in "/\\" and i and word[i + 1:].strip("/\\:")]
+        one_row = fit - (len(message) - len(word))
+        tail = next((t for room in (one_row, fit) for t in tails if len(t) <= room), word)
+        message = message.replace(word, tail, 1)
+    return message
+
+
 def render(checks: list[Check], st: Style | None = None) -> str:
     """One `  ✓ Label  message` row per check. On a terminal the mark takes the
-    colour of its status and a long message wraps under its own column."""
+    colour of its status and a long message wraps under its own column. A path too
+    long for a row is cut at the front, except in a failed check, whose path the
+    operator has to correct."""
     st = st or Style(False)
     indent = 2 + 2 + _LABEL_WIDTH + 1
     fit = columns() - 1 - indent if st.enabled else 0
@@ -112,6 +128,8 @@ def render(checks: list[Check], st: Style | None = None) -> str:
     for c in checks:
         mark, role = _MARKS[c.status]
         message = printable(c.message)
+        if fit > 20 and c.status != "fail":
+            message = _shorten_paths(message, fit)
         pieces = (textwrap.wrap(message, fit, break_long_words=False, break_on_hyphens=False)
                   if fit > 20 and len(message) > fit else [message])
         lines.append(f"  {st(mark, role)} {st(f'{printable(c.label):<{_LABEL_WIDTH}}', 'muted')} {pieces[0]}")

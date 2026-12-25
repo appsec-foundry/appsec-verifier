@@ -69,22 +69,24 @@ def color_enabled(stream: IO[str] | None, env: Mapping[str, str] | None = None) 
 
 
 # The widest a console line gets, as AppSec Analyzer's DEFAULT_COLUMNS: longer lines are hard to read on a wide
-# window. Also the width assumed when no terminal tells its own.
+# window.
 MAX_COLUMNS = 140
+# The width assumed when no terminal tells its own, as AppSec Analyzer's UNKNOWN_COLUMNS: a viewer of piped output,
+# such as a CI log, breaks a longer line at its own width, back at column 0.
+UNKNOWN_COLUMNS = 120
 
 
 def columns() -> int:
     """The terminal's width: ``COLUMNS``, else that of standard output or, when it is redirected, of standard
-    error. Without a terminal to ask, as behind ``docker run`` without ``-t`` with colour forced, `MAX_COLUMNS`:
-    the 80 columns assumed before left the progress grid too little room to wrap in, and the window behind is
-    seldom narrower."""
+    error. Without a terminal to ask, as behind ``docker run`` without ``-t`` with colour forced, `UNKNOWN_COLUMNS`:
+    80 columns would leave the progress grid too little room to wrap in."""
     width = shutil.get_terminal_size((0, 0)).columns
     if width <= 0:
         try:
             width = os.get_terminal_size(sys.__stderr__.fileno()).columns
         except (AttributeError, ValueError, OSError):
             width = 0
-    return width if width > 0 else MAX_COLUMNS
+    return width if width > 0 else UNKNOWN_COLUMNS
 
 
 class Style:

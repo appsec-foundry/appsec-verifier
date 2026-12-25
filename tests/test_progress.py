@@ -747,9 +747,9 @@ def test_on_a_wide_terminal_rows_wrap_at_the_analyzers_line_width(monkeypatch):
     progress.close()
 
 
-def test_with_colour_forced_and_no_terminal_to_ask_rows_wrap_at_the_analyzers_line_width(monkeypatch):
-    """`docker run` without `-t` and with FORCE_COLOR: no terminal tells its width, so rows wrap at AppSec
-    Analyzer's 140 columns under their column; with the 80 assumed before they ran unwrapped past the window."""
+def test_with_colour_forced_and_no_terminal_to_ask_rows_wrap_at_120_columns(monkeypatch):
+    """`docker run` without `-t` and with FORCE_COLOR: no terminal tells its width, so rows wrap at the 120
+    columns AppSec Analyzer assumes, under their column, so that a CI log does not break them again."""
     def no_terminal(fd):
         raise OSError(25, "not a terminal")
 
@@ -762,7 +762,7 @@ def test_with_colour_forced_and_no_terminal_to_ask_rows_wrap_at_the_analyzers_li
     progress.finished(_plan(), ProbeResult(verdict="inconclusive", rationale="word " * 60))
     rows = [SGR.sub("", row) for row in _rows(out)]
     why = [row for row in rows if "word" in row]
-    assert len(why) > 1 and all(len(row) <= RunProgress.MAX_COLUMNS - 1 for row in rows)
+    assert len(why) > 1 and all(len(row) <= 119 for row in rows)
     assert max(len(row) for row in why) > 100
     assert len({len(row) - len(row.lstrip()) for row in why}) == 1      # under one column
 
@@ -782,9 +782,37 @@ def test_where_the_detail_column_is_too_narrow_an_entry_continues_under_the_time
     step = next(n for n, row in enumerate(rows) if row.split()[3:4] == ["·"])
     assert "word" not in rows[step]         # the grid columns on a row of their own
     assert rows[step + 1].startswith(" " * 10 + "step 1 · word")
-    assert all(row.startswith(" " * 19) for row in rows[step + 2:])        # further rows under the text
+    assert all(row.startswith(" " * 19) for row in rows[step + 2:-1])      # further rows under the text
+    assert rows[-1] == " " * 10 + "GET /a → 200"        # the request under the FINDING column
     words = " ".join(row.strip() for row in rows[step + 1:]).split()
     assert set(words) <= {"step", "1", "·", "word", "word…", "GET", "/a", "→", "200"}     # split at spaces only
+
+
+def test_reasoning_and_a_refusal_stand_under_the_finding_column_at_the_width_of_a_ci_log(monkeypatch):
+    """The DETAIL column leaves some 40 characters at 120 columns; the long texts of a step use the whole row."""
+    def no_terminal(fd):
+        raise OSError(25, "not a terminal")
+
+    monkeypatch.delenv("COLUMNS", raising=False)
+    monkeypatch.setattr(os, "get_terminal_size", no_terminal)
+    out = io.StringIO()
+    progress = RunProgress(out, clock=Clock(), env={"FORCE_COLOR": "1"})
+    progress.reasoning = True
+    progress.begin([_plan()])
+    progress.finding(_plan())
+    reasoning = "word " * 40 + "end"
+    progress.step({"step": 1, "tool": "http_request", "args": {"path": "/a"}, "note": "Post a review",
+                   "result": {"error": "no matching route", "error_kind": "refused"}, "reasoning": reasoning})
+    progress.step({"step": 2, "refused": "not allowed", "proposal": "GET /b", "reasoning": reasoning})
+    rows = [SGR.sub("", row) for row in _rows(out)]
+    first, second = (next(i for i, row in enumerate(rows) if f"step {n} · " in row) for n in (1, 2))
+    assert rows[first].endswith("step 1 · Post a review → failed")
+    assert rows[first + 1] == " " * 10 + "GET /a → error: no matching route"
+    assert rows[second + 1] == " " * 10 + "attempted: GET /b"
+    for start, end in ((first + 2, second), (second + 2, len(rows))):
+        why = rows[start:end]
+        assert why[0].startswith(" " * 10 + "why: word") and why[-1].endswith("end") and len(why) == 2
+        assert all(row.startswith(" " * 10) and row[10] != " " and len(row) <= 119 for row in why)
 
 
 def test_a_changed_rating_follows_the_verdict_and_an_unchanged_one_is_not_shown(monkeypatch):
@@ -921,8 +949,9 @@ def test_with_costs_shown_entries_give_the_running_total_and_the_status_line_the
     progress.close()
 
 
-def test_on_a_terminal_findings_are_set_apart_and_the_tested_request_stands_under_the_note(monkeypatch):
-    """A step's note comes first; the request it tested wraps on grey rows under it, the run's spend highlighted."""
+def test_on_a_terminal_findings_are_set_apart_and_the_tested_request_stands_under_the_finding(monkeypatch):
+    """A step's note comes first; the request it tested wraps on grey rows under the FINDING
+    column, where it has more room than under the note, the run's spend highlighted."""
     monkeypatch.setenv("COLUMNS", "120")
     out, spent = Tty(), [0.0]
     progress = RunProgress(out, clock=Clock(), env={}, spent=lambda: spent[0], cost_limit=10.0)
@@ -939,16 +968,16 @@ def test_on_a_terminal_findings_are_set_apart_and_the_tested_request_stands_unde
     rows = [SGR.sub("", row) for row in _rows(out)]
     column = next(row for row in rows if " start " in row).index("Basket")     # where the detail column starts
     note = next(i for i, row in enumerate(rows) if row.endswith("step 1 · boolean injection"))
-    hang = column + len("step 1 · ")
+    hang = rows[note].index("1/2 T-1")
     done = next(i for i, row in enumerate(rows) if " done " in row)
     tested = rows[note + 1:done]
     assert len(tested) == 2                                                 # the long request wraps
-    assert all(row.startswith(" " * hang) and not row[hang].isspace() for row in tested)   # under the note
+    assert all(row.startswith(" " * hang) and not row[hang].isspace() for row in tested)
     assert tested[0][hang:].startswith("GET /rest/products/search?q=x'))")
     assert all(len(row) <= 119 for row in rows)
-    assert tested[-1].endswith("→ 500 · 942 B · run $0.04")
-    assert _rows(out)[note + 1].strip() == st(tested[0].strip(), "muted")   # each piece of the request grey
-    assert st(tested[1][hang:].split(" → ")[0], "muted") in _rows(out)[note + 2]
+    assert " ".join(row.strip() for row in tested).endswith("→ 500 · 942 B · run $0.04")
+    grey = [st(piece, "muted") for piece in tested[0].strip().split(" → ")]                # request and status
+    assert _rows(out)[note + 1].strip().startswith(grey[0]) and tested[1].strip() == "run $0.04"
     assert st("$0.04", "accent") in out.getvalue()
     blank = rows.index("", done)                                            # a blank line before the next finding
     assert " 2/2 T-2  start " in rows[blank + 1]
