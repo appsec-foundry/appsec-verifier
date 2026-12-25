@@ -28,11 +28,26 @@ def _evidence_spots(holder: dict) -> list[str]:
     return [s for e in (evidence if isinstance(evidence, list) else [evidence]) if (s := _spot(e))]
 
 
+def _place(variant: dict, spots, primary: str | None) -> str | None:
+    named = _evidence_spots(variant)
+    files = [s.rsplit(":", 1)[0] for s in named]
+    return next((s for s in named if s in spots),
+                next((s for f in files for s in spots if s.rsplit(":", 1)[0] == f), None if named else primary))
+
+
+def elsewhere(variants: list[dict], spots) -> list[dict]:
+    """The declared variants whose evidence names code, but none of the grouped finding's locations or their files.
+    Their request tests another place, such as one the Analyzer reports as a finding of its own, so a proof of it
+    says nothing about a location of this finding."""
+    return [v for v in variants if _place(v, spots, "primary") is None]
+
+
 def split(threat: dict) -> list[tuple[str, dict]]:
     """`file:line` and the finding narrowed to it, for each location of a finding that groups several; empty for a
     finding with one. Entries at one line are one location. A request variant goes to the location its evidence
-    names, else to the one in the same file, else to the primary location. Another location gets neither the finding's
-    scenario nor its routes: a request they name belongs to the primary location."""
+    names, else to the one in the same file; one that names no code belongs to the primary location, and one that
+    names other code only to none (`elsewhere`). Another location gets neither the finding's scenario nor its routes:
+    a request they name belongs to the primary location."""
     spots: dict[str, list[dict]] = {}
     for instance in threat.get("instances") or []:
         if spot := _spot(instance):
@@ -43,11 +58,8 @@ def split(threat: dict) -> list[tuple[str, dict]]:
     context = threat.get("verification_context")
     variants: dict[str, list[dict]] = {}
     for variant in (context or {}).get("variants", []):
-        named = _evidence_spots(variant)
-        files = [s.rsplit(":", 1)[0] for s in named]
-        spot = next((s for s in named if s in spots),
-                    next((s for f in files for s in spots if s.rsplit(":", 1)[0] == f), primary))
-        variants.setdefault(spot, []).append(variant)
+        if spot := _place(variant, spots, primary):
+            variants.setdefault(spot, []).append(variant)
     routed = any(i.get("route_ids") for rows in spots.values() for i in rows)
     out = []
     for spot, rows in spots.items():
