@@ -10,7 +10,7 @@ from collections import Counter
 from typing import NamedTuple
 
 from ..locations import located, location_results, tested_text
-from ..static_evidence import IN_CODE, contradiction, with_static_evidence
+from ..static_evidence import IN_CODE, WEAKNESS_IN_CODE, contradiction, with_static_evidence
 from .annotation_context import annotation_context
 from .effort import short_reason
 from .poc import TARGET_DATA_NOTE
@@ -192,6 +192,7 @@ def _outcomes(tested: list[dict]) -> list[tuple[str, str]]:
     lines = [(len(verified), "verified", _verified_note(verified)),
              (sum(negative.values()), "not verified", f": {reasons}"),
              (counts[IN_CODE], "confirmed in code", ", no runtime result"),
+             (counts[WEAKNESS_IN_CODE], "weakness only", ", no runtime result"),
              (counts[SUPPORTING], "undecided with supporting evidence", ""),
              (counts["inconclusive"], "undecided", "")]
     return [(f"{n} {label}", note) for n, label, note in lines if n]

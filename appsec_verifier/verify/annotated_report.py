@@ -37,7 +37,15 @@ from pathlib import Path
 from urllib.parse import unquote
 
 from ..locations import part
-from ..static_evidence import ATTRIBUTION, IN_CODE, NO_RESULT, no_runtime_result
+from ..static_evidence import (
+    ATTRIBUTION,
+    CODE_STANDS,
+    IN_CODE,
+    NO_RESULT,
+    WEAKNESS_IN_CODE,
+    WEAKNESS_LABEL,
+    code_no_result,
+)
 from ..static_evidence import LABEL as IN_CODE_LABEL
 from .annotation_view import context_note, findings, image_note, rating_change, summary
 from .poc import TARGET_DATA_NOTE
@@ -307,9 +315,14 @@ def _cell(value) -> str:
     return _md_text(value).replace("|", "\\|") or "–"
 
 
+def _code_label(verdict: str) -> str:
+    """The name of the code result that leads when the runtime test gave no result (VER-081)."""
+    return IN_CODE_LABEL if verdict == IN_CODE else WEAKNESS_LABEL
+
+
 def _label(block: dict, *, compact: bool = False) -> str:
     """The result's name; `compact` names the runtime test alone, beside the static statement."""
-    if compact and block["verdict"] == IN_CODE:
+    if compact and block["verdict"] in CODE_STANDS:
         return NO_RESULT
     if block.get("unsupported"):
         return "unsupported or incomplete"
@@ -328,7 +341,7 @@ def _label(block: dict, *, compact: bool = False) -> str:
 
 def _verdict(block: dict) -> str:
     label = _label(block)
-    if block["verdict"] == IN_CODE:         # VER-081: confidence and review concern the runtime test, not the code
+    if block["verdict"] in CODE_STANDS:     # VER-081: confidence and review concern the runtime test, not the code
         return label
     result = f"{label} ({block['confidence']})" if block.get("confidence") and block.get("tested", True) else label
     return " · ".join([result, *block.get("review_flags", [])])
@@ -378,8 +391,8 @@ def _no_result(block: dict) -> str:
 def _mark(t: dict) -> str:
     """Keep runtime conclusions and changed severity next to the original heading."""
     block = t["dynamic_verification"]
-    if block["verdict"] == IN_CODE:
-        return (f"**{IN_CODE_LABEL.capitalize()}** ({ATTRIBUTION})\n\n{_md_text(_no_result(block))} · "
+    if block["verdict"] in CODE_STANDS:
+        return (f"**{_code_label(block['verdict']).capitalize()}** ({ATTRIBUTION})\n\n{_md_text(_no_result(block))} · "
                 f"{image_note(block)} · [details below](#{_section_id(t)})\n\n"
                 f"{context_note(block)}\n\n**Static assessment**")
     badge = _RESULT_BADGE.get(block["verdict"], "▫")
@@ -403,14 +416,14 @@ def _section(t: dict, results: dict, *, head: bool = True) -> list[str]:
     out = [f'<a id="{_section_id(t)}"></a>', "##### Dynamic verification", ""] if head else []
     at = block.get("verified_at")
     when = f"tested {_md_text(_when(at))}" if at else "no single test time"
-    if block["verdict"] == IN_CODE:
+    if block["verdict"] in CODE_STANDS:
         said = _md_text(_no_result(block))
     else:
         said = f"**Verdict:** {square}{_md_text(_verdict(block))}"
     out += [f"{said} · {when} "
             f"by AppSec Verifier {_md_text(block.get('verifier_version'))}",
             "", "**Rating after verification:** unchanged, a test without a result does not change it."
-            if block["verdict"] == IN_CODE else _rating_line(block["rating"])]
+            if block["verdict"] in CODE_STANDS else _rating_line(block["rating"])]
     if block["contradiction"]:
         out += ["", f"**Contradiction:** {block['contradiction']}"]
     if block.get("coverage") == "partial":
@@ -430,10 +443,10 @@ def _section(t: dict, results: dict, *, head: bool = True) -> list[str]:
     for r in rows:
         ref = r["result_id"]
         if block.get("variants"):
-            result = NO_RESULT if no_runtime_result(r) else _verdict(r)
+            result = NO_RESULT if code_no_result(r) else _verdict(r)
             details += ["", f"**{'Location' if r['finding_ref'].get('location') else 'Variant'} "
                             f"{_md_text(part(r['finding_ref']))}:** {result}"]
-        if no_runtime_result(r):
+        if code_no_result(r):
             details += ["", f"**Saved runtime verdict:** `inconclusive`, {_md_text(r.get('confidence'))} confidence"]
         out += _supporting_lines(r)
         if r.get("retained"):
@@ -495,7 +508,7 @@ def _summary(annotated: dict, doc: dict, tested: list[dict], placed: set, entrie
         verdict = f"[{_RESULT_BADGE.get(block['verdict'], '')} {_cell(_verdict(block))}](#{_section_id(t)})"
         if block["contradiction"]:
             verdict += " · " + _CONTRADICTS
-        if block["verdict"] == IN_CODE:
+        if block["verdict"] in CODE_STANDS:
             verdict += " · " + _md_text(_no_result(block))
         elif block["reason"]:
             verdict += " · " + _md_text(block["reason"])
@@ -531,12 +544,14 @@ letter-spacing:.04em;text-transform:uppercase;white-space:nowrap;vertical-align:
 .ver-badge.is-verified{background:#cf222e}
 .ver-badge.is-supporting{background:#ff983d;color:#1a1a1a}
 .ver-badge.is-in-code{background:#0969da}
+.ver-badge.is-weakness{background:#6e7781}
 .ver-badge.is-undecided{background:#d4a72c;color:#1a1a1a}
 .ver-box,.ver-summary{border:1px solid #d0d7de;border-left:5px solid #6e7781;border-radius:6px;
 background:#f6f8fa;padding:2px 14px 8px;margin:12px 0 16px}
 .ver-box.is-verified{border-left-color:#cf222e;background:#fff8f8}
 .ver-box.is-supporting{border-left-color:#ed7917;background:#fff5e8}
 .ver-box.is-in-code{border-left-color:#0969da}
+.ver-box.is-weakness{border-left-color:#6e7781}
 .ver-box.is-undecided{border-left-color:#d4a72c;background:#fffbeb}
 .ver-summary{border-left-color:#0969da}
 .ver-head{margin:8px 0}
@@ -572,6 +587,7 @@ border-radius:.5rem;padding:.4rem .8rem .65rem;min-width:0}
 .ver-summary:has(#ver-negative:checked) .ver-grid tbody tr:not(.ver-negative),
 .ver-summary:has(#ver-supporting:checked) .ver-grid tbody tr:not(.is-supporting),
 .ver-summary:has(#ver-in-code:checked) .ver-grid tbody tr:not(.is-in-code),
+.ver-summary:has(#ver-weakness:checked) .ver-grid tbody tr:not(.is-weakness),
 .ver-summary:has(#ver-open:checked) .ver-grid tbody tr:not(.is-undecided),
 .ver-summary:has(#ver-skipped:checked) .ver-grid tbody tr.ver-tested,
 .ver-summary:has(#ver-unsupported:checked) .ver-grid tbody tr:not(.ver-unsupported),
@@ -747,14 +763,16 @@ def _kind(verdict: str) -> str:
     """The colour of a result, by what it asks of the reader, as in verification.md (VER-013)."""
     if verdict in (SUPPORTING, IN_CODE):
         return "is-supporting" if verdict == SUPPORTING else "is-in-code"
+    if verdict == WEAKNESS_IN_CODE:
+        return "is-weakness"
     return ("is-verified" if verdict in VERIFIED_VERDICTS else "is-undecided" if verdict == "inconclusive"
             else "is-not-verified")
 
 
 def _html_badge(block: dict) -> str:
     verdict = block["verdict"]
-    if verdict == IN_CODE:
-        return f'<span class="ver-badge {_kind(verdict)}">{IN_CODE_LABEL}</span>'
+    if verdict in CODE_STANDS:
+        return f'<span class="ver-badge {_kind(verdict)}">{_code_label(verdict)}</span>'
     label = _label(block, compact=True)
     text = " · ".join([label, *block.get("review_flags", [])])
     return f'<span class="ver-badge {_kind(verdict)}">Runtime · {html.escape(text)}</span>'
@@ -763,7 +781,7 @@ def _html_badge(block: dict) -> str:
 def _html_mark(t: dict) -> str:
     block = t["dynamic_verification"]
     parts = [_html_badge(block)]
-    if block["verdict"] == IN_CODE:
+    if block["verdict"] in CODE_STANDS:
         parts = [f"{parts[0]} {ATTRIBUTION}</p>\n<p class=\"ver-mark\">{html.escape(_no_result(block))}"]
     elif block["tested"] and block.get("confidence"):
         parts[0] += f" {html.escape(_one_line(block['confidence']))} confidence"
@@ -771,7 +789,7 @@ def _html_mark(t: dict) -> str:
         parts.append(f'<strong class="ver-rating">{html.escape(change)}</strong>')
     if block["contradiction"]:
         parts.append(f"<strong>{_CONTRADICTS}</strong>")
-    if block["reason"] and not block["unsupported"] and block["verdict"] != IN_CODE:
+    if block["reason"] and not block["unsupported"] and block["verdict"] not in CODE_STANDS:
         parts.append(html.escape(block["reason"]))
     if block["tested"]:
         parts.extend([image_note(block), f'<a href="#{_section_id(t)}">Runtime details</a>'])
@@ -786,7 +804,7 @@ def _html_section(t: dict, results: dict, out_dir: Path) -> str:
             f"{_md_html(_section(t, results, head=False), out_dir, portable=True)}\n</div>")
 
 
-def _filters(has_tests: bool, in_code: bool = False) -> str:
+def _filters(has_tests: bool, in_code: bool = False, weakness: bool = False) -> str:
     """Native controls filter only the summary. No new scripts or policy changes (VER-038)."""
     def radios(group: str, options: dict, selected: str) -> str:
         items = []
@@ -797,6 +815,7 @@ def _filters(has_tests: bool, in_code: bool = False) -> str:
 
     results = radios("result", {"tested": "Tested", "all": "All", "verified": "Verified",
                                 **({"in-code": "Confirmed in code"} if in_code else {}),
+                                **({"weakness": "Weakness only"} if weakness else {}),
                                 "partial": "Partial coverage", "negative": "Not verified",
                                 "supporting": "Supporting evidence", "open": "Undecided",
                                 "skipped": "Untested", "unsupported": "Unsupported or incomplete"},
@@ -827,7 +846,7 @@ def _html_row(t: dict, placed: set) -> str:
         if verdict in ("not-reproducible", "blocked-by-control"):
             classes.append("ver-negative")
         badge = f'<a href="#{_section_id(t)}">{badge}</a>'
-        if block.get("confidence") and verdict != IN_CODE:
+        if block.get("confidence") and verdict not in CODE_STANDS:
             badge += " · " + html.escape(_one_line(block["confidence"])) + " confidence"
         after = html.escape(_one_line(rating["after_verification"]["severity"])) or "—"
         if rating["changed"]:
@@ -839,7 +858,7 @@ def _html_row(t: dict, placed: set) -> str:
             classes.append("ver-partial")
     if block["unsupported"]:
         classes.append("ver-unsupported")
-    elif verdict == IN_CODE:
+    elif verdict in CODE_STANDS:
         badge += "<br>" + html.escape(_no_result(block))
     elif block["reason"]:
         badge += "<br>" + html.escape(block["reason"])
@@ -868,7 +887,8 @@ def _html_summary(annotated: dict, doc: dict, tested: list[dict], placed: set, e
             f"<p>{e(text.limits)}</p>",
             f"<p><em>{e(_generator(annotated.get('dynamic_verification') or {}))}</em></p>"]
     if entries:
-        out += [_filters(bool(tested), any(t["dynamic_verification"]["verdict"] == IN_CODE for t in tested)),
+        out += [_filters(bool(tested), any(t["dynamic_verification"]["verdict"] == IN_CODE for t in tested),
+                         any(t["dynamic_verification"]["verdict"] == WEAKNESS_IN_CODE for t in tested)),
                 '<div class="ver-grid"><table class="stack">',
                 "<thead><tr><th>Finding</th><th>Result</th><th>Severity (Analyzer)</th>"
                 "<th>After verification</th></tr></thead>", "<tbody>",

@@ -45,7 +45,16 @@ from .preflight import (
 from .problem import report_hint, unexpected_error
 from .progress import RunProgress, duration, short_model, spent_text
 from .scope import ScopeGuard
-from .static_evidence import IN_CODE, NO_RESULT, no_runtime_result, note_static_evidence
+from .static_evidence import (
+    CODE_STANDS,
+    IN_CODE,
+    NO_RESULT,
+    WEAKNESS_IN_CODE,
+    WEAKNESS_LABEL,
+    code_no_result,
+    no_runtime_result,
+    note_static_evidence,
+)
 from .static_evidence import LABEL as IN_CODE_LABEL
 from .term_style import Style, columns, logo
 from .verify import build_annotations, run_verification, write_reports
@@ -2300,6 +2309,9 @@ def _verify_settings(st, assessment, target, scope, sel, limits, safe, read_only
         legend.insert(1, ("undecided · supporting evidence: review the comparison", "high"))
     if any(p.status == "dynamic" and p.confirmed_in_code for p in sel):      # VER-081
         legend.insert(1, ("confirmed in code: shown by the static analysis, no result at runtime", "bold"))
+    if any(p.status == "dynamic" and p.weakness_in_code for p in sel):       # VER-081
+        legend.insert(1, ("weakness only in code: a weakness in the static analysis, exploitability open, "
+                          "no result at runtime", "muted"))
     rows.append(("Results", legend))
     return [*([] if guided else _title(st, "verify")), *_facts(st, rows)]
 
@@ -2308,16 +2320,16 @@ def _verify_settings(st, assessment, target, scope, sel, limits, safe, read_only
 # without exploit (VER-066), grey one the tested requests did not verify, yellow when the run could not decide.
 _VERDICT_MARK = {"confirmed": ("●", "critical", "bold"), "shown-without-exploit": ("◐", "critical"),
                  "not-reproducible": ("○", "muted"), "blocked-by-control": ("⊘", "muted"),
-                 IN_CODE: ("◆", "bold"), SUPPORTING: ("?", "high"), "inconclusive": ("?", "warn"),
-                 "not-attempted": ("·", "muted")}
+                 IN_CODE: ("◆", "bold"), WEAKNESS_IN_CODE: ("◇", "muted"), SUPPORTING: ("?", "high"),
+                 "inconclusive": ("?", "warn"), "not-attempted": ("·", "muted")}
 # The colours explained before the first finding (VER-013), each in its own.
 _RESULT_LEGEND = [("verified: a weakness to fix", "critical"),
                   ("undecided: check again", "warn"),
                   ("not verified: not shown by the tests, may still exist", "muted")]
 
 
-_VERDICT_ORDER = ("confirmed", "shown-without-exploit", IN_CODE, SUPPORTING, "not-reproducible", "blocked-by-control",
-                  "inconclusive", "not-attempted")
+_VERDICT_ORDER = ("confirmed", "shown-without-exploit", IN_CODE, WEAKNESS_IN_CODE, SUPPORTING, "not-reproducible",
+                  "blocked-by-control", "inconclusive", "not-attempted")
 
 
 def _compact_results(st: Style, results, severity, need) -> list[str]:
@@ -2369,7 +2381,7 @@ def _compact_results(st: Style, results, severity, need) -> list[str]:
             title = re.sub(r" — \S+:\d+(?::\d+)?$", "", title)
             counts = Counter(r["verdict"] for r in group)
             details = []
-            names = {**_VERDICT_LABEL, **({"inconclusive": NO_RESULT} if any(map(no_runtime_result, group)) else {})}
+            names = {**_VERDICT_LABEL, **({"inconclusive": NO_RESULT} if any(map(code_no_result, group)) else {})}
             if located(group):      # VER-082: confirmed locations by name, below with the others' result
                 details.append(tested_text(group))
             elif len(counts) > 1:
@@ -2382,7 +2394,7 @@ def _compact_results(st: Style, results, severity, need) -> list[str]:
                 reasons = {}        # why another location is undecided is no reason of the confirmed one
             if verdict == SUPPORTING:
                 reasons.pop("No conclusive proof", None)
-            if verdict == IN_CODE:          # VER-081: a plain note after what the code shows
+            if verdict in CODE_STANDS:      # VER-081: a plain note after what the code shows
                 details.append("runtime test: " + ", ".join([NO_RESULT, *reasons]))
             elif reasons:
                 details.append(", ".join(reasons))
@@ -2475,6 +2487,8 @@ def _results(st: Style, doc, plans, blocked: dict[str, tuple[str, str]], *, full
             return f"needs {_NEEDS[need(r)][0]}"
         if no_runtime_result(r):        # VER-081: the runtime test's confidence is not that of the static analysis
             return IN_CODE_LABEL
+        if code_no_result(r):           # VER-081: weakness only, exploitability open
+            return WEAKNESS_LABEL
         return _VERDICT_LABEL[_display_group([r])] + (f" ({printable(r['confidence'])})" if r.get("confidence") else "")
 
     further: dict[str, list[dict]] = {}
@@ -2532,7 +2546,7 @@ def _results(st: Style, doc, plans, blocked: dict[str, tuple[str, str]], *, full
             reason = " ".join(printable(why or not_verified_text(r) or rationale).split())     # VER-013
         if _has_support(r):
             reason = explanation(r["supporting_evidence"]) + " " + reason
-        if no_runtime_result(r):
+        if code_no_result(r):
             reason = f"Runtime test: {NO_RESULT}. {reason}".rstrip()
         if fr.get("location"):
             reason = f"{printable(part(fr))}: {reason}"
@@ -2543,7 +2557,7 @@ def _results(st: Style, doc, plans, blocked: dict[str, tuple[str, str]], *, full
         for other in further.pop(fr.get("id"), []):
             why = why_not_confirmed(other, variant_of(other, declared.get(fr.get("id"))))
             said = f"{printable(part(other['finding_ref']) or 'another variant')}: "
-            said += NO_RESULT if no_runtime_result(other) else result(other)
+            said += NO_RESULT if code_no_result(other) else result(other)
             if _has_support(other):
                 said += " · " + explanation(other["supporting_evidence"])
             said = " ".join(f"{said} · {printable(why)}".split()) if why else said

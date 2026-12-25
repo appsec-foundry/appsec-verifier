@@ -15,7 +15,13 @@ from appsec_verifier import cli
 from appsec_verifier.loader import classify, load_verifiable_cwes
 from appsec_verifier.progress import RunProgress
 from appsec_verifier.runs import _read
-from appsec_verifier.static_evidence import IN_CODE, confirmed_in_code, note_static_evidence
+from appsec_verifier.static_evidence import (
+    IN_CODE,
+    WEAKNESS_IN_CODE,
+    confirmed_in_code,
+    note_static_evidence,
+    weakness_in_code,
+)
 from appsec_verifier.term_style import Style
 from appsec_verifier.verify.analysis import analyze
 from appsec_verifier.verify.annotated_report import annotate_html, annotate_report
@@ -34,6 +40,7 @@ from appsec_verifier.verify.runner import _result_entry
 from appsec_verifier.verify.supporting import OBSERVED
 
 CONFIRMED = {"evidence_tier": "confirmed-exploitable", "evidence_basis": "llm-verified", "evidence_check": "verified"}
+WEAKNESS = {"evidence_tier": "insecure-practice", "evidence_basis": "llm-verified", "evidence_check": "verified"}
 SUPPORT = {"kind": "cross-account-read", "steps": [2, 3, 4, 5]}
 
 
@@ -228,3 +235,109 @@ def test_a_later_assessment_that_withdraws_the_confirmation_wins():
     _, doc = _run(_threat(**CONFIRMED))
     assert "🟨 1 undecided" in to_markdown(doc, {"threats": [_threat()]})
     assert "🟦 1 confirmed in code" in to_markdown(doc)      # without the assessment the saved row speaks
+
+
+@pytest.mark.parametrize(("fields", "said"), [
+    (WEAKNESS, True),
+    ({"evidence_tier": "insecure-practice", "evidence_check": "verified"}, True),            # before evidence_basis
+    ({**WEAKNESS, "evidence_basis": "verified-prior"}, True),
+    ({**WEAKNESS, "evidence_basis": "ambiguous"}, False),
+    ({"evidence_tier": "insecure-practice"}, False),                                         # evidence not established
+    (CONFIRMED, False),                                                                      # confirmed, not weakness
+    ({**WEAKNESS, "evidence_tier": "confirmed-exploitable"}, False),
+    ({**WEAKNESS, "evidence_review_contradicted": {"reason": "guarded"}}, False),
+    ({**WEAKNESS, "source": "deployment-check"}, False),
+    ({**WEAKNESS, "source": "dependency-check"}, False),
+    ({}, False),
+])
+def test_only_an_established_weakness_tier_counts(fields, said):
+    assert weakness_in_code(_threat(**fields)) is said
+
+
+def test_confirmed_and_weakness_are_disjoint():
+    assert confirmed_in_code(_threat(**CONFIRMED)) and not weakness_in_code(_threat(**CONFIRMED))
+    assert weakness_in_code(_threat(**WEAKNESS)) and not confirmed_in_code(_threat(**WEAKNESS))
+
+
+def test_weakness_reports_lead_with_the_code_and_keep_exploitability_open(tmp_path):
+    threat = _threat(**WEAKNESS)
+    _, doc = _run(threat)
+    assert _display_group(doc["results"]) == WEAKNESS_IN_CODE
+    saved = deepcopy(doc)
+    reports = _reports([threat], doc, tmp_path)
+    for name, report in reports.items():
+        assert "weakness only" in report.lower() and "AppSec Analyzer, static analysis" in report, name
+        assert "Runtime test: no result" in report and "ime limit" in report, name
+        assert "confirmed in code" not in report.lower(), name
+    body = reports["md"].split("⚪ weakness only in the static")[0]      # the legend explains every colour
+    assert "⚪ 1 weakness only" in body and "🟨" not in body
+    assert "🟨" not in reports["annotated md"] and "undecided" not in reports["annotated md"].lower()
+    assert 'class="ver-badge is-undecided' not in reports["annotated html"]
+    assert 'id="ver-weakness"' in reports["annotated html"]
+    entry = reports["md"].split("## Tested findings")[1]
+    assert "**Saved runtime verdict:** `inconclusive`, low confidence" in entry     # exploitability stays open
+    assert doc == saved
+
+
+def test_the_category_table_counts_weakness_apart():
+    threats = [_threat(1, **WEAKNESS), _threat(2), _threat(3, **CONFIRMED)]
+    _, doc = _run(threats[0])
+    doc["results"] += [_run(threats[1])[1]["results"][0], _run(threats[2])[1]["results"][0]]
+    md = to_markdown(doc, {"threats": threats})
+    assert "| Confirmed in code | Weakness only |" in md
+    assert "🟦 1 confirmed in code · ⚪ 1 weakness only · 🟨 1 undecided" in md
+
+
+def test_the_weakness_console_shows_a_plain_note_without_the_colour_of_undecided_findings(tmp_path):
+    threat = _threat(**WEAKNESS)
+    _, doc = _run(threat)
+    st = Style(True, truecolor=True)
+    warn = st("x", "warn").split("x")[0].removeprefix("\033[").removesuffix("m")
+    text = "\n".join(cli._results(st, doc, [SimpleNamespace(id="T-001", severity="high")], {}))
+    text += "\n".join(cli._verify_summary(st, doc, {k: tmp_path / k for k in ("html", "md", "yaml", "evidence")}, []))
+    assert "weakness only" in text.lower() and "untime test: no result" in text
+    assert "undecided" not in text.lower() and warn not in text
+
+
+def test_weakness_progress_names_the_code_first():
+    threat = _threat(**WEAKNESS)
+    plan, doc = _run(threat)
+    result = ProbeResult(verdict="inconclusive", confidence="low", rationale="Unclear.", limits_hit="time")
+    out = io.StringIO()
+    progress = RunProgress(out, env={}, live=False, detail="verbose")
+    progress.begin([plan])
+    progress.finding(plan)
+    progress.agent_finished(plan, result)
+    progress.finished(plan, result)
+    progress.finding_result(plan, doc["results"], {"changed": False})
+    text = " ".join(out.getvalue().split())
+    assert "◇ weakness only" in text and "untime test: no result" in text
+    assert "undecided" not in text and "confidence low" not in text
+
+
+def test_weakness_run_list_analysis_and_effort(tmp_path):
+    threat = _threat(**WEAKNESS)
+    _, doc = _run(threat)
+    merged = note_static_evidence(doc, {"threats": [threat]})
+    assert merged["meta"]["summary"]["weakness_in_code"] == 1
+    path = tmp_path / "verification.yaml"
+    path.write_text(yaml.safe_dump(merged))
+    verdicts = _read("p", tmp_path).verdicts
+    assert "1 weakness only in code" in verdicts and "undecided" not in verdicts
+    assert "Weakness only in code  1 of 1 inconclusive" in analyze(tmp_path)
+    effort = dict(RunEffort().lines({**merged, "results": [{**r, "retained": False} for r in merged["results"]]},
+                                    show_costs=False))
+    assert effort["Weakness only in code, no runtime result"].startswith("1 ")
+
+
+def test_weakness_verdict_rating_and_export_do_not_depend_on_it():
+    plain, marked = _threat(), _threat(**WEAKNESS)
+    docs = [_run(threat)[1] for threat in (plain, marked)]
+    for doc in docs:
+        doc["meta"]["generated"] = "2026-12-22T12:00:00Z"
+    row, same = docs[1]["results"][0], docs[0]["results"][0]
+    assert row.pop("weakness_in_code") is True and row == same
+    row["weakness_in_code"] = True
+    blocks = [annotate_assessment({"threats": [t]}, d, verification_report="v.yaml")["threats"][0][
+        "dynamic_verification"] for t, d in zip((plain, marked), docs, strict=True)]
+    assert blocks[0] == blocks[1] and blocks[1]["verdict"] == "inconclusive"
