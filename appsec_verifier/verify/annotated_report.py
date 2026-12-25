@@ -40,13 +40,12 @@ from ..locations import part
 from ..static_evidence import (
     ATTRIBUTION,
     CODE_STANDS,
+    CONTRADICTED_IN_CODE,
     IN_CODE,
     NO_RESULT,
     WEAKNESS_IN_CODE,
-    WEAKNESS_LABEL,
     code_no_result,
 )
-from ..static_evidence import LABEL as IN_CODE_LABEL
 from .annotation_view import context_note, findings, image_note, rating_change, summary
 from .poc import TARGET_DATA_NOTE
 from .report import (
@@ -317,7 +316,7 @@ def _cell(value) -> str:
 
 def _code_label(verdict: str) -> str:
     """The name of the code result that leads when the runtime test gave no result (VER-081)."""
-    return IN_CODE_LABEL if verdict == IN_CODE else WEAKNESS_LABEL
+    return _VERDICT_LABEL[verdict]
 
 
 def _label(block: dict, *, compact: bool = False) -> str:
@@ -385,7 +384,8 @@ def _section_id(t: dict) -> str:
 def _no_result(block: dict) -> str:
     """VER-081. The runtime test's plain note on a finding the static analysis confirmed."""
     note = "Runtime test: " + NO_RESULT + (f" ({block['reason']})" if block["reason"] else "")
-    return " · ".join([note, *block.get("review_flags", [])])
+    said = [f"Code review: {block['review_reason']}"] if block.get("review_reason") else []
+    return " · ".join([*said, note, *block.get("review_flags", [])])
 
 
 def _mark(t: dict) -> str:
@@ -546,6 +546,7 @@ letter-spacing:.04em;text-transform:uppercase;white-space:nowrap;vertical-align:
 .ver-badge.is-supporting{background:#ff983d;color:#1a1a1a}
 .ver-badge.is-in-code{background:#0969da}
 .ver-badge.is-weakness{background:#6e7781}
+.ver-badge.is-contradicted{background:#8250df}
 .ver-badge.is-undecided{background:#d4a72c;color:#1a1a1a}
 .ver-box,.ver-summary{border:1px solid #d0d7de;border-left:5px solid #6e7781;border-radius:6px;
 background:#f6f8fa;padding:2px 14px 8px;margin:12px 0 16px}
@@ -553,6 +554,7 @@ background:#f6f8fa;padding:2px 14px 8px;margin:12px 0 16px}
 .ver-box.is-supporting{border-left-color:#ed7917;background:#fff5e8}
 .ver-box.is-in-code{border-left-color:#0969da}
 .ver-box.is-weakness{border-left-color:#6e7781}
+.ver-box.is-contradicted{border-left-color:#8250df}
 .ver-box.is-undecided{border-left-color:#d4a72c;background:#fffbeb}
 .ver-summary{border-left-color:#0969da}
 .ver-head{margin:8px 0}
@@ -589,6 +591,7 @@ border-radius:.5rem;padding:.4rem .8rem .65rem;min-width:0}
 .ver-summary:has(#ver-supporting:checked) .ver-grid tbody tr:not(.is-supporting),
 .ver-summary:has(#ver-in-code:checked) .ver-grid tbody tr:not(.is-in-code),
 .ver-summary:has(#ver-weakness:checked) .ver-grid tbody tr:not(.is-weakness),
+.ver-summary:has(#ver-contradicted:checked) .ver-grid tbody tr:not(.is-contradicted),
 .ver-summary:has(#ver-open:checked) .ver-grid tbody tr:not(.is-undecided),
 .ver-summary:has(#ver-skipped:checked) .ver-grid tbody tr.ver-tested,
 .ver-summary:has(#ver-unsupported:checked) .ver-grid tbody tr:not(.ver-unsupported),
@@ -766,6 +769,8 @@ def _kind(verdict: str) -> str:
         return "is-supporting" if verdict == SUPPORTING else "is-in-code"
     if verdict == WEAKNESS_IN_CODE:
         return "is-weakness"
+    if verdict == CONTRADICTED_IN_CODE:
+        return "is-contradicted"
     return ("is-verified" if verdict in VERIFIED_VERDICTS else "is-undecided" if verdict == "inconclusive"
             else "is-not-verified")
 
@@ -805,7 +810,8 @@ def _html_section(t: dict, results: dict, out_dir: Path) -> str:
             f"{_md_html(_section(t, results, head=False), out_dir, portable=True)}\n</div>")
 
 
-def _filters(has_tests: bool, in_code: bool = False, weakness: bool = False) -> str:
+def _filters(has_tests: bool, in_code: bool = False, weakness: bool = False,
+             contradicted: bool = False) -> str:
     """Native controls filter only the summary. No new scripts or policy changes (VER-038)."""
     def radios(group: str, options: dict, selected: str) -> str:
         items = []
@@ -817,6 +823,7 @@ def _filters(has_tests: bool, in_code: bool = False, weakness: bool = False) -> 
     results = radios("result", {"tested": "Tested", "all": "All", "verified": "Verified",
                                 **({"in-code": "Confirmed in code"} if in_code else {}),
                                 **({"weakness": "Weakness only"} if weakness else {}),
+                                **({"contradicted": "Contradicted in code"} if contradicted else {}),
                                 "partial": "Partial coverage", "negative": "Not verified",
                                 "supporting": "Supporting evidence", "open": "Undecided",
                                 "skipped": "Untested", "unsupported": "Unsupported or incomplete"},
@@ -889,7 +896,8 @@ def _html_summary(annotated: dict, doc: dict, tested: list[dict], placed: set, e
             f"<p><em>{e(_generator(annotated.get('dynamic_verification') or {}))}</em></p>"]
     if entries:
         out += [_filters(bool(tested), any(t["dynamic_verification"]["verdict"] == IN_CODE for t in tested),
-                         any(t["dynamic_verification"]["verdict"] == WEAKNESS_IN_CODE for t in tested)),
+                         any(t["dynamic_verification"]["verdict"] == WEAKNESS_IN_CODE for t in tested),
+                         any(t["dynamic_verification"]["verdict"] == CONTRADICTED_IN_CODE for t in tested)),
                 '<div class="ver-grid"><table class="stack">',
                 "<thead><tr><th>Finding</th><th>Result</th><th>Severity (Analyzer)</th>"
                 "<th>After verification</th></tr></thead>", "<tbody>",

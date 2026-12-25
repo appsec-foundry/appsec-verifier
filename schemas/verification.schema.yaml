@@ -178,6 +178,14 @@ properties:
             type: integer
             minimum: 1
             description: VER-081. How many of the inconclusive results concern a finding confirmed in code. Absent when none.
+          weakness_in_code:
+            type: integer
+            minimum: 1
+            description: VER-081. How many of the inconclusive results concern a weakness only in code. Absent when none.
+          contradicted_in_code:
+            type: integer
+            minimum: 1
+            description: VER-081. How many of the inconclusive results concern a finding the code review contradicts. Absent when none.
           not_attempted:    { type: integer, minimum: 0 }
       safety:
         type: object
@@ -316,6 +324,19 @@ properties:
             VER-081. The assessment states that static analysis confirmed the
             finding's exploitability. For the reports only; the verdict, its proof
             and the rating do not depend on it. Absent otherwise.
+
+        weakness_in_code:
+          const: true
+          description: >-
+            VER-081. The static analysis established the finding's weakness but no
+            self-standing exploit. For the reports only. Absent otherwise.
+
+        contradicted_in_code:
+          type: string
+          minLength: 1
+          description: >-
+            VER-081. Why the Analyzer's code review contradicts the finding. For the
+            reports only. Absent otherwise.
 
         supporting_evidence:
           description: VER-076. Steps for the first account, anonymous refusal, second account and contrast record.

@@ -46,13 +46,17 @@ from ..planning import category, category_name
 from ..static_evidence import (
     ATTRIBUTION,
     CODE_STANDS,
+    CONTRADICTED_IN_CODE,
+    CONTRADICTED_LABEL,
     IN_CODE,
     NO_RESULT,
     WEAKNESS_IN_CODE,
     WEAKNESS_LABEL,
+    contradicted_no_result,
     contradiction,
     no_runtime_result,
     note_static_evidence,
+    review_reason,
     weakness_no_result,
 )
 from ..static_evidence import LABEL as IN_CODE_LABEL
@@ -72,6 +76,7 @@ _VERDICT_LABEL = {
     "blocked-by-control": "not verified: blocked by a control",
     IN_CODE: IN_CODE_LABEL,
     WEAKNESS_IN_CODE: WEAKNESS_LABEL,
+    CONTRADICTED_IN_CODE: CONTRADICTED_LABEL,
     SUPPORTING: LABEL,
     "inconclusive": "undecided",
     "not-attempted": "not attempted",
@@ -274,7 +279,7 @@ def _analyzer_report(doc: dict, out_dir: Path) -> str | None:
 
 
 _ORDER = ("confirmed", "shown-without-exploit", IN_CODE, WEAKNESS_IN_CODE, SUPPORTING, "blocked-by-control",
-          "not-reproducible", "inconclusive", "not-attempted")
+          "not-reproducible", "inconclusive", CONTRADICTED_IN_CODE, "not-attempted")
 _LABEL = {**_VERDICT_LABEL, "not-attempted": "not tested"}
 # Colours as AppSec Analyzer's report shows them: its severity badges (scripts/renderers/compact_tables.py,
 # BADGES), and for the result of a test a square, so that a result never reads as a severity.
@@ -284,8 +289,10 @@ _SEVERITY_BADGE = {"critical": "🔴", "high": "🟠", "medium": "🟡", "low": 
 # confirmed one, the label alone tells them apart, and only a confirmed one is set in bold (VER-066). Blue what only
 # the static analysis confirmed (VER-081): neither verified at runtime nor open. White a finding the static analysis
 # showed as a weakness only, where the runtime test gave no result: the weakness stands, its exploitability is open.
+# Purple a finding the Analyzer's code review contradicts, where the runtime test gave no result either.
 _RESULT_BADGE = {"confirmed": "🟥", "shown-without-exploit": "🟥", "blocked-by-control": "⬜", "not-reproducible": "⬜",
-                 IN_CODE: "🟦", WEAKNESS_IN_CODE: "⚪", SUPPORTING: "🟧", "inconclusive": "🟨", "not-attempted": "▫"}
+                 IN_CODE: "🟦", WEAKNESS_IN_CODE: "⚪", CONTRADICTED_IN_CODE: "🟪", SUPPORTING: "🟧",
+                 "inconclusive": "🟨", "not-attempted": "▫"}
 _LEGEND = ("🟥 verified, also without exploit · 🟧 undecided with supporting evidence · 🟨 undecided · "
            "⬜ not verified: the tested requests did not show the "
            "weakness, which does not mean it is absent · ▫ not tested. Severity as in the assessment: 🔴 Critical, "
@@ -294,6 +301,8 @@ _IN_CODE_LEGEND = ("🟦 confirmed in code by the static analysis of AppSec Anal
                    "test · ")
 _WEAKNESS_LEGEND = ("⚪ weakness only in the static analysis of AppSec Analyzer, without a result of the runtime "
                     "test; its exploitability stays open · ")
+_CONTRADICTED_LEGEND = ("🟪 contradicted in code by the code review of AppSec Analyzer, without a result of the "
+                        "runtime test, which does not mean the weakness is absent · ")
 _CLASS = {"xss": "XSS", "ssrf": "SSRF", "access-control": "access control", "open-redirect": "open redirect",
           "path-traversal": "path traversal"}
 _MAX_STEP_ROWS = 15
@@ -395,6 +404,8 @@ def _display_group(rows: list[dict]) -> str:
             return IN_CODE
         if any(map(weakness_no_result, rows)):
             return WEAKNESS_IN_CODE
+        if any(map(contradicted_no_result, rows)):
+            return CONTRADICTED_IN_CODE
         if any(map(_has_support, rows)):
             return SUPPORTING
     return verdict
@@ -1043,6 +1054,7 @@ def _management(tested, untested, threats, kinds) -> list[str]:
                 shown = _display_group(rows)
                 counts["in code" if shown == IN_CODE else
                        "weakness in code" if shown == WEAKNESS_IN_CODE else
+                       "against in code" if shown == CONTRADICTED_IN_CODE else
                        "undecided" if verdict == "inconclusive" else "negative"] += 1
         if flags := review_flags(rows):
             anchor = _anchor(fid)
@@ -1059,7 +1071,8 @@ def _management(tested, untested, threats, kinds) -> list[str]:
     if gaps:
         lines += ["", "**Coverage gaps** " + " · ".join(f"{n} {reason}" for reason, n in gaps.most_common())]
     columns = {"selected": "Selected", "tested": "Tested", "verified": "Verified", "in code": "Confirmed in code",
-               "weakness in code": "Weakness only", "negative": "Negative", "undecided": "Undecided",
+               "weakness in code": "Weakness only", "against in code": "Contradicted in code",
+               "negative": "Negative", "undecided": "Undecided",
                "blocked": "Blocked", "untested": "Other untested"}
     in_code = any(counts["in code"] for counts in matrix.values())
     weakness = any(counts["weakness in code"] for counts in matrix.values())
@@ -1067,6 +1080,9 @@ def _management(tested, untested, threats, kinds) -> list[str]:
         del columns["in code"]
     if not weakness:
         del columns["weakness in code"]
+    against = any(counts["against in code"] for counts in matrix.values())
+    if not against:
+        del columns["against in code"]
     lines += ["", "**Coverage by category**", "", "| Category | " + " | ".join(columns.values()) + " |",
               "| --- |" + " --- |" * len(columns)]
     for key, counts in matrix.items():
@@ -1077,7 +1093,9 @@ def _management(tested, untested, threats, kinds) -> list[str]:
               "without exploit." + (" Confirmed in code covers findings the static analysis confirmed and the runtime "
                                     "test gave no result for." if in_code else "")
               + (" Weakness only covers findings the static analysis showed as a weakness without a self-standing "
-                 "exploit, where the runtime test gave no result." if weakness else "")]
+                 "exploit, where the runtime test gave no result." if weakness else "")
+              + (" Contradicted in code covers findings the Analyzer's code review speaks against and the runtime test "
+                 "gave no result for; it does not mean the weakness is absent." if against else "")]
     return lines
 
 
@@ -1108,6 +1126,12 @@ def _proof_limits(rows: list[dict]) -> str:
     return " ".join(parts)
 
 
+def _review_line(rows: list[dict]) -> list[str]:
+    """VER-081. Why the Analyzer's code review contradicts the finding, where that leads."""
+    reason = review_reason(rows)
+    return ["", f"**Code review:** {_sentence(reason)}"] if reason else []
+
+
 def _result_text(group: str) -> str:
     label = _LABEL.get(group, group).capitalize()
     if group in CODE_STANDS:
@@ -1131,7 +1155,7 @@ def _finding_head(fid, rows, rating, details, threats=None):
     if text := contradiction(rows):
         lines += ["", f"**Contradiction:** {text}"]
     if group in CODE_STANDS:
-        lines += ["", f"Runtime test: {_no_result_text(rows, threats)}"]
+        lines += [*_review_line(rows), "", f"Runtime test: {_no_result_text(rows, threats)}"]
         if any(map(_has_support, rows)):
             lines += ["", f"{OBSERVED} {MISSING}"]
     elif lead and (shown := _shown(lead, detail=False)):
@@ -1190,6 +1214,8 @@ def _summary(tested, untested, threats: dict, ratings: dict, kinds: dict) -> lis
                 what = f"{OBSERVED} {MISSING}"
             if verdict in CODE_STANDS:
                 what = "Runtime test: " + _no_result_text(rows, threats)
+                if verdict == CONTRADICTED_IN_CODE:
+                    what = f"{_sentence(review_reason(rows))} {what}"
             if what is None and (negative := not_verified(lead)):
                 what = negative["showed"]
                 if contradiction(rows):
@@ -1197,11 +1223,13 @@ def _summary(tested, untested, threats: dict, ratings: dict, kinds: dict) -> lis
             if what is None:
                 why = next((w for w in (why_not_confirmed(r, _declared_variant(r, threats)) for r in rows) if w), "")
                 what = why[:1].upper() + why[1:] + ("." if why and not why.endswith(".") else "")
+            room = 420 if verdict == CONTRADICTED_IN_CODE else 220     # the code review's reason comes first
             lines.append(f"| {result} | {link} · {_inline(fr.get('title') or fr.get('cwe'), 110, cell=True)} | "
-                         f"{_rating_text(ratings[fid], threats.get(fid))} | {_inline(what, 220, cell=True) or '–'} |")
+                         f"{_rating_text(ratings[fid], threats.get(fid))} | {_inline(what, room, cell=True) or '–'} |")
         groups = {_display_group(rows) for _, rows in tested}
         lines += ["", (_IN_CODE_LEGEND if IN_CODE in groups else "")
-                  + (_WEAKNESS_LEGEND if WEAKNESS_IN_CODE in groups else "") + _LEGEND]
+                  + (_WEAKNESS_LEGEND if WEAKNESS_IN_CODE in groups else "")
+                  + (_CONTRADICTED_LEGEND if CONTRADICTED_IN_CODE in groups else "") + _LEGEND]
     if changed:
         lines += ["", "Ratings changed after verification: " + "; ".join(
             f"[{_inline(fid)}](#{_anchor(fid)}) {_inline(rating['reason'])}" for fid, rating in changed) + "."]
@@ -1275,7 +1303,8 @@ def _entry(r: dict, rating: dict | None, *, first: bool, details: bool, analyzer
            "| " + " | ".join(head) + " |", "|" + " --- |" * len(head), "| " + " | ".join(cells) + " |"]
     why = why_not_confirmed(r, variant)
     if group in CODE_STANDS:        # VER-081: a plain secondary note, not the finding's result
-        out += ["", f"Runtime test: {_no_result_text([r]) if why is None else _sentence(f'{NO_RESULT}. {why}')}"]
+        out += [*_review_line([r]), "",
+                f"Runtime test: {_no_result_text([r]) if why is None else _sentence(f'{NO_RESULT}. {why}')}"]
     if text := contradiction([r]):
         out += ["", f"**Contradiction:** {text}"]
     out += _supporting_lines(r)

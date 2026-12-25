@@ -1,7 +1,8 @@
 """What the assessment's static analysis established (VER-081).
 
 Reporting only. A finding the Analyzer confirmed in the code, or showed as a weakness without a self-standing
-exploit, keeps that statement in the console and the reports when the runtime test ends without a result. The
+exploit, keeps that statement in the console and the reports when the runtime test ends without a result. So does
+a finding its code review contradicts, with the review's reason. The
 saved verdict, confidence, rating and proof checks never read it.
 """
 
@@ -15,7 +16,11 @@ FIELD = "confirmed_in_code"        # on a finding's plan and on its result rows,
 WEAKNESS_IN_CODE = "weakness-in-code"   # display group only, never a verdict
 WEAKNESS_LABEL = "weakness only"
 WEAKNESS_FIELD = "weakness_in_code"     # on a finding's plan and on its result rows, only where it is true
-CODE_STANDS = (IN_CODE, WEAKNESS_IN_CODE)   # the display groups where the code result leads, runtime added none
+CONTRADICTED_IN_CODE = "contradicted-in-code"   # display group only, never a verdict
+CONTRADICTED_LABEL = "contradicted in code"
+CONTRADICTED_FIELD = "contradicted_in_code"     # the review's reason, on a finding's plan and on its result rows
+CODE_STANDS = (IN_CODE, WEAKNESS_IN_CODE, CONTRADICTED_IN_CODE)   # the code result leads, runtime added none
+_FIELDS = (FIELD, WEAKNESS_FIELD, CONTRADICTED_FIELD)
 _ESTABLISHED = ("llm-verified", "absence-verified", "verified-prior")
 _LEGACY_ESTABLISHED = ("verified", "verified-prior")
 _CONTRADICTION = {
@@ -59,16 +64,32 @@ def weakness_in_code(threat: dict) -> bool:
     return _text(threat.get("evidence_check")) in _LEGACY_ESTABLISHED
 
 
+def contradicted_in_code(threat: dict) -> str | None:
+    """The reason of the Analyzer's code review where it contradicts the finding (code_check "contradicted"; see
+    is_review_contradicted and is_refuted in scripts/shared/_finding_state.py), else None. It says nothing about
+    whether the weakness is absent. Reporting only, and disjoint from the two above."""
+    if threat.get("source") in ("deployment-check", "dependency-check") or confirmed_in_code(threat):
+        return None
+    review = threat.get("evidence_review_contradicted")
+    basis = _text(threat.get("evidence_basis")) or _text(threat.get("evidence_check"))
+    if not review and basis != "refuted":
+        return None
+    reason = review.get("reason") if isinstance(review, dict) else None
+    return (" ".join(reason.split()) if isinstance(reason, str) else "") or "No reason recorded."
+
+
 def with_static_evidence(row: dict, threat: dict | None) -> dict:
     """A copy of a result row that says what its finding's assessment entry says, also for a row an earlier version
     saved. Without the entry the row stays as it is."""
     if threat is None:
         return row
-    row = {key: value for key, value in row.items() if key not in (FIELD, WEAKNESS_FIELD)}
+    row = {key: value for key, value in row.items() if key not in _FIELDS}
     if confirmed_in_code(threat):
         return {**row, FIELD: True}
     if weakness_in_code(threat):
         return {**row, WEAKNESS_FIELD: True}
+    if reason := contradicted_in_code(threat):
+        return {**row, CONTRADICTED_FIELD: reason}
     return row
 
 
@@ -76,11 +97,13 @@ def note_static_evidence(doc: dict, assessment: dict | None) -> dict:
     """The report with this statement on its rows, and how many of its inconclusive rows carry each."""
     threats = {t.get("id"): t for t in (assessment or {}).get("threats") or [] if isinstance(t, dict)}
     rows = [with_static_evidence(r, threats.get((r.get("finding_ref") or {}).get("id"))) for r in doc["results"]]
-    summary = {k: v for k, v in (doc["meta"].get("summary") or {}).items() if k not in (FIELD, WEAKNESS_FIELD)}
+    summary = {k: v for k, v in (doc["meta"].get("summary") or {}).items() if k not in _FIELDS}
     if count := sum(no_runtime_result(r) for r in rows):
         summary[FIELD] = count
     if count := sum(weakness_no_result(r) for r in rows):
         summary[WEAKNESS_FIELD] = count
+    if count := sum(contradicted_no_result(r) for r in rows):
+        summary[CONTRADICTED_FIELD] = count
     return {**doc, "meta": {**doc["meta"], "summary": summary}, "results": rows}
 
 
@@ -95,9 +118,21 @@ def weakness_no_result(row: dict) -> bool:
     return row.get("verdict") == "inconclusive" and bool(row.get(WEAKNESS_FIELD))
 
 
+def contradicted_no_result(row: dict) -> bool:
+    """The code review contradicts the finding and the runtime test ended without a result."""
+    return row.get("verdict") == "inconclusive" and bool(row.get(CONTRADICTED_FIELD))
+
+
+def review_reason(rows: list[dict]) -> str:
+    """Why the code review contradicts the finding, for the rows without a runtime result; else empty. The text is the
+    assessment's: escape it for its output."""
+    return next((str(r[CONTRADICTED_FIELD]) for r in rows if contradicted_no_result(r)), "")
+
+
 def code_no_result(row: dict) -> bool:
-    """The code result stands (confirmed exploitability or weakness only) and the runtime test gave no result."""
-    return no_runtime_result(row) or weakness_no_result(row)
+    """The code result stands (confirmed exploitability, weakness only or contradicted) and the runtime test gave no
+    result."""
+    return no_runtime_result(row) or weakness_no_result(row) or contradicted_no_result(row)
 
 
 def contradiction(rows: list[dict]) -> str:

@@ -90,7 +90,15 @@ from .agent.experiments import agent_controls
 from .locations import located, location_results, plan_part, tested_text
 from .planning import category, category_name, evidence_id
 from .preflight import printable
-from .static_evidence import CODE_STANDS, IN_CODE, NO_RESULT, WEAKNESS_IN_CODE
+from .static_evidence import (
+    ATTRIBUTION,
+    CODE_STANDS,
+    CONTRADICTED_IN_CODE,
+    IN_CODE,
+    NO_RESULT,
+    WEAKNESS_IN_CODE,
+    review_reason,
+)
 from .term_style import MAX_COLUMNS as _WIDEST
 from .term_style import Style, columns
 from .verify.effort import RunEffort, short_reason
@@ -116,13 +124,14 @@ _ANSI = re.compile(r"\033\[[0-9;]*m")
 # the tested requests. A finding shown without exploit (VER-066) in the colour of a confirmed one, set apart by its
 # mark and, unlike every other verdict, not in bold, so a confirmed finding stands out more.
 _VERDICT_ROLES = {"confirmed": "critical", "shown-without-exploit": "critical", "not-reproducible": "muted",
-                  "blocked-by-control": "muted", IN_CODE: "bold", WEAKNESS_IN_CODE: "muted", SUPPORTING: "high",
+                  "blocked-by-control": "muted", IN_CODE: "bold", WEAKNESS_IN_CODE: "muted",
+                  CONTRADICTED_IN_CODE: "muted", SUPPORTING: "high",
                   "inconclusive": "warn", "not-attempted": "muted"}
 # What a checked negative verdict's proof showed, on the proof line (VER-013).
 _NEGATIVE_SHOWN = {"blocked-by-control": "the application refused the attack",
                    "not-reproducible": "the attack showed no effect"}
 _VERDICT_MARKS = {"confirmed": "●", "shown-without-exploit": "◐", "not-reproducible": "○", "blocked-by-control": "⊘",
-                  IN_CODE: "◆", WEAKNESS_IN_CODE: "◇", SUPPORTING: "?", "inconclusive": "?"}
+                  IN_CODE: "◆", WEAKNESS_IN_CODE: "◇", CONTRADICTED_IN_CODE: "◌", SUPPORTING: "?", "inconclusive": "?"}
 _EVENT_ROLES = {"start": "accent", "agent": "agent", "rating": "accent", "↻": "warn", "⚠": "warn"}
 _SEVERITIES = ("critical", "high", "medium", "low")
 _FURTHER = "Further variants of confirmed findings"     # the group after the categories (VER-026)
@@ -875,7 +884,8 @@ class RunProgress:
                                              where), role=role)
                 return
             in_code = result.verdict == "inconclusive" and (
-                getattr(plan, "confirmed_in_code", False) or getattr(plan, "weakness_in_code", False))
+                getattr(plan, "confirmed_in_code", False) or getattr(plan, "weakness_in_code", False)
+                or bool(getattr(plan, "contradicted_in_code", None)))
             if result.supporting_evidence and result.verdict == "inconclusive":
                 said = f"{NO_RESULT} · supporting evidence" if in_code else _VERDICT_LABEL[SUPPORTING]
                 self._record("result", [(said, "high", "bold"),
@@ -905,7 +915,8 @@ class RunProgress:
         verdict = printable(result.verdict)
         row = {"verdict": verdict, "supporting_evidence": result.supporting_evidence,
                "confirmed_in_code": getattr(plan, "confirmed_in_code", False),
-               "weakness_in_code": getattr(plan, "weakness_in_code", False)}
+               "weakness_in_code": getattr(plan, "weakness_in_code", False),
+               "contradicted_in_code": getattr(plan, "contradicted_in_code", None)}
         with self._lock:
             if self._testing:
                 self._completed.add(plan.id)
@@ -946,6 +957,8 @@ class RunProgress:
                 if result.rationale and not self._noted and not self._explained else "")
             if group in CODE_STANDS:
                 why = f"Runtime test: {NO_RESULT}. {why}".rstrip()
+            if group == CONTRADICTED_IN_CODE:
+                why = f"{ATTRIBUTION}: {_clip(self._text(review_reason([row])), 320)} {why}"
             negative = not_verified_text({"verdict": result.verdict, "proof": result.proof, "poc": result.poc,
                                           "finding_ref": {"instance": getattr(plan, "instance", None),
                                                           "cwe": getattr(plan, "cwe", None)}})
@@ -986,6 +999,8 @@ class RunProgress:
                     parts.extend(_clip(self._text(said), 320) for said in location_results(rows, _overall))
             if further:
                 parts.append(f"{further} more after the other findings")
+            if group == CONTRADICTED_IN_CODE:
+                parts.append(f"{ATTRIBUTION}: {_clip(self._text(review_reason(rows)), 320)}")
             if group in CODE_STANDS:
                 parts.append(f"runtime test: {NO_RESULT}, {short_reason(lead) if lead else 'Mixed variant results'}")
             elif group in ("inconclusive", "not-attempted"):

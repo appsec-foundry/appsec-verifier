@@ -46,14 +46,19 @@ from .problem import report_hint, unexpected_error
 from .progress import RunProgress, duration, short_model, spent_text
 from .scope import ScopeGuard
 from .static_evidence import (
+    ATTRIBUTION,
     CODE_STANDS,
+    CONTRADICTED_IN_CODE,
+    CONTRADICTED_LABEL,
     IN_CODE,
     NO_RESULT,
     WEAKNESS_IN_CODE,
     WEAKNESS_LABEL,
     code_no_result,
+    contradicted_no_result,
     no_runtime_result,
     note_static_evidence,
+    review_reason,
 )
 from .static_evidence import LABEL as IN_CODE_LABEL
 from .term_style import Style, columns, logo
@@ -2312,6 +2317,9 @@ def _verify_settings(st, assessment, target, scope, sel, limits, safe, read_only
     if any(p.status == "dynamic" and p.weakness_in_code for p in sel):       # VER-081
         legend.insert(1, ("weakness only in code: a weakness in the static analysis, exploitability open, "
                           "no result at runtime", "muted"))
+    if any(p.status == "dynamic" and p.contradicted_in_code for p in sel):   # VER-081
+        legend.insert(-1, ("contradicted in code: the code review speaks against it, no result at runtime, may still "
+                           "exist", "muted"))
     rows.append(("Results", legend))
     return [*([] if guided else _title(st, "verify")), *_facts(st, rows)]
 
@@ -2321,6 +2329,7 @@ def _verify_settings(st, assessment, target, scope, sel, limits, safe, read_only
 _VERDICT_MARK = {"confirmed": ("●", "critical", "bold"), "shown-without-exploit": ("◐", "critical"),
                  "not-reproducible": ("○", "muted"), "blocked-by-control": ("⊘", "muted"),
                  IN_CODE: ("◆", "bold"), WEAKNESS_IN_CODE: ("◇", "muted"), SUPPORTING: ("?", "high"),
+                 CONTRADICTED_IN_CODE: ("◌", "muted"),
                  "inconclusive": ("?", "warn"), "not-attempted": ("·", "muted")}
 # The colours explained before the first finding (VER-013), each in its own.
 _RESULT_LEGEND = [("verified: a weakness to fix", "critical"),
@@ -2329,7 +2338,7 @@ _RESULT_LEGEND = [("verified: a weakness to fix", "critical"),
 
 
 _VERDICT_ORDER = ("confirmed", "shown-without-exploit", IN_CODE, WEAKNESS_IN_CODE, SUPPORTING, "not-reproducible",
-                  "blocked-by-control", "inconclusive", "not-attempted")
+                  "blocked-by-control", "inconclusive", CONTRADICTED_IN_CODE, "not-attempted")
 
 
 def _compact_results(st: Style, results, severity, need) -> list[str]:
@@ -2405,6 +2414,9 @@ def _compact_results(st: Style, results, severity, need) -> list[str]:
                 title = title[:room - 1].rstrip() + "…"
             lines.append(f"  {st(mark, *roles)} {cells}{title}{st(suffix, 'muted')}".rstrip())
 
+            if verdict == CONTRADICTED_IN_CODE:     # VER-081: with the reason of the code review
+                lines += ["    " + st(piece, "muted") for piece in _wrap_whole(
+                    f"{ATTRIBUTION}: {printable(review_reason(group))}", max(width - 4, 20) if st.enabled else 10_000)]
             for said in location_results(group, _overall) if located(group) else ():
                 lines += ["    " + st(piece, "muted") for piece in _wrap_whole(
                     printable(said), max(width - 4, 20) if st.enabled else 10_000)]
@@ -2487,6 +2499,8 @@ def _results(st: Style, doc, plans, blocked: dict[str, tuple[str, str]], *, full
             return f"needs {_NEEDS[need(r)][0]}"
         if no_runtime_result(r):        # VER-081: the runtime test's confidence is not that of the static analysis
             return IN_CODE_LABEL
+        if contradicted_no_result(r):
+            return CONTRADICTED_LABEL
         if code_no_result(r):           # VER-081: weakness only, exploitability open
             return WEAKNESS_LABEL
         return _VERDICT_LABEL[_display_group([r])] + (f" ({printable(r['confidence'])})" if r.get("confidence") else "")
@@ -2548,6 +2562,8 @@ def _results(st: Style, doc, plans, blocked: dict[str, tuple[str, str]], *, full
             reason = explanation(r["supporting_evidence"]) + " " + reason
         if code_no_result(r):
             reason = f"Runtime test: {NO_RESULT}. {reason}".rstrip()
+        if contradicted_no_result(r):
+            reason = f"{ATTRIBUTION}: {printable(review_reason([r]))} {reason}"
         if fr.get("location"):
             reason = f"{printable(part(fr))}: {reason}"
         if variants.get(id(r), 1) > 1:
