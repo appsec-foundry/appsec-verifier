@@ -52,9 +52,10 @@ ELAPSED and BUDGET use the run budget's clock. ETA extrapolates from finished ru
 excluding pre-flight time. Unlike the Analyzer, the grid also shows the time budget left.
 
 On a terminal, and with colour forced off one, an entry's parts stand on rows of their own, a step's technical
-detail grey, and a long row wraps at spaces under its column, at most ``MAX_COLUMNS`` wide as in AppSec Analyzer;
-where that column leaves too little room, the entry continues under the time, as there. The lines between the
-entries, a category's heading and closing line, wrap at the same width. On a terminal a status line under
+detail and reasoning grey under the FINDING column, and a long row wraps at spaces under its column, at most
+``MAX_COLUMNS`` wide as in AppSec Analyzer; where that column leaves too little room, the entry continues under
+the time, as there. The lines between the entries, a category's heading and closing line, wrap at the
+same width. On a terminal a status line under
 the grid is redrawn every ``TICK_SECONDS`` with a spinner, a progress bar, the category and the finding's place in
 it (``Cross-Site Scripting (XSS) 2 of 3``), the run's spend, the running step (``Sonnet 4.5 plans`` while the
 model call runs, otherwise the request) and its age. While the question for a higher cost ceiling waits
@@ -84,6 +85,7 @@ import sys
 import threading
 import time
 from collections import Counter
+from collections.abc import Sequence
 from contextlib import contextmanager
 
 from .agent.experiments import agent_controls
@@ -709,7 +711,7 @@ class RunProgress:
                              if isinstance(record.get("proposal"), str) and record["proposal"] not in ("", "{}", "null")
                              else [])
                 self._record("↻", _line(head, f"refused: {_clip(record['refused'], full)}", cost),
-                             *([[(text, "muted") for text, *_ in attempted]] if attempted else []), *why)
+                             below=[*([[(text, "muted") for text, *_ in attempted]] if attempted else []), *why])
             elif record.get("tool") == "technical_review":
                 # The technical QA's outcome after the agent, no step of its own (agent/loop.py); with an objection
                 # it stands beside the verdict, so its first one is shown (VER-046).
@@ -749,9 +751,9 @@ class RunProgress:
                 # A step the Verifier refused, by its schema or its rules, is marked as one (VER-079).
                 event = "↻" if self.reasoning and result.get("error_kind") in ("refused", "schema") else "·"
                 if detail:
-                    self._record(event, first, tail, *why, hang=len(head) + 3)
+                    self._record(event, first, hang=len(head) + 3, below=[tail, *why])
                 else:
-                    self._record(event, _line(first, tail), *why)
+                    self._record(event, _line(first, tail), below=why)
 
     def _control(self, head: str, label: str, record: dict) -> None:
         """One control the Verifier generated and sent for the accepted plan (agent/loop.py), in the plan's block:
@@ -1263,12 +1265,13 @@ class RunProgress:
         return share, duration(elapsed), eta, budget
 
     def _row(self, event: str, lines: list[list[tuple]], now: float, *, live: bool = False,
-             role: str | None = None, hang: int = 0, named: bool = True) -> str:
+             role: str | None = None, hang: int = 0, named: bool = True, below: Sequence[list[tuple]] = ()) -> str:
         """The grid columns, then the entry's ``lines`` of segments. On a terminal each line starts a row of
-        its own and wraps; the rows after the first are indented by ``hang`` more. Where the DETAIL column
-        leaves fewer than ``_ROOM`` characters, the rows start under the time instead, the grid columns on a
+        its own and wraps; the rows after the first are indented by ``hang`` more. The lines ``below``, a step's
+        technical detail and reasoning, start under the FINDING column, where long text has room. Where the DETAIL
+        column leaves fewer than ``_ROOM`` characters, the rows start under the time instead, the grid columns on a
         row of their own, as in AppSec Analyzer, rather than run past the terminal's edge unwrapped. Off a
-        terminal, and on the status line, the lines are joined into one."""
+        terminal, and on the status line, all lines are joined into one."""
         st = self.st
         finding = f"{self.number}/{self.total} {self._id}" if self._id and named else ""
         fields = self._fields(*self._run(now))
@@ -1281,6 +1284,7 @@ class RunProgress:
         indent = len(_ANSI.sub("", head))
         if event in ("↻", "⚠"):        # needs attention: all but the highlighted amounts in the warning colour
             lines = [[segment if len(segment) > 1 else (segment[0], "warn") for segment in line] for line in lines]
+        under: list[str] = []
         rows: list[str] = []
         cols, start = min(columns(), self.MAX_COLUMNS) - 1, indent
         if (st.enabled or self.live) and not live:
@@ -1292,12 +1296,17 @@ class RunProgress:
                 first = width - (hang if rows else 0)
                 spans = _spans(text, max(first, 10), max(width - hang, 10))
                 rows += [self._paint(line, a, b) for a, b in spans]
+            left = len(stamp) + 2
+            for line in below:
+                text = "".join(segment[0] for segment in line)
+                room = max(cols - left, 10)
+                under += [" " * left + self._paint(line, a, b) for a, b in _spans(text, room, room)]
         else:
-            line = _line(*lines)
+            line = _line(*lines, *below)
             rows.append(self._paint(line, 0, sum(len(segment[0]) for segment in line)))
         first, *rest = rows or [""]
         lead = [head + first] if start == indent else [head.rstrip(), " " * start + first]
-        return "\n".join([*lead, *(" " * (start + hang) + row for row in rest)]).rstrip()
+        return "\n".join([*lead, *(" " * (start + hang) + row for row in rest), *under]).rstrip()
 
     def _fit(self, line: list[tuple], hang: int = 0) -> str:
         """A line of segments between the grid's entries, wrapped at spaces as the entries are, its further
@@ -1323,13 +1332,15 @@ class RunProgress:
         filled = self.BAR_WIDTH * len(self._completed) // self.total if self.total else 0
         return self.st("━" * filled, "accent") + self.st("─" * (self.BAR_WIDTH - filled), "muted")
 
-    def _record(self, event: str, *lines: list[tuple], role: str | None = None, hang: int = 0) -> None:
+    def _record(self, event: str, *lines: list[tuple], role: str | None = None, hang: int = 0,
+                below: Sequence[list[tuple]] = ()) -> None:
         if self.detail != "verbose" and event not in ("!", "⚠"):
             shown = ("done", "rating", "heartbeat", *(("↻",) if self.reasoning else ()))   # VER-079
             if self.detail == "quiet" or event not in shown:
                 return
         now = self._clock()
-        self._write(self._row("·" if event == "heartbeat" else event, list(lines), now, role=role, hang=hang))
+        self._write(self._row("·" if event == "heartbeat" else event, list(lines), now, role=role, hang=hang,
+                              below=below))
         if self._outlook and event in ("done", "heartbeat") and self.detail == "compact":
             self._write(self._fit([("  ",), *self._outlook], hang=2))
         self.last = now
