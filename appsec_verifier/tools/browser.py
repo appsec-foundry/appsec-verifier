@@ -754,7 +754,8 @@ class ProofBrowser:
                               "content_size": len(body), "navigation": navigation, "keep_body": kept})
 
         # Chrome waits while a request is answered, so each answer is bounded: nothing after the navigation
-        # time, later nothing after the wait, and no request but a document longer than PAGE_REQUEST_TIMEOUT_S.
+        # time (or, while a stored sink is still being observed, after the extended wait below), later nothing
+        # after the wait, and no request but a document longer than PAGE_REQUEST_TIMEOUT_S.
         until = [time.monotonic() + NAVIGATION_TIMEOUT_MS / 1000]
 
         served_document: list[bool] = []
@@ -833,7 +834,6 @@ class ProofBrowser:
                 error = "navigation failed or was blocked"
             load_started = time.monotonic()
             wait = max(0, min(int(wait_ms), MAX_WAIT_MS))
-            navigation_deadline = until[0]
             until[0] = min(until[0], time.monotonic() + wait / 1000)
             if not limits:
                 page.wait_for_timeout(wait)
@@ -842,17 +842,19 @@ class ProofBrowser:
             joined = marker[0] + marker[1]
             executed = any(message == joined for _, message in events)
             # VER-009: keep observing a late-rendering stored sink while the payload is known stored or its marker is
-            # still in the page, up to EXTENDED_WAIT_MS from load, bounded by the finding's remaining time. The
-            # agent's short wait stays the common path: this extends only when execution has not yet been seen.
+            # still in the page, up to EXTENDED_WAIT_MS from load, bounded by the finding's remaining time. This runs
+            # past the navigation timeout on purpose: a sink such as a rotating gallery renders seconds after load, so
+            # the window is measured from load, not capped by the navigation deadline. The agent's short wait stays the
+            # common path: this extends only when execution has not yet been seen, and answers only guarded requests.
             if not executed and error is None and observation is None and document is None:
-                extend_until = min(navigation_deadline, load_started + EXTENDED_WAIT_MS / 1000)
+                extend_until = load_started + EXTENDED_WAIT_MS / 1000
                 while not executed and not limits and time.monotonic() < extend_until:
                     if not (stored or self._marker_in_page(page, marker)):
                         break
                     step = min(_EXTEND_POLL_MS / 1000, extend_until - time.monotonic())
                     if step <= 0:
                         break
-                    until[0] = min(navigation_deadline, time.monotonic() + step)
+                    until[0] = time.monotonic() + step
                     page.wait_for_timeout(int(step * 1000))
                     executed = any(message == joined for _, message in events)
                 if limits:
