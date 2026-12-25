@@ -726,8 +726,9 @@ def _marker_proof(ctx, cls, marker) -> str:
             "with http_request, then browser_check that step with response_step to render its recorded response."
             "\nA stored payload no request of this finding stores: send the POST that creates the record once (if "
             "refused as no route, derive_request citing its declaration or form), then browser_check the page. If the "
-            "result reports the stored value was filtered, send that create once more with a harmless alternative "
-            "representation of the payload, then browser_check again."
+            "result reports the stored value was filtered, send that create once more with a harmless representation "
+            "the filter does not neutralise, such as nesting so that removing one stripped tag or attribute leaves a "
+            "working one, rather than resending an equivalent tag, then browser_check again."
         )
     host = redirect_host(marker)
     if cls == "open-redirect" and host:
