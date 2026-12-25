@@ -1,4 +1,4 @@
-"""The Analyzer's reports with the verification results (VER-038, VER-076, VER-081).
+"""The Analyzer's reports with the verification results (VER-035, VER-038, VER-076, VER-081).
 
 `verify --annotate` also writes `<assessment>.annotated.md` and `<assessment>.annotated.html`: copies of the
 Markdown and the HTML report that AppSec Analyzer saved next to the assessment, each written when its report is
@@ -52,7 +52,9 @@ from .report import (
     _RESULT_BADGE,
     _VERDICT_LABEL,
     VERIFIED_VERDICTS,
+    _application,
     _display_id,
+    _evidence_images,
     _evidence_markdown,
     _fenced,
     _lead,
@@ -408,6 +410,16 @@ def _mark(t: dict) -> str:
     return " · ".join(parts) + f"\n\n{context_note(block)}\n\n**Static assessment**"
 
 
+def _leading_image(rows: list[dict]) -> dict | None:
+    """The HTTP image shown unfolded for a confirmed finding without an application screenshot (VER-035): the
+    Verifier's comparison of the steps the proof rests on, else the first other HTTP image."""
+    if any(_application(r) for r in rows):
+        return None
+    images = [e for r in rows if r.get("verdict") == "confirmed" for e in _evidence_images(r)
+              if not e.get("presentation_review")]
+    return next((e for e in images if e.get("overview")), images[0] if images else None)
+
+
 def _section(t: dict, results: dict, *, head: bool = True) -> list[str]:
     """A tested finding's section; without `head`, for the HTML copy that draws its own, no anchor, heading or
     result square."""
@@ -440,6 +452,10 @@ def _section(t: dict, results: dict, *, head: bool = True) -> list[str]:
             out += ["", "**Limits:** " + limits]
     # Keep application observations visible. The more verbose exchanges and reviews start folded.
     details = []
+    leading = None if head else _leading_image(rows)      # only the HTML copy embeds images
+    if leading:
+        out += ["", "###### Exploit in the HTTP exchange", "",
+                f"![Evidence image {leading['path']}]({leading['path']})"]
     for r in rows:
         ref = r["result_id"]
         if block.get("variants"):
@@ -456,7 +472,8 @@ def _section(t: dict, results: dict, *, head: bool = True) -> list[str]:
                     + _md_text(build.get("detected_build") or build.get("build_match") or "unknown") + "."]
         if r.get("rationale"):            # the model's words as text, as in verification.md: no section, no markup
             details += ["", "**Test agent's explanation** (not proof)", "", _fenced(str(r["rationale"]), "text")]
-        proof = _poc_markdown(r, level=6, links=f"{_slug(t.get('id'))}-{_slug(ref)}", portable=True)
+        rest = {**r, "evidence": [e for e in r["evidence"] if e is not leading]} if leading else r    # shown once
+        proof = _poc_markdown(rest, level=6, links=f"{_slug(t.get('id'))}-{_slug(ref)}", portable=True)
         destination = details
         for line in proof:
             if line.startswith("###### "):
