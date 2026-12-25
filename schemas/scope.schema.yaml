@@ -181,6 +181,39 @@ properties:
       Everything not in `hosts`/`ports` or this list is refused (VER-001).
     items: { type: string }
 
+  web_storage:
+    type: array
+    maxItems: 20
+    description: |
+      For a single-page application that reads its session from the browser's
+      local or session storage instead of a cookie (VER-083). Before an XSS
+      proof navigation the Verifier sets these items for the target origin only,
+      so the application signs itself in and renders pages behind its own
+      client-side login check. `{token}` in `value` is replaced with the named
+      identity's session token; the token never appears in this file, is handled
+      as a secret (VER-016), and is set only for the target origin (VER-018).
+      Used only by the proof browser, for XSS findings.
+    items:
+      type: object
+      additionalProperties: false
+      required: [name, value]
+      properties:
+        area: {enum: [localStorage, sessionStorage], default: localStorage}
+        name: {type: string, minLength: 1, maxLength: 128}
+        value:
+          type: string
+          minLength: 1
+          maxLength: 4000
+          description: The stored value; `{token}` is replaced with the identity's session token.
+        role:
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 80
+          description: |
+            Only when the proof browser uses this identity does the entry apply, and
+            its token fills `{token}`. Absent: the entry applies to any identity, and
+            an entry with `{token}` is set only when the proof browser uses one.
+
   proxy:
     type: [object, "null"]
     description: |

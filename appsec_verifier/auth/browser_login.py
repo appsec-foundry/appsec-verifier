@@ -1,4 +1,4 @@
-"""The operator's own sign-in in a browser the Verifier opens (VER-028, VER-069).
+"""The operator's own sign-in in a browser the Verifier opens (VER-028, VER-069, VER-083).
 
 For each role the Verifier starts Google Chrome at the target URL with a fresh,
 non-persistent browser context, so the identity provider asks again and a
@@ -123,6 +123,24 @@ class BrowserSignIn:
 
     def has_state(self, role: str) -> bool:
         return role in self._states
+
+    def web_storage(self, role: str, origin: str) -> list[tuple[str, str, str]]:
+        """VER-083: the localStorage the operator's sign-in left for `origin`, as (area, name, value), to seed
+        the proof browser so a single-page application renders as the signed-in account. Only the target origin's
+        storage is returned (VER-018); session storage is not part of a stored browser state."""
+        entry = self._states.get(role)
+        if not entry:
+            return []
+        state, _ = entry
+        out: list[tuple[str, str, str]] = []
+        for site in state.get("origins", []) or []:
+            if not same_origin(str(site.get("origin") or ""), origin):
+                continue
+            for item in site.get("localStorage", []) or []:
+                name, value = str(item.get("name") or ""), str(item.get("value") or "")
+                if name and value:
+                    out.append(("localStorage", name, value))
+        return out
 
     def sign_in(self, role: str, *, say, enter) -> Captured:
         """Open Chrome at the target URL for `role`, wait for the operator's Enter, and take the session."""

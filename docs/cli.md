@@ -218,6 +218,7 @@ The Verifier refuses every request outside the scope, and once the window has cl
 | `marker_file` | A file on the target whose content proves a path traversal. |
 | `callback` | The listener for SSRF tests, needed when the target is not on `localhost`. |
 | `session_checks` | The request that sets a session cookie, for findings about cookie attributes. |
+| `web_storage` | For a single-page application that keeps its session in the browser: the storage items the proof browser sets so pages behind the application's login check render during an XSS test. |
 
 An access rule names a request and who may use it. `:id` stands for any record, so one rule covers them all:
 

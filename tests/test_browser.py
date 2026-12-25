@@ -740,3 +740,56 @@ def test_a_page_observation_marks_only_values_it_read(exchanges, values, url, sh
     observation = {"resource_url": BASE + "/api/Products/51", "step": 6, "values": values}
     assert observed_values(exchanges, observation, "vrfaa", url) == shown
     assert observed_values(exchanges, observation, "", url) == (shown if "plain" in shown else [])   # no marker
+
+
+# ── VER-083: seed a single-page application's session into the proof browser's web storage ──
+
+def test_browser_check_seeds_declared_web_storage_with_the_identity_token():
+    browser = FakeBrowser()
+    sessions = SimpleNamespace(headers_for=lambda role: {"Authorization": "Bearer JWT"}, origin_for=lambda role: None)
+    ctx = _ctx(browser=browser, sessions=sessions)
+    ctx.scope = {**SCOPE, "web_storage": [{"area": "localStorage", "name": "token", "value": "{token}", "role": "a"}]}
+    AgentTools(ctx).call("browser_check", {"path": "/s", "role": "a"})
+    assert browser.calls[0]["web_storage"] == [{"area": "localStorage", "name": "token", "value": "JWT"}]
+
+
+def test_web_storage_entry_applies_only_to_its_role():
+    browser = FakeBrowser()
+    sessions = SimpleNamespace(headers_for=lambda role: {"Authorization": "Bearer JWT"}, origin_for=lambda role: None)
+    ctx = _ctx(browser=browser, sessions=sessions)
+    ctx.scope = {**SCOPE, "web_storage": [{"name": "token", "value": "{token}", "role": "admin"}]}
+    AgentTools(ctx).call("browser_check", {"path": "/s", "role": "a"})
+    assert browser.calls[0]["web_storage"] == []
+
+
+def test_web_storage_token_template_is_skipped_without_an_identity_but_a_literal_is_kept():
+    browser = FakeBrowser()
+    ctx = _ctx(browser=browser, sessions=None)
+    ctx.scope = {**SCOPE, "web_storage": [{"name": "k", "value": "{token}"}, {"name": "flag", "value": "on"}]}
+    AgentTools(ctx).call("browser_check", {"path": "/s"})   # no role, so no token to fill {token}
+    assert browser.calls[0]["web_storage"] == [{"area": "localStorage", "name": "flag", "value": "on"}]
+
+
+def test_browser_check_seeds_storage_a_browser_sign_in_left():
+    browser = FakeBrowser()
+    sessions = SimpleNamespace(headers_for=lambda r: {"Authorization": "Bearer J"}, origin_for=lambda r: None,
+                               web_storage_for=lambda r, o: [("localStorage", "token", "J")])
+    AgentTools(_ctx(browser=browser, sessions=sessions)).call("browser_check", {"path": "/s", "role": "a"})
+    assert browser.calls[0]["web_storage"] == [{"area": "localStorage", "name": "token", "value": "J"}]
+
+
+def test_storage_script_is_guarded_by_the_target_origin():
+    from appsec_verifier.tools.browser import _storage_script
+    js = _storage_script("https://shop.example.com/app",
+                         [{"area": "localStorage", "name": "token", "value": "J"},
+                          {"area": "sessionStorage", "name": "s", "value": "v"}])
+    assert '"https://shop.example.com"' in js and "location.origin !==" in js
+    assert "setItem" in js and "sessionStorage" in js and '"token"' in js and '"J"' in js
+
+
+def test_scope_schema_accepts_web_storage():
+    from appsec_verifier.cli import _validate_scope
+    scope = {"schema_version": 1, "base_url": "https://shop.example.com", "owner": {"name": "x"},
+             "window": {"from": "2020-01-01T00:00:00Z", "until": "2030-01-01T00:00:00Z"},
+             "web_storage": [{"name": "token", "value": "{token}", "role": "a"}]}
+    assert _validate_scope(scope) == []
