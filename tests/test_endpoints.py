@@ -661,7 +661,8 @@ def test_the_settings_explain_the_colours_of_the_results_before_the_first_findin
     st = cli.Style(True)
     info = {"profile": "anthropic-api", "model": "m", "runtime": "fake", "auth": "none"}
     plans = [_plan("xss", Endpoint("GET", "/x", None))]
-    legend = cli._verify_settings(st, "a.yaml", "http://t", {}, plans, Limits(), True, True, info)[-1]
+    rows = cli._verify_settings(st, "a.yaml", "http://t", {}, plans, Limits(), True, True, info)
+    legend = "\n".join(rows[next(i for i, row in enumerate(rows) if "Results" in row):])    # may take two rows
     plain = cli._verify_settings(cli.Style(False), "a.yaml", "http://t", {}, plans, Limits(), True, True, info)[-1]
     assert plain.split(":", 1)[0].strip() == "Results"
     for text, role in (("verified: a weakness to fix", "critical"), ("undecided: check again", "warn"),

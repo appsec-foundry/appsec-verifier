@@ -44,9 +44,9 @@ def test_colour_follows_no_color_force_color_and_the_terminal(env, tty, expected
     assert color_enabled(Tty() if tty else io.StringIO(), env) is expected
 
 
-def test_the_width_comes_from_the_terminal_of_stdout_or_stderr_else_the_analyzers_140(monkeypatch):
-    """Without a terminal to ask, as behind `docker run` without `-t`, the console assumes AppSec Analyzer's 140
-    columns: the 80 assumed before left the progress grid too narrow to wrap, and its rows ran past the window."""
+def test_the_width_comes_from_the_terminal_of_stdout_or_stderr_else_the_analyzers_120(monkeypatch):
+    """Without a terminal to ask, as behind `docker run` without `-t`, or in a CI log, the console assumes AppSec
+    Analyzer's 120 columns: 80 leave the progress grid too narrow, and a log viewer breaks 140 a second time."""
     terminals: dict[int, int] = {}
 
     def size(fd):
@@ -56,11 +56,11 @@ def test_the_width_comes_from_the_terminal_of_stdout_or_stderr_else_the_analyzer
 
     monkeypatch.delenv("COLUMNS", raising=False)
     monkeypatch.setattr(os, "get_terminal_size", size)
-    assert columns() == 140
+    assert columns() == 120
     terminals[sys.__stderr__.fileno()] = 97         # standard output redirected, the progress on the terminal
     assert columns() == 97
-    terminals[sys.__stdout__.fileno()] = 120
-    assert columns() == 120
+    terminals[sys.__stdout__.fileno()] = 131
+    assert columns() == 131
     monkeypatch.setenv("COLUMNS", "88")
     assert columns() == 88
 

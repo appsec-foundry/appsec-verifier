@@ -747,9 +747,9 @@ def test_on_a_wide_terminal_rows_wrap_at_the_analyzers_line_width(monkeypatch):
     progress.close()
 
 
-def test_with_colour_forced_and_no_terminal_to_ask_rows_wrap_at_the_analyzers_line_width(monkeypatch):
-    """`docker run` without `-t` and with FORCE_COLOR: no terminal tells its width, so rows wrap at AppSec
-    Analyzer's 140 columns under their column; with the 80 assumed before they ran unwrapped past the window."""
+def test_with_colour_forced_and_no_terminal_to_ask_rows_wrap_at_120_columns(monkeypatch):
+    """`docker run` without `-t` and with FORCE_COLOR: no terminal tells its width, so rows wrap at the 120
+    columns AppSec Analyzer assumes, under their column, so that a CI log does not break them again."""
     def no_terminal(fd):
         raise OSError(25, "not a terminal")
 
@@ -762,7 +762,7 @@ def test_with_colour_forced_and_no_terminal_to_ask_rows_wrap_at_the_analyzers_li
     progress.finished(_plan(), ProbeResult(verdict="inconclusive", rationale="word " * 60))
     rows = [SGR.sub("", row) for row in _rows(out)]
     why = [row for row in rows if "word" in row]
-    assert len(why) > 1 and all(len(row) <= RunProgress.MAX_COLUMNS - 1 for row in rows)
+    assert len(why) > 1 and all(len(row) <= 119 for row in rows)
     assert max(len(row) for row in why) > 100
     assert len({len(row) - len(row.lstrip()) for row in why}) == 1      # under one column
 
