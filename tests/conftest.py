@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import time
 
 import pytest
@@ -25,6 +26,23 @@ def _no_implicit_live_browser(request, monkeypatch):
         original(self, *args, **kwargs)
 
     monkeypatch.setattr(ProofBrowser, "__init__", initialize)
+
+
+@pytest.fixture(autouse=True)
+def time_zone():
+    """Reports show local time; tests run in UTC whatever the machine uses, and `time_zone(name)` picks another."""
+    if not hasattr(time, "tzset"):
+        yield lambda name: pytest.skip("the time zone cannot be set on this system")
+        return
+    before = os.environ.get("TZ")
+
+    def use(name):
+        os.environ.pop("TZ", None) if name is None else os.environ.update(TZ=name)
+        time.tzset()
+
+    use("UTC")
+    yield use
+    use(before)
 
 
 @pytest.fixture(autouse=True)

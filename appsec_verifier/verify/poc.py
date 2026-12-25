@@ -87,6 +87,7 @@ import httpx
 
 from ..auth.model_data import credential_text
 from ..auth.sessions import secret_cookie
+from ..local_time import local_time
 from ..planning import evidence_id, evidence_name
 
 # What a mask hides, where the sessions know no placeholder for the value (VER-016).
@@ -115,8 +116,8 @@ def _now() -> str:
 
 
 def shown_time(stamp: str) -> str:
-    """A recorded time as a screenshot shows it, to the second."""
-    return re.sub(r"\.\d+(?=Z$|[+-]\d\d:\d\d$)", "", str(stamp))
+    """A recorded time as a screenshot shows it: in this system's time zone, to the second."""
+    return local_time(stamp, seconds=True) or str(stamp)
 
 
 def _items(headers) -> list[tuple[str, str]]:
