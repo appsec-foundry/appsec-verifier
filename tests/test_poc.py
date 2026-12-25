@@ -876,6 +876,30 @@ def test_the_poc_marks_a_withheld_answer_and_the_images_follow_the_checked_plan(
     assert "step 2, syntax break" in page and "delay condition" not in page
 
 
+@pytest.mark.parametrize("verdict, limit, images", [
+    ("confirmed", "time", 1), ("inconclusive", "time", 0),        # only a confirmed finding gets the allowance
+    ("confirmed", "window", 0), ("confirmed", "cancelled", 0),    # the authorisation and the operator end it at once
+])
+def test_a_confirmed_finding_gets_its_images_after_the_time_limit(tmp_path, verdict, limit, images):
+    """VER-035: the images come from the record within a fixed allowance; the exchanges stay either way."""
+    ctx, history, shown = _error_probe()
+    steps = [{"step": n, "tool": "http_request", "entries": [e]} for n, e in shown]
+    ctx.evidence_dir, ctx.sessions, ctx.browser, ctx.evidence_panels = tmp_path / "evidence", None, RenderBrowser(), []
+    now = [0.0]
+    ctx.budget = RunBudget(Limits(max_duration_s=10), clock=lambda: now[0])
+    now[0] = 11.0
+    if limit == "cancelled":
+        ctx.budget.cancel()
+    ctx.guard = SimpleNamespace(remaining_time=lambda: 0.0 if limit == "window" else None)
+    result = SimpleNamespace(verdict=verdict, proof={"steps": [2, 3]}, evidence=[], observations=[],
+                             planning=[], poc=None, limits_hit=None)
+    out = poc.attach(ctx, history, steps, result, [2, 3])
+    assert len(ctx.browser.exchanges) == images
+    assert sum(e["kind"] == "screenshot" for e in out.evidence) == images
+    assert sum(e["kind"] == "har" for e in out.evidence) == 1
+    assert any("rendering stopped" in o for o in out.observations) is not bool(images)
+
+
 def poc_view(history, later):
     from appsec_verifier.agent.experiments import plan_view
 
@@ -1230,6 +1254,7 @@ def test_final_screenshot_deadline_keeps_verdict_and_har(tmp_path, monkeypatch):
         completed.append(True)
         return []
 
+    monkeypatch.setattr(poc, "IMAGE_ALLOWANCE_S", 0.2)      # past the time limit, still bounded (VER-035)
     monkeypatch.setattr(poc, "_exchange_screenshot", stuck)
     result, _ = _run(ctx, [_get(None, "/go"),
                           {"verdict": {"verdict": "confirmed", "rationale": "redirected", "proof_steps": [1]}}])

@@ -2173,9 +2173,14 @@ def _comparison_screenshot(ctx, history: list[dict], shown: list[tuple[int, dict
         return []
 
 
+IMAGE_ALLOWANCE_S = 15      # for the images of a confirmed finding once the run's time is used up (VER-035)
+
+
 def attach(ctx, history: list[dict], steps: list[dict], result, cited, highlight=None, presentation=None):
     """Bound final rendering; retain recorded exchanges after a stop (VER-036). `presentation` is the test agent's
-    (VER-059), used as far as verify/presentation.py takes it.
+    (VER-059), used as far as verify/presentation.py takes it. The images of a confirmed finding may take
+    IMAGE_ALLOWANCE_S past the run's time limit, never past the scope window or in a cancelled run (VER-035):
+    they are drawn from the record, without a target request or model call.
 
     Saving existing evidence has a separate five-second shutdown allowance.
     It never starts a browser, model call or target request.
@@ -2189,6 +2194,8 @@ def attach(ctx, history: list[dict], steps: list[dict], result, cited, highlight
             f"Archive test marker {attempt['marker']}; cleanup: {attempt['cleanup']}."
         )
     remaining = ctx.budget.remaining_time()
+    if result.verdict == "confirmed" and not ctx.budget.cancelled:
+        remaining += IMAGE_ALLOWANCE_S
     window = ctx.guard.remaining_time()
     kind = "window" if window is not None and window <= remaining else "time"
     seconds = min(remaining, window) if window is not None else remaining

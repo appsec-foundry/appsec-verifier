@@ -496,6 +496,30 @@ def test_html_embeds_the_images_of_a_verified_result_only(tmp_path):
     assert "T-002-xss-http-1.png" not in page
 
 
+FOLDED = "<summary>Evidence, test steps and review</summary>"
+
+
+@pytest.mark.parametrize("verdict, evidence, unfolded", [
+    ("confirmed", IMAGES[1:], "T-001-xss-http-1.png"),
+    ("confirmed", [IMAGES[1], {**IMAGES[1], "path": "evidence/T-001-xss-http-2.png", "overview": True}],
+     "T-001-xss-http-2.png"),                                       # the comparison before any other HTTP image
+    ("confirmed", IMAGES, None),                                    # the application screenshot leads
+    ("confirmed", IMAGES[2:], None),                                # an explanation panel is no HTTP image
+    ("shown-without-exploit", IMAGES[1:], None),
+    ("inconclusive", IMAGES[1:], None),
+])
+def test_html_shows_the_http_image_unfolded_without_an_application_screenshot(tmp_path, verdict, evidence, unfolded):
+    """VER-035: one HTTP image of a confirmed finding stands before the folded evidence, and only there."""
+    doc = {**DOC, "results": [_result(1, verdict, evidence=evidence)]}
+    section = _between(_html(tmp_path, doc=doc, threats=THREATS[:1]), 'id="t-001-verification"', "</section>")
+    before = section.partition(FOLDED)[0]
+    assert ("Exploit in the HTTP exchange" in before) is bool(unfolded)
+    if unfolded:
+        assert unfolded in before and section.count(unfolded) == 1
+    else:
+        assert "-http-" not in before and "-explanation-" not in before
+
+
 def test_html_links_only_anchors_and_files_below_the_run():
     out = _md_inline("[a](javascript:alert(1)) [b](/etc/passwd) [c](evidence/%2e%2e/x) [d](https://x.example) "
                      "[e](#t-001) [f](evidence/T-1-poc.har)")
