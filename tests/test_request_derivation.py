@@ -1024,6 +1024,49 @@ def test_another_file_supplies_the_one_post_that_creates_the_tests_own_record(tm
         derive(ctx, "/api/Feedbacks/7", method="GET")
 
 
+def _feedback_controller(tmp_path):
+    ctx = stored(tmp_path)
+    source(ctx, "app.post('/api/Feedbacks', verify, create)", path="server.ts")
+    assert derive(ctx, "/api/Feedbacks", method="POST")["accepted"]
+    return ctx, Controller(ctx), {"method": "POST", "path": "/api/Feedbacks", "json": {"comment": "harmless <b>x</b>"}}
+
+
+def test_a_filtered_own_record_create_may_be_sent_once_more(tmp_path):
+    """VER-008: when the create's answer echoes the stored field without the marker ('harmless'), the target
+    removed or changed the payload, so the create is sent once more with an alternative representation; at most two,
+    and the result reports the filtering."""
+    ctx, c, write = _feedback_controller(tmp_path)
+    c.before("http_request", write)
+    filtered = {"status": 201, "body_excerpt": '{"id":9,"comment":"","rating":5}'}
+    c.observe("http_request", write, filtered)
+    assert ctx.own_record_retry is True and "alternative representation" in filtered["stored_filtered"]
+    # the agent resends the create with a harmless alternative representation; it is allowed
+    again = {"method": "POST", "path": "/api/Feedbacks", "json": {"comment": "harmless <<b>>nested"}}
+    c.before("http_request", again)
+    c.observe("http_request", again, {"status": 201, "body_excerpt": '{"id":10,"comment":"harmless <<b>>nested"}'})
+    assert ctx.own_record_retry is False and len(c.own_records) == 2
+    # no third: the second was stored verbatim, and the allowance is two in all
+    with pytest.raises(ToolError, match="created once"):
+        c.before("http_request", {**write, "json": {"comment": "harmless third"}})
+
+
+@pytest.mark.parametrize("answer", [
+    {"status": 201, "body_excerpt": '{"id":9,"comment":"harmless <b>x</b>"}'},  # stored verbatim: not filtered
+    {"status": 201, "body_excerpt": '{"id":9}'},                                # the field is not echoed
+    {"status": 201, "body_withheld": True},                                     # a withheld body cannot show it
+    {"status": 500, "body_excerpt": '{"comment":""}'},                          # a failed write is no read-back
+])
+def test_a_create_that_does_not_show_filtering_grants_no_second(tmp_path, answer):
+    """VER-008: the second create is granted only when a read-back of the record shows the field without the marker;
+    a verbatim store, a response that omits the field, a withheld body, or a failed write grant nothing."""
+    ctx, c, write = _feedback_controller(tmp_path)
+    c.before("http_request", write)
+    c.observe("http_request", write, answer)
+    assert not getattr(ctx, "own_record_retry", False) and "stored_filtered" not in answer
+    with pytest.raises(ToolError, match="created once"):
+        c.before("http_request", {**write, "json": {"comment": "harmless again"}})
+
+
 @pytest.mark.parametrize(("text", "method", "path"), [
     ("app.get('/api/Feedbacks', list)", "GET", "/api/Feedbacks"),                     # a read is VER-047's
     ("app.put('/api/Feedbacks', replace)", "PUT", "/api/Feedbacks"),                  # may change what exists

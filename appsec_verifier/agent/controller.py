@@ -289,6 +289,28 @@ class Controller:
                             "change that account: leave the field out, or send the request without role if it creates "
                             "a new account or record (VER-008)")
 
+    def _own_record_filtered(self, args, result) -> bool:
+        """VER-008: whether the answered own-record write shows the target removed or changed the payload on storage,
+        so one further create with an alternative representation is allowed. The write carried the marker in a body
+        field (VER-014), the write succeeded, and its recorded response echoes the stored field (its name appears in
+        a not-withheld body) yet without the marker, so the stored value is not what was sent. A path-only marker, a
+        withheld body, or a response that does not echo the field cannot show this and fails closed (no further
+        create)."""
+        part = (getattr(self.ctx, "marker", None) or ("",))[0]
+        status = result.get("status")
+        if not part or type(status) is not int or not 200 <= status < 300 or result.get("body_withheld"):
+            return False
+        body_values = [v for k in ("params", "json", "form") for v in _strings(args.get(k))]
+        if not any(part in v for v in body_values if isinstance(v, str)):
+            return False
+        excerpt = result.get("body_excerpt") or ""
+        if not excerpt or part in excerpt:
+            return False
+        # The response must echo the field the write set, so this is a read-back of the record and not a reply that
+        # simply omits it; the marker is then absent because the stored value was filtered.
+        fields = [n for k in ("params", "json", "form") for n in _field_names(args.get(k))]
+        return any(name and name in excerpt for name in fields)
+
     def _creates_as_owner(self, args) -> bool:
         """VER-010: for an access-control finding only the account the accepted plan names as owner creates the test's
         own record; sent by anyone else, or before the plan, it would use up the one create and prove nothing."""
@@ -407,7 +429,7 @@ class Controller:
                                 "controls in it only with observe_path, the GET that shows what it stored (VER-011)")
             if not self._creates_as_owner(args):
                 raise ToolError(OWNER_CREATES)
-            if self._own_sent:
+            if self._own_sent and not getattr(self.ctx, "own_record_retry", False):
                 raise ToolError("the finding's own test record is created once (VER-008)")
             self._own_write_fields(args)
             self._own_origin = next((r["reason"] for r in matching if r.get("resolved_for")), None)
@@ -645,8 +667,11 @@ class Controller:
             # VER-008, VER-014: sent, whatever comes back; a derivation alone, such as one with a wrong prefix, uses
             # nothing up, so the agent can still derive the right path.
             self._own_used_before = getattr(self.ctx, "own_record_used", False)
+            self._own_retry_before = getattr(self.ctx, "own_record_retry", False)
             self.ctx.request_attempted = False      # set by AgentTools._send
             self._own_sent = self.ctx.own_record_used = True
+            # VER-008: this send consumes the one further create a filtered first write allowed; no third.
+            self.ctx.own_record_retry = False
 
     def refuse(self, name=None, error=None):
         """A tool call the step contract refused (steps.py): nothing ran, and it counts as a failed action."""
@@ -662,10 +687,19 @@ class Controller:
             self.own_records.append(self._own_record)   # answered: sent, whatever the status (VER-014)
             if self._own_origin:
                 result["derived"] = self._own_origin    # VER-008: the result shows where the write came from
+            # VER-008: a read of the created record that shows the target removed or changed the payload lets the
+            # agent send the create once more with a harmless alternative representation. Granted only after the
+            # first own-record write (not the retry) and only for a stored-rendered weakness.
+            if not self._own_retry_before and self._own_record_filtered(args, result):
+                self.ctx.own_record_retry = True
+                result["stored_filtered"] = ("the created record does not hold the payload, so the target removed or "
+                                             "changed it on storage; you may send this create once more with a "
+                                             "harmless alternative representation of the same payload (VER-008)")
         if self._own_record and result.get("error") and not getattr(self.ctx, "request_attempted", False):
             # VER-008: the tool refused the request before anything went out, such as a write as a privileged account
             # (VER-041); it created nothing, so the corrected request may still be sent.
             self._own_sent, self.ctx.own_record_used = False, self._own_used_before
+            self.ctx.own_record_retry = self._own_retry_before
         self._preparing = self._own_record = None
         # An answered target request is an observation even when HTTP reports an error. It may show a
         # missing runtime prerequisite; it never proves or disproves the finding by itself.
