@@ -120,6 +120,17 @@ def test_a_late_sink_that_is_not_stored_keeps_to_the_short_wait(browser):
     assert result["executed"] is False
 
 
+def test_the_extended_wait_runs_past_the_navigation_timeout(browser, monkeypatch):
+    """VER-009: a stored sink renders after the navigation timeout. The extended observation is measured from load,
+    not capped by the navigation deadline, so a 6 s injection is still seen when the navigation timeout is 2 s."""
+    monkeypatch.setattr("appsec_verifier.tools.browser.NAVIGATION_TIMEOUT_MS", 2000)
+    monkeypatch.setattr("appsec_verifier.tools.browser.EXTENDED_WAIT_MS", 12000)
+    b, _, _ = browser
+    result = b.check(BASE + "/late", identity_headers={}, target_base=BASE, marker=MARKER,
+                     finding_id="T-3", wait_ms=300, safe=True, stored=True)
+    assert result["executed"] is True
+
+
 def test_executed_marker_is_proven_with_owner_only_evidence(browser):
     b, _, tmp = browser
     payload = f"<img src=x onerror=alert({marker_expression(MARKER)})>"
