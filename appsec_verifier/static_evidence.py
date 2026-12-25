@@ -1,9 +1,10 @@
 """What the assessment's static analysis established (VER-081).
 
-Reporting only. A finding the Analyzer confirmed in the code, or showed as a weakness without a self-standing
+A finding the Analyzer confirmed in the code, or showed as a weakness without a self-standing
 exploit, keeps that statement in the console and the reports when the runtime test ends without a result. So does
 a finding its code review contradicts, with the review's reason. The
-saved verdict, confidence, rating and proof checks never read it.
+saved verdict, confidence, rating and proof checks never read it. Beyond reporting, a run leaves out a finding the
+code review contradicts unless the operator asks for it (VER-026, planning.leave_out).
 """
 
 from __future__ import annotations
@@ -19,6 +20,8 @@ WEAKNESS_FIELD = "weakness_in_code"     # on a finding's plan and on its result 
 CONTRADICTED_IN_CODE = "contradicted-in-code"   # display group only, never a verdict
 CONTRADICTED_LABEL = "contradicted in code"
 CONTRADICTED_FIELD = "contradicted_in_code"     # the review's reason, on a finding's plan and on its result rows
+# Why a run leaves such a finding out (VER-026); the review's own reason follows.
+CONTRADICTED_REASON = "the Analyzer's code review contradicts this finding"
 CODE_STANDS = (IN_CODE, WEAKNESS_IN_CODE, CONTRADICTED_IN_CODE)   # the code result leads, runtime added none
 _FIELDS = (FIELD, WEAKNESS_FIELD, CONTRADICTED_FIELD)
 _ESTABLISHED = ("llm-verified", "absence-verified", "verified-prior")
@@ -67,7 +70,7 @@ def weakness_in_code(threat: dict) -> bool:
 def contradicted_in_code(threat: dict) -> str | None:
     """The reason of the Analyzer's code review where it contradicts the finding (code_check "contradicted"; see
     is_review_contradicted and is_refuted in scripts/shared/_finding_state.py), else None. It says nothing about
-    whether the weakness is absent. Reporting only, and disjoint from the two above."""
+    whether the weakness is absent. Disjoint from the two above."""
     if threat.get("source") in ("deployment-check", "dependency-check") or confirmed_in_code(threat):
         return None
     review = threat.get("evidence_review_contradicted")
@@ -121,6 +124,11 @@ def weakness_no_result(row: dict) -> bool:
 def contradicted_no_result(row: dict) -> bool:
     """The code review contradicts the finding and the runtime test ended without a result."""
     return row.get("verdict") == "inconclusive" and bool(row.get(CONTRADICTED_FIELD))
+
+
+def left_out(row: dict) -> bool:
+    """The run did not test the finding because the code review contradicts it (VER-026)."""
+    return str(row.get("rationale") or "").startswith("not tested: " + CONTRADICTED_REASON)
 
 
 def review_reason(rows: list[dict]) -> str:

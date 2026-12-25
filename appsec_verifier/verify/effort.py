@@ -7,7 +7,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from threading import Lock
 
-from ..static_evidence import contradicted_no_result, no_runtime_result, weakness_no_result
+from ..static_evidence import contradicted_no_result, left_out, no_runtime_result, weakness_no_result
 
 PHASES = ("Test agent", "Technical QA", "Presentation", "Evidence QA")
 
@@ -134,6 +134,8 @@ def short_reason(row: dict) -> str:
         return "Interrupted"
     if rationale.startswith("no answered target request"):
         return "No answered target request"
+    if left_out(row):
+        return "Contradicted in code"
     if rationale.startswith("not tested: this location was already confirmed"):
         return "Location already confirmed"
     if rationale.startswith(("not tested: another variant", "not tested: the finding was already confirmed")):

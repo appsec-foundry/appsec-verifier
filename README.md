@@ -103,7 +103,7 @@ Each finding gets one of these verdicts, shown by whether the weakness is verifi
 | `not-reproducible` | not verified: not reproduced (grey) | Tested, but the weakness did not show. |
 | `blocked-by-control` | not verified: blocked by a control (grey) | A protection the static analysis could not see stopped the attack. |
 | `inconclusive` | undecided (yellow), undecided · supporting evidence (orange), confirmed in code (blue), weakness only (grey) or contradicted in code (purple) | The test gave no result. Blue marks a finding whose exploitability the static analysis confirmed. Grey marks one whose weakness the static analysis showed without a self-standing exploit, its exploitability still open. Purple marks one the Analyzer's code review speaks against, which does not mean the weakness is absent. Orange highlights a cross-account read worth reviewing. Whether both accounts were entitled to read the record remains open. |
-| `not-attempted` | not tested | Not testable against a running system (such as a hard-coded secret), or not reached because of a limit or an interruption. |
+| `not-attempted` | not tested | Not testable against a running system (such as a hard-coded secret), contradicted by the Analyzer's code review, or not reached because of a limit or an interruption. |
 
 ## Safety
 

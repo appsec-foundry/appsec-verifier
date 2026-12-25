@@ -55,6 +55,7 @@ from ..static_evidence import (
     WEAKNESS_LABEL,
     contradicted_no_result,
     contradiction,
+    left_out,
     no_runtime_result,
     note_static_evidence,
     review_reason,
@@ -1017,6 +1018,8 @@ def _gap(rows: list[dict]) -> str:
         return f"{limit} limit"
     if any(r.get("rationale") == "not tested: the run was interrupted" for r in rows):
         return "interrupted"
+    if any(map(left_out, rows)):
+        return "contradicted in code"
     reasons = [_not_tested(r.get("rationale")) for r in rows]
     if any(r.get("limits_hit") == "safe-mode" for r in rows) or any(
             reason.startswith("needs --allow-intrusive") for reason in reasons):

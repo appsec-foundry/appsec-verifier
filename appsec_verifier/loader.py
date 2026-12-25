@@ -80,7 +80,8 @@ class FindingPlan:
     locations: tuple[FindingPlan, ...] = ()  # a grouped finding narrowed to each location; see planning.expand_variants
     confirmed_in_code: bool = False # the Analyzer's static analysis confirmed it; reporting only (VER-081)
     weakness_in_code: bool = False  # the Analyzer's static analysis showed a weakness only; reporting only (VER-081)
-    contradicted_in_code: str | None = None  # why its code review contradicts it; reporting only (VER-081)
+    contradicted_in_code: str | None = None  # why its code review contradicts it (VER-081)
+    left_out: bool = False          # contradicted in code and not asked for, so not tested (VER-026)
 
 
 def _first_location(threat: dict) -> str | None:

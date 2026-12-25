@@ -50,6 +50,7 @@ from .static_evidence import (
     CODE_STANDS,
     CONTRADICTED_IN_CODE,
     CONTRADICTED_LABEL,
+    CONTRADICTED_REASON,
     IN_CODE,
     NO_RESULT,
     WEAKNESS_IN_CODE,
@@ -83,7 +84,7 @@ def _csv(value: str | None) -> set[str] | None:
 
 def _select(args: argparse.Namespace, plans):
     """Apply the selection options of `args` (VER-026)."""
-    from .planning import category_order, dependency_order, severity_order
+    from .planning import category_order, dependency_order, leave_out, severity_order
 
     filters = dict(
         categories=_csv(args.category),
@@ -93,7 +94,7 @@ def _select(args: argparse.Namespace, plans):
         cwes={c.upper() for c in (_csv(args.cwe) or set())} or None,
         ids=_csv(args.only),
     )
-    selected = select(plans, **filters)
+    selected = leave_out(select(plans, **filters), named=filters["ids"], test_all=getattr(args, "test_all", False))
     return dependency_order(category_order(severity_order(selected)))
 
 
@@ -663,7 +664,7 @@ def _session_roles(args, sel, scope: dict, source=None) -> tuple[list[str], set]
     from .auth.accounts import NORMAL_ROLE
 
     intrusive = getattr(args, "allow_intrusive", False)
-    selected = [p for p in sel if p.status == "dynamic" and p.cls == "access-control"]
+    selected = [p for p in sel if p.status == "dynamic" and p.cls == "access-control" and not p.left_out]
     resources = [r for r in scope.get("test_resources", []) if any(p.id == r.get("finding_id") for p in selected)]
     roles = sorted({str(r) for res in resources if not res.get("anonymous_only")
                     for r in [*res.get("allowed_roles", []), *res.get("denied_roles", [])]} - {"anonymous"})
@@ -949,14 +950,16 @@ def _verify(args: argparse.Namespace, invocation: str | None, default_yes: bool,
                 "write to a new --output, or replace it with --overwrite instead of --resume",
             )
         todo = remaining_variants(sel, existing)
-        if not any(p.status == "dynamic" for p in todo):
+        if not any(p.status == "dynamic" and not p.left_out for p in todo):
             print(
                 f"nothing to resume: every selected finding has a verdict in {existing_path}; nothing was contacted.",
                 file=sys.stderr,
             )
             return EXIT_OK
         resumed = f"continues {existing_path} · remaining variants are tested separately"
-        sel = todo
+        # A finding left out now keeps what the continued report says about it (VER-026).
+        reported = {r["finding_ref"]["id"] for r in existing["results"]}
+        sel = [p for p in todo if not (p.left_out and p.id in reported)]
     from .planning import evidence_id, expand_variants
 
     sel = expand_variants(sel)
@@ -1022,9 +1025,11 @@ def _verify(args: argparse.Namespace, invocation: str | None, default_yes: bool,
     sessions = _sessions(identities, http, env, args, interactive, target, scope=scope)
     source = SourceReader(args.source, sessions=sessions) if args.source else None
     registry = agent_registry(planner_factory, max_steps=limits.max_attempts)
-    browser, browser_note, browser_missing = _proof_browser(args, http, sel)
-    listener, listener_note = _callback_listener(scope, sel, auto=auto_callback)
-    probed = [p for p in sel if p.status == "dynamic" and registry.get(p.cls)]
+    browser, browser_note, browser_missing = _proof_browser(args, http, [p for p in sel if not p.left_out])
+    listener, listener_note = _callback_listener(scope, [p for p in sel if not p.left_out], auto=auto_callback)
+    candidates = [p for p in sel if p.status == "dynamic" and registry.get(p.cls)]
+    contradicted = [p for p in candidates if p.left_out]        # VER-026
+    probed = [p for p in candidates if not p.left_out]
     needs = {
         evidence_id(p): need
         for p in probed
@@ -1038,6 +1043,7 @@ def _verify(args: argparse.Namespace, invocation: str | None, default_yes: bool,
     # (--read-only, the scope) asks nothing. A finding whose named requests all write stays untested in safe mode.
     may_ask = safe and not args.read_only and scope.get("allow_state_change") is not False and can_prompt(interactive)
     skipped = {fid: reason for fid, (_, reason) in blocked.items()}
+    skipped |= {evidence_id(p): f"{CONTRADICTED_REASON}: {p.contradicted_in_code}" for p in contradicted}
     contact = any(evidence_id(p) not in skipped for p in probed)
     parallel = max(1, min(parallel, len({p.id for p in probed if evidence_id(p) not in skipped})))  # those to test
 
@@ -1101,17 +1107,18 @@ def _verify(args: argparse.Namespace, invocation: str | None, default_yes: bool,
             )
         )
     )
-    ranks = _readiness_ranks(sel, probed, needs)
+    ranks = _readiness_ranks([p for p in sel if not p.left_out], probed, needs)
     print("\n".join(_readiness(st, sel, probed, needs, limits.max_duration_s, test_all=args.test_all,
                                plan_ranks=ranks)))
     print("\n".join(_test_cases(st, probed, blocked, _run_hints(doc, target, browser_missing), full=False,
-                                ranks=ranks)))
+                                ranks=ranks, contradicted=contradicted)))
     for hint in _access_setup_hints(probed, scope, not getattr(args, "declared_access_only", False)):
         print(hint)
-    if probed and not contact:
+    if (probed or contradicted) and not contact:
         return _blocked(
             "Nothing to test in this run; no report was written",
-            fix="provide what the findings above need, or use --test-all to try them anyway",
+            fix=("provide what the findings above need, or use --test-all to try them anyway" if probed
+                 else "use --test-all, or name findings with --only, to test them anyway"),
         )
     if invocation and browser_login:
         print(f"\nThe same run without the setup questions; the browser sign-in needs this terminal:\n  {invocation}")
@@ -1259,7 +1266,7 @@ def _verify(args: argparse.Namespace, invocation: str | None, default_yes: bool,
             evidence_dir=out_dir / "evidence",
             progress=progress,
             skipped=skipped,
-            readiness={fid: _READINESS[rank] for fid, rank in ranks.items()},
+            readiness={fid: _READINESS[rank] for fid, rank in _readiness_ranks(sel, candidates, needs).items()},
             ask_writes=write_prompt,
             failures=debug_file,
             parallel=parallel,
@@ -1362,6 +1369,7 @@ def cmd_preflight(args: argparse.Namespace) -> int:
 
 def _preflight(args: argparse.Namespace, egress_held: contextlib.ExitStack) -> int:
     from .guided import load_scope
+    from .planning import leave_out
 
     args.non_interactive = args.non_interactive or args.json     # a JSON run never prompts
     out = sys.stderr if args.json else sys.stdout
@@ -1414,7 +1422,7 @@ def _preflight(args: argparse.Namespace, egress_held: contextlib.ExitStack) -> i
         elif guard is None or doc is None:
             add(Check("Browser sign-in", "info", "not checked without a usable scope and assessment"))
         else:
-            identities = _browser_identities(args, plans, scope, args.source)
+            identities = _browser_identities(args, leave_out(plans), scope, args.source)
             add(Check("Browser sign-in", "ok", f"{', '.join(i['role'] for i in identities)} · Chrome opens at "
                                                f"{target} after the confirmation; you sign in yourself"))
     elif args.account or args.admin_account or args.login_url:
@@ -1522,10 +1530,12 @@ def _preflight_plan(st, doc, plans, scope, identities, target, *, safe=True,
     finding cannot be tested, and the plan itself, which findings it tests and what the others need. Contacts
     nothing."""
     from .agent import AGENT_CLASSES
-    from .planning import evidence_id, expand_variants
+    from .planning import evidence_id, expand_variants, leave_out
     from .tools.browser import BrowserUnavailable, ProofBrowser
 
-    plans = expand_variants(plans)
+    plans = expand_variants(leave_out(plans))
+    contradicted = [p for p in plans if p.left_out and p.cls in AGENT_CLASSES]
+    plans = [p for p in plans if not p.left_out]
     probed = [p for p in plans if p.status == "dynamic" and p.cls in AGENT_CLASSES]
     browser_missing = None
     if any(p.cls == "xss" for p in probed):
@@ -1551,13 +1561,13 @@ def _preflight_plan(st, doc, plans, scope, identities, target, *, safe=True,
         )
     }
     lines = _readiness(st, plans, probed, blocked, Limits.load().max_duration_s)
-    lines += _test_cases(st, probed, blocked, _run_hints(doc, target, browser_missing))
+    lines += _test_cases(st, probed, blocked, _run_hints(doc, target, browser_missing), contradicted=contradicted)
     if not probed:
         return None, lines
     # `probed` holds one entry per variant; the check counts findings, one tested when any variant can be.
-    findings = {p.id for p in probed}
+    findings = {p.id for p in (*probed, *contradicted)}
     testable = {p.id for p in probed if evidence_id(p) not in blocked}
-    if not blocked:
+    if not blocked and not contradicted:
         return Check("Test plan", "ok", f"{_count(len(findings), 'finding')} can be tested"), lines
     if not testable:
         return Check(
@@ -1570,7 +1580,8 @@ def _preflight_plan(st, doc, plans, scope, identities, target, *, safe=True,
         "Test plan",
         "warn",
         f"{len(testable)} of {_count(len(findings), 'finding')} can be "
-        "tested; the others need what this run does not have (see below)",
+        "tested; " + ("the others need what this run does not have (see below)" if blocked
+                      else "the code review contradicts the others (see below)"),
     ), lines
 
 
@@ -1823,6 +1834,8 @@ _NEEDS = {
                "steps nor as an attack_surface entry whose handler is at its location; with --source, a route "
                "declared in the finding's file up to 40 lines before its location can supply one "
                "(docs/specification.md, Continuous control)"]),
+    "delete": ("another request than DELETE", "the Verifier never sends a DELETE",
+               ["every request the finding names is a DELETE, which the Verifier never sends; check it by hand"]),
     "rule": ("access restriction", "your access rule lets anyone use its requests",
              ["your access rule says that anyone may use the finding's requests, so no access breaks it; if the "
               "request should be protected, change its entry in access_rules (docs/cli.md, Scope file)"]),
@@ -1875,6 +1888,13 @@ def _blocker(plan, *, identities, browser, listener, scope, safe, source=None) -
                        for r in login_checks for i in identities):
                 return "session-login", "login cookie observation needs the declared role with a configured form login"
             return None  # Configured authentication, not a model-selected write probe (VER-062).
+    # VER-008, VER-014: a DELETE is never sent, so a finding that names nothing else has no request to test.
+    asked = [e.method for e in plan.endpoints]
+    asked += [(v.get("request") or {}).get("method") or "GET"
+              for v in getattr(plan, "verification_context", {}).get("variants", [])]
+    if asked and all(str(m).upper() == "DELETE" for m in asked) and not any(
+            r["finding_id"] == plan.id for key in ("test_resources", "injection_inputs") for r in scope.get(key, [])):
+        return "delete", "every request the finding names is a DELETE, which the Verifier never sends"
     if plan.cls == "access-control" and not identities and not any(
             r["finding_id"] == plan.id and r.get("anonymous_only") and plan.cwe in EXPOSURE_CWES
             for r in scope.get("test_resources", [])):
@@ -2080,8 +2100,18 @@ def _readiness(st, selected, probed, needs, seconds, *, test_all=False, plan_ran
     return ["", *_facts(st, rows)]
 
 
+def _left_out(st, contradicted) -> list[str]:
+    """The findings the run does not test because the Analyzer's code review contradicts them (VER-026)."""
+    ids = list(dict.fromkeys(printable(p.id) for p in contradicted))
+    if not ids:
+        return []
+    return ["", f"{st('Contradicted in code', 'bold')}  {_count(len(ids), 'finding')} not tested; the weakness may "
+                "still exist (--test-all or --only ID tests anyway)",
+            *(f"  {piece}" for piece in _wrap_whole(", ".join(ids), max(columns() - 3, 30)))]
+
+
 def _test_cases(st, plans, blocked: dict[str, tuple[str, str]], hints: dict[str, list[str]] | None = None,
-                full: bool = True, ranks=None) -> list[str]:
+                full: bool = True, ranks=None, contradicted=()) -> list[str]:
     """The test plan before the confirmation: under a heading for each category (VER-026), one line per finding the
     run tests, with its title and the requests the assessment names, those that prepare a test resource marked
     `(prepares)`. A finding
@@ -2091,9 +2121,10 @@ def _test_cases(st, plans, blocked: dict[str, tuple[str, str]], hints: dict[str,
     request and count. Then the findings the run cannot test, grouped by what they need and how to provide it.
     `hints` replaces a need's how-to with what is actually missing (the browser's cause). On a terminal a
     long line wraps at spaces under its title. Without `full` (in `verify`) each need gets one row with a
-    few words and a pointer to `preflight`, which shows the how-tos."""
+    few words and a pointer to `preflight`, which shows the how-tos. `contradicted` are the findings the run
+    leaves out because the code review contradicts them (VER-026)."""
     if not plans:
-        return []
+        return _left_out(st, contradicted)
     from .agent.derivation import page_candidates
     from .locations import plan_part
     from .planning import category, category_name, evidence_id
@@ -2106,7 +2137,7 @@ def _test_cases(st, plans, blocked: dict[str, tuple[str, str]], hints: dict[str,
             order.append(p.id)
         groups.setdefault(p.id, []).append(p)
     # `plans` holds one entry per variant; the head counts findings, and the runs their variants add.
-    findings = len({p.id for p in plans})
+    findings = len({p.id for p in (*plans, *contradicted)})
     units = "locations and variants" if any(getattr(p, "location", None) for p in tested) else "variants"
     runs = f" ({len(tested)} runs with their {units})" if len(tested) > len(groups) else ""
     head = (
@@ -2192,6 +2223,7 @@ def _test_cases(st, plans, blocked: dict[str, tuple[str, str]], hints: dict[str,
         limitations(group)
         if p.selection_reason:
             lines.append(f"    additionally selected: {printable(p.selection_reason)}")
+    lines += _left_out(st, contradicted)
     if not blocked:
         return lines
     # A finding the run tests, through another variant, is not counted as not testable: the variants it cannot
@@ -2317,7 +2349,7 @@ def _verify_settings(st, assessment, target, scope, sel, limits, safe, read_only
     if any(p.status == "dynamic" and p.weakness_in_code for p in sel):       # VER-081
         legend.insert(1, ("weakness only in code: a weakness in the static analysis, exploitability open, "
                           "no result at runtime", "muted"))
-    if any(p.status == "dynamic" and p.contradicted_in_code for p in sel):   # VER-081
+    if any(p.status == "dynamic" and p.contradicted_in_code and not p.left_out for p in sel):   # VER-081
         legend.insert(-1, ("contradicted in code: the code review speaks against it, no result at runtime, may still "
                            "exist", "muted"))
     rows.append(("Results", legend))
@@ -3041,7 +3073,8 @@ def _add_run_options(vf: argparse.ArgumentParser, *, guided: bool) -> None:
         "--test-all",
         action="store_true",
         help="also test findings this run cannot confirm (e.g. a login is needed but no test "
-        "identity is given); by default they are listed and not tested",
+        "identity is given) and findings the Analyzer's code review contradicts; by default they are listed and "
+        "not tested",
     )
     mode.add_argument("--headful", action="store_true", help="show the proof browser (local debugging)")
 

@@ -185,6 +185,15 @@ def add_quick(selected, eligible):
                          for p in eligible if p.id not in chosen and quick(p))]
 
 
+def leave_out(plans, *, named=None, test_all: bool = False):
+    """Mark the findings the Analyzer's code review contradicts as left out of the test, unless the operator names
+    them by id or asks for all findings (VER-026). They stay in the selection, so the report lists them."""
+    if test_all:
+        return list(plans)
+    return [replace(p, left_out=True) if p.status == "dynamic" and p.contradicted_in_code and p.id not in (named or ())
+            else p for p in plans]
+
+
 def severity_order(plans):
     """Quick findings first, then the others, and last the findings whose every variant declares an input the
     Verifier cannot send (VER-026); within each group most severe first, and within one severity findings with a

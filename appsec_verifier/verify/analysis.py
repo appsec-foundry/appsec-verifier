@@ -15,7 +15,7 @@ from pathlib import Path
 import yaml
 from jsonschema.validators import validator_for
 
-from ..static_evidence import contradicted_no_result, no_runtime_result, weakness_no_result
+from ..static_evidence import contradicted_no_result, left_out, no_runtime_result, weakness_no_result
 from ..version_info import resource_root
 from .effort import PHASES, _reason
 from .narrative import _timestamp
@@ -284,6 +284,8 @@ def _summary(rows):
             reason = "run limit"
         elif any(r.get("rationale") == "not tested: the run was interrupted" for r in group):
             reason = "interrupted"
+        elif any(left_out(r) for r in group):
+            reason = "contradicted in code"
         elif group[0].get("readiness") == "blocked" and fid not in planned:
             reason = "missing prerequisite"
         else:

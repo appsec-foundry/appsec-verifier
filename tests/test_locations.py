@@ -194,9 +194,14 @@ def test_after_a_confirmation_the_other_locations_follow_all_other_findings(para
     assert _verdicts(doc) == {SEARCH: "confirmed", ABOUT: "inconclusive", ADMIN: "not-reproducible"}
 
 
-def test_without_a_confirmation_the_locations_are_tested_in_a_row():
-    ran, _ = _run(_plans(_threat(), _threat("T-2", instances=[_instance("x.ts:1")])), {})
-    assert ran == [("T-1", SEARCH), ("T-1", ABOUT), ("T-1", ADMIN), ("T-2", None)]
+@pytest.mark.parametrize("parallel", [1, 3])
+def test_without_a_confirmation_the_other_locations_follow_all_other_findings_too(parallel):
+    """VER-026: every finding is tested once before one is tested again, whatever the first test gave."""
+    single = [_threat(f"T-{n}", instances=[_instance(f"x{n}.ts:1")]) for n in (2, 3)]
+    ran, doc = _run(_plans(_threat(), *single), {("T-1", ABOUT): "confirmed"}, parallel=parallel)
+    assert sorted(ran[:-2]) == [("T-1", SEARCH), ("T-2", None), ("T-3", None)]
+    assert ran[-2:] == [("T-1", ABOUT), ("T-1", ADMIN)]
+    assert _verdicts(doc) == {SEARCH: "inconclusive", ABOUT: "confirmed", ADMIN: "inconclusive"}
 
 
 def test_a_confirmation_ends_the_variants_of_its_location_only():
