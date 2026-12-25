@@ -39,7 +39,7 @@ from urllib.parse import unquote
 from ..locations import part
 from ..static_evidence import ATTRIBUTION, IN_CODE, NO_RESULT, no_runtime_result
 from ..static_evidence import LABEL as IN_CODE_LABEL
-from .annotation_view import context_note, context_summary, findings, image_note, rating_change, summary_lines
+from .annotation_view import context_note, findings, image_note, rating_change, summary
 from .poc import TARGET_DATA_NOTE
 from .report import (
     _RESULT_BADGE,
@@ -458,12 +458,10 @@ def _section(t: dict, results: dict, *, head: bool = True) -> list[str]:
     return out
 
 
-def _counts(tested: list[dict]) -> str:
-    tally: dict[str, int] = {}
-    for t in tested:
-        verdict = t["dynamic_verification"]["verdict"]
-        tally[verdict] = tally.get(verdict, 0) + 1
-    return " · ".join(f"{n} {_VERDICT_LABEL.get(v, v)}" for v, n in tally.items()) or "none"
+def _generator(run: dict) -> str:
+    """Version, commit and time of the run. The commit identifies the build, so its date is left out."""
+    version = re.sub(r"(\([0-9a-f]+), \d{4}-\d\d-\d\d\)", r"\1)", _one_line(run.get("verifier_version")))
+    return f"AppSec Verifier {version} · {_when(run.get('generated'))}"
 
 
 def _runtime_label(doc: dict, tested: list[dict]) -> str:
@@ -476,28 +474,24 @@ def _runtime_label(doc: dict, tested: list[dict]) -> str:
 
 
 def _summary(annotated: dict, doc: dict, tested: list[dict], placed: set, entries: list[dict]) -> list[str]:
-    not_tested = len(entries) - len(tested)
-    meta, run = doc["meta"], annotated.get("dynamic_verification") or {}
-    target = (meta.get("target") or {}).get("base_url")
-    out = ["## Dynamic verification", "",
-           f"_Added by AppSec Verifier {_md_text(run.get('verifier_version'))}, "
-           f"generated {_md_text(_when(run.get('generated')))}. The Analyzer's statements describe static evidence. "
-           f"Runtime results cover only the checks shown. This copy {TARGET_DATA_NOTE}._", "",
-           f"Target {_md_text(target)} · {len(tested)} findings tested: {_counts(tested)}"
-           + (f" · {not_tested} not tested." if not_tested else "."),
-           "", *[f"- {line}" for line in summary_lines(doc, entries)],
-           "", f"**Verification context** · {context_summary(entries)}",
-           "", "Screenshots and HAR files stay in the original run folder. See the HTML copy for embedded images."]
+    text = summary(doc, entries)
+    target = (doc["meta"].get("target") or {}).get("base_url")
+    out = ["## Dynamic verification", ""]
+    if text.stopped:
+        out += [f"**{text.stopped}**", ""]
+    out += [f"**{text.coverage}** against {_md_text(target)}", "",
+            *[f"- **{lead}**{_md_text(rest)}" for lead, rest in text.outcomes]]
+    for lead, rest in text.totals:
+        out += ["", f"**{lead}**{_md_text(rest)}"]
+    out += ["", text.limits, "", f"_{_md_text(_generator(annotated.get('dynamic_verification') or {}))}_"]
     if not tested:
         return out
     out += ["", "| Finding | Verdict | Severity (Analyzer) | After verification |", "| --- | --- | --- | --- |"]
-    changed = 0
     for t in tested:
         block, rating = t["dynamic_verification"], t["dynamic_verification"]["rating"]
         tid = _cell(_display_id(t.get("id")))          # the id the Analyzer's report shows, F-NNN for T-NNN
         link = f"[{tid}](#{_slug(t.get('id'))})" if t.get("id") in placed else tid
         after = _cell(rating["after_verification"]["severity"]) + (" (changed)" if rating["changed"] else "")
-        changed += rating["changed"]
         verdict = f"[{_RESULT_BADGE.get(block['verdict'], '')} {_cell(_verdict(block))}](#{_section_id(t)})"
         if block["contradiction"]:
             verdict += " · " + _CONTRADICTS
@@ -507,7 +501,6 @@ def _summary(annotated: dict, doc: dict, tested: list[dict], placed: set, entrie
             verdict += " · " + _md_text(block["reason"])
         out.append(f"| {link} {_cell(t.get('title'))} | {verdict} | "
                    f"{_cell(rating['analyzer']['severity'])} | {after} |")
-    out += ["", f"{changed} of {len(tested)} ratings changed." if changed else "No rating changed."]
     return out
 
 
@@ -551,7 +544,6 @@ background:#f6f8fa;padding:2px 14px 8px;margin:12px 0 16px}
 .ver-box h5,.ver-box h6{font-size:1em;margin:14px 0 6px}
 .ver-mark{margin:4px 0 10px}
 .ver-context{display:block;color:#495c70;font-size:.9em;margin:.25rem 0 .5rem}
-.ver-summary .ver-context-counts{border-top:1px solid #becbd9;padding-top:.65rem}
 img.ver-shot{max-width:100%;border:1px solid #d0d7de}
 .ver-summary,.ver-box{color:#202b38;overflow-wrap:anywhere}
 .ver-summary a,.ver-box a{color:#075ca9}
@@ -864,21 +856,17 @@ def _html_row(t: dict, placed: set) -> str:
 def _html_summary(annotated: dict, doc: dict, tested: list[dict], placed: set, entries: list[dict]) -> str:
     """Render the finding counts once and keep filters local to this summary."""
     e = html.escape
-    run = annotated.get("dynamic_verification") or {}
+    text = summary(doc, entries)
     target = (doc["meta"].get("target") or {}).get("base_url")
-    not_tested = len(entries) - len(tested)
-    out = ['<h2 id="dynamic-verification">Dynamic verification</h2>', '<div class="ver-summary">',
-           f'<p><strong>Target</strong> <code>{e(_one_line(target))}</code> · '
-           f'{len(tested)} findings tested: {e(_counts(tested))}'
-           + (f" · {not_tested} not tested." if not_tested else ".") + "</p>",
-           *[f"<p>{e(line)}</p>" for line in summary_lines(doc, entries)]]
-    changed = sum(t["dynamic_verification"]["rating"]["changed"] for t in tested)
-    out.append(f"<p>{changed} of {len(tested)} ratings changed.</p>" if changed else "<p>No rating changed.</p>")
-    out += [f"<p>AppSec Verifier {e(_one_line(run.get('verifier_version')))} · {e(_when(run.get('generated')))}. "
-            "The Analyzer's statements describe static evidence. Runtime results cover only the checks shown. "
-            "HAR files remain in the original run folder. "
-            f"<em>Images and excerpts {TARGET_DATA_NOTE}.</em></p>",
-            f'<p class="ver-context-counts"><strong>Verification context</strong> · {context_summary(entries)}</p>']
+    out = ['<h2 id="dynamic-verification">Dynamic verification</h2>', '<div class="ver-summary">']
+    if text.stopped:
+        out.append(f"<p><strong>{e(text.stopped)}</strong></p>")
+    out.append(f"<p><strong>{text.coverage}</strong> against <code>{e(_one_line(target))}</code></p>")
+    if text.outcomes:
+        out += ["<ul>", *[f"<li><strong>{lead}</strong>{e(rest)}</li>" for lead, rest in text.outcomes], "</ul>"]
+    out += [*[f"<p><strong>{lead}</strong>{e(rest)}</p>" for lead, rest in text.totals],
+            f"<p>{e(text.limits)}</p>",
+            f"<p><em>{e(_generator(annotated.get('dynamic_verification') or {}))}</em></p>"]
     if entries:
         out += [_filters(bool(tested), any(t["dynamic_verification"]["verdict"] == IN_CODE for t in tested)),
                 '<div class="ver-grid"><table class="stack">',

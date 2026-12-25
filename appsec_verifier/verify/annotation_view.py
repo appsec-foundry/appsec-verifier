@@ -7,12 +7,15 @@ One row is one Analyzer finding. Only the results cited by that finding can supp
 from __future__ import annotations
 
 from collections import Counter
+from typing import NamedTuple
 
 from ..locations import located, location_results, tested_text
-from ..static_evidence import contradiction, with_static_evidence
-from .annotation_context import annotation_context, context_counts
+from ..static_evidence import IN_CODE, contradiction, with_static_evidence
+from .annotation_context import annotation_context
 from .effort import short_reason
+from .poc import TARGET_DATA_NOTE
 from .probes import proof_shown
+from .rating import LEVELS
 from .report import (
     RUN_LIMITS,
     VERIFIED_VERDICTS,
@@ -23,6 +26,7 @@ from .report import (
     _overall,
     review_flags,
 )
+from .supporting import SUPPORTING
 
 
 def _mechanism_only(lead: dict) -> bool:
@@ -111,20 +115,13 @@ def findings(annotated: dict, doc: dict) -> tuple[dict, list[dict], list[dict]]:
                 "context": annotation_context(t, rows),
                 "mechanism_only": _mechanism_only(lead), "contradiction": contradiction(rows),
                 "review_flags": review_flags(rows), "images": images, "tested": not skipped,
+                "gap": (_gap(rows) if rows else "outside this run") if skipped else "",
                 "unsupported": skipped and reason == "Unsupported or incomplete"}
         entry = {**t, "dynamic_verification": view}
         entries.append(entry)
         if not skipped:
             tested.append(entry)
     return results, entries, tested
-
-
-def context_summary(entries: list[dict]) -> str:
-    counts = context_counts(entries)
-    unit = "finding" if len(entries) == 1 else "findings"
-    return (f"{len(entries)} assessment {unit} · {counts['variants']} with variants · "
-            f"{counts['no-variant']} without a variant · "
-            f"{counts['none']} without details")
 
 
 def context_note(block: dict) -> str:
@@ -168,36 +165,97 @@ def image_note(block: dict) -> str:
     ]))
 
 
-def summary_lines(doc: dict, entries: list[dict]) -> list[str]:
-    """Describe denominators and evidence separately. A run can finish with unsupported findings."""
+def _note(first: str, *rest: str) -> str:
+    return first + "".join(f" {sentence}" for sentence in rest if sentence)
+
+
+def _verified_note(verified: list[dict]) -> str:
+    """The limits of the proof, next to the number they qualify."""
+    indirect = sum(b["verdict"] == "shown-without-exploit" for b in verified)
+    mechanism = sum(b["mechanism_only"] for b in verified)
+    partial = sum(b["partial"] for b in verified)
+    limits = ", ".join(filter(None, [
+        f"{mechanism} {'proves' if mechanism == 1 else 'prove'} only the injection itself" if mechanism else "",
+        f"{partial} {'was' if partial == 1 else 'were'} tested on only some variants" if partial else "",
+    ]))
+    return _note(f", {indirect} of them without exploit." if indirect else "." if limits else "",
+                 limits and limits + ".")
+
+
+def _outcomes(tested: list[dict]) -> list[tuple[str, str]]:
+    """One line per kind of result, runtime results first (VER-081: confirmed in code is counted apart)."""
+    counts = Counter(b["verdict"] for b in tested)
+    verified = [b for b in tested if b["verdict"] in VERIFIED_VERDICTS]
+    negative = {label: counts[v] for v, label in
+                (("blocked-by-control", "blocked by a control"), ("not-reproducible", "not reproduced")) if counts[v]}
+    reasons = ", ".join(label if len(negative) == 1 else f"{n} {label}" for label, n in negative.items())
+    lines = [(len(verified), "verified", _verified_note(verified)),
+             (sum(negative.values()), "not verified", f": {reasons}"),
+             (counts[IN_CODE], "confirmed in code", ", no runtime result"),
+             (counts[SUPPORTING], "undecided with supporting evidence", ""),
+             (counts["inconclusive"], "undecided", "")]
+    return [(f"{n} {label}", note) for n, label, note in lines if n]
+
+
+def _untested(blocks: list[dict]) -> str:
+    """Name the usual gaps. The table gives the reason of every finding, the rare ones included."""
+    gaps = Counter(b["gap"] for b in blocks if not b["tested"])
+    other = gaps.pop("other or unknown", 0)
+    parts = [f"{n} {gap}" for gap, n in gaps.most_common()]
+    if other:
+        parts.append(f"{other} other {'reason' if other == 1 else 'reasons'}")
+    return ", ".join(parts)
+
+
+def _rating_direction(rating: dict) -> str:
+    """A change of the likelihood alone counts too: the severity can already be at its highest level."""
+    for key in ("severity", "likelihood"):
+        before, after = rating["analyzer"][key], rating["after_verification"][key]
+        if before != after and before in LEVELS and after in LEVELS:
+            return "raised" if LEVELS.index(after) > LEVELS.index(before) else "lowered"
+    return "changed"
+
+
+def _ratings(tested: list[dict]) -> tuple[str, str]:
+    directions = Counter(_rating_direction(b["rating"]) for b in tested if b["rating"]["changed"])
+    changed = sum(directions.values())
+    if not changed:
+        return "No rating changed", "."
+    detail = ", ".join(f"{directions[d]} {d}" for d in ("raised", "lowered") if directions[d])
+    return f"{changed} {'rating' if changed == 1 else 'ratings'} changed", f": {detail}." if detail else "."
+
+
+_BUILD = {"match": "The tested build matches the assessed code.",
+          "mismatch": "The tested build differs from the assessed code."}
+_BUILD_UNKNOWN = "The tested build could not be matched to the assessed code."
+
+
+class Summary(NamedTuple):
+    """The text above the summary table. Each pair is a phrase to emphasise and the plain text after it."""
+
+    stopped: str                            # why the run is partial, or ""
+    coverage: str
+    outcomes: list[tuple[str, str]]
+    totals: list[tuple[str, str]]
+    limits: str
+
+
+def summary(doc: dict, entries: list[dict]) -> Summary:
+    """Count each finding once. A run can finish with unsupported findings."""
     blocks = [t["dynamic_verification"] for t in entries]
     tested = [b for b in blocks if b["tested"]]
-    total = len(blocks)
-    issues = Counter(b["reason"] for b in blocks if not b["tested"])
     rows = [r for r in doc["results"] if not r.get("retained")]
     limit = next((r["limits_hit"] for r in rows if r.get("limits_hit") in RUN_LIMITS), None)
     if doc["meta"].get("interrupted"):
-        status = "Partial · interrupted"
-    elif limit:
-        status = f"Partial · {limit} limit reached"
+        stopped = "Partial run: interrupted."
     else:
-        status = "Verification results"
-    build = (doc["meta"].get("target") or {}).get("build_match")
-    build = build if build in ("match", "mismatch") else "unknown"
-    lines = [f"{status} · Build comparison: {build}",
-             f"Coverage: {len(tested)} of {total} assessment findings tested · {len(doc['results'])} result records"]
-    if issues:
-        lines.append("Untested: " + " · ".join(f"{n} {reason.lower()}" for reason, n in issues.most_common()))
+        stopped = f"Partial run: {limit} limit reached." if limit else ""
+    totals = []
+    if untested := len(blocks) - len(tested):
+        totals.append((f"{untested} not tested", f": {_untested(blocks)}."))
     if tested:
-        counts = {k: len(set().union(*(b["images"][k] for b in blocks))) for k in blocks[0]["images"]}
-        lines.append(f"Recorded images · Application screenshots {counts['application']} · "
-                     f"Rendered responses {counts['rendered']} · HTTP {counts['http']} · "
-                     f"Explanations {counts['explanation']}"
-                     + (f" · Other {counts['other']}" if counts["other"] else ""))
-        limited = sum(b["mechanism_only"] for b in tested)
-        if limited:
-            lines.append(f"Injection mechanism confirmed without further impact evidence: {limited}")
-        partial = sum(b["partial"] for b in tested)
-        if partial:
-            lines.append(f"Confirmed findings with partial variant coverage: {partial}")
-    return lines
+        totals.append(_ratings(tested))
+    build = _BUILD.get((doc["meta"].get("target") or {}).get("build_match"), _BUILD_UNKNOWN)
+    return Summary(stopped, f"{len(tested)} of {len(blocks)} {'finding' if len(blocks) == 1 else 'findings'} tested",
+                   _outcomes(tested), totals,
+                   f"{build} Results cover only the checks shown. Images and excerpts {TARGET_DATA_NOTE}.")
