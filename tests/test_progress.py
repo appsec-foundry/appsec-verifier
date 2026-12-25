@@ -1375,9 +1375,9 @@ def test_under_a_category_heading_the_start_entry_leaves_out_what_the_heading_sa
     assert second.endswith("  Blind SQL injection via cookie id · high")
 
 
-def test_a_confirmed_findings_further_variants_follow_under_a_heading_of_their_own():
-    """VER-026: a confirmed finding's remaining variants come after every other finding, not tested; they come back
-    under `Confirmed findings: N further variants not tested` with no closing line, the class after the severity since
+def test_a_findings_further_variants_follow_under_a_heading_of_their_own():
+    """VER-026: a finding's further variants come after every other finding; they come back under
+    `Second round: N further variants` with no closing line, the class after the severity since
     no category heading names it, and the category they left closes before them."""
     out = io.StringIO()
     progress = RunProgress(out, clock=Clock(), env={})
@@ -1390,10 +1390,10 @@ def test_a_confirmed_findings_further_variants_follow_under_a_heading_of_their_o
     progress.close()
     rows = _unruled(_rows(out))
     closing = rows.index("Cross-Site Scripting (XSS): 1 of 2 verified · 1 undecided · 0s")
-    assert rows[closing + 1:closing + 3] == ["", "Confirmed findings: 1 further variant not tested"]
+    assert rows[closing + 1:closing + 3] == ["", "Second round: 1 further variant"]
     start = rows[closing + 3]
     assert " 1/2 T-1  start " in start and "Basket of another user readable · high · xss" in start
-    assert [row for row in rows if row.startswith("Confirmed findings")] == [rows[closing + 2]]
+    assert [row for row in rows if row.startswith("Second round")] == [rows[closing + 2]]
 
 
 def test_a_prerequisite_of_another_category_gets_a_heading_of_its_own():

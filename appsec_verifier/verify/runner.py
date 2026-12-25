@@ -365,7 +365,7 @@ def run_verification(
     before: dict[str, list[dict]] = {}      # what the report a resumed run continues confirmed, per finding
     for r in confirmed_before or []:
         before.setdefault(r["finding_ref"]["id"], []).append(r)
-    # VER-026, VER-082: confirmed findings, whose remaining variants and locations wait behind the others
+    # VER-026, VER-082: findings tested once, whose further variants and locations wait behind the others
     deferred: set[str] = set(before)
     confirmed_by: dict[tuple, str] = {}  # VER-026: the variant that confirmed each finding, per location
     tested_signatures: dict[tuple, set] = {}  # VER-039: a request already tested is not tested again there
@@ -376,7 +376,7 @@ def run_verification(
     state = {"stopped": None, "interrupted": False, "failed": None, "writer": None, "waiting": 0}
 
     def tested() -> list[dict]:
-        """The results so far in test order: the planned order, a confirmed finding's further variants last."""
+        """The results so far in test order: the planned order, the second round last."""
         with lock:
             return [entry_results[n] for n in sorted(entry_results, key=order.__getitem__)]
 
@@ -384,10 +384,15 @@ def run_verification(
         """What one confirmation settles: the finding, for a grouped one the location (VER-082)."""
         return plan.id, plan.location
 
-    def waits(n: int) -> bool:
-        """Whether entry `n` is a further location of a confirmed finding while another finding is not done."""
+    def again(n: int) -> bool:
+        """Whether entry `n` belongs to the second round; one the run cannot test is recorded without waiting."""
         plan, shown = entries[n]
-        return (shown and plan.id in deferred and place(plan) not in confirmed_by
+        return shown and plan.id in deferred
+
+    def waits(n: int) -> bool:
+        """Whether entry `n` is of the second round while another finding still waits for its first test."""
+        plan = entries[n][0]
+        return (again(n) and place(plan) not in confirmed_by
                 and any(entries[m][0].id not in deferred for m in (*pending, *running)))
 
     def take() -> int | None:
@@ -397,7 +402,7 @@ def run_verification(
         if state["failed"] is not None or state["writer"] is not None or state["waiting"]:
             return None
         busy = set(running.values())
-        for n in sorted(pending, key=lambda n: (entries[n][0].id in deferred, n)):
+        for n in sorted(pending, key=lambda n: (again(n), n)):
             plan, shown = entries[n]
             if plan.id in busy or waits(n):
                 continue
@@ -410,7 +415,7 @@ def run_verification(
                 return None
             pending.discard(n)
             running[n] = plan.id
-            order[n] = (plan.id in deferred, n)
+            order[n] = (again(n), n)
             if writes:
                 state["writer"] = n
             return n
@@ -508,12 +513,13 @@ def run_verification(
             with lock:
                 if res.limits_hit in _RUN_LIMITS:
                     state["stopped"] = res.limits_hit
+                if attempted:
+                    # VER-026: every finding is tested once before one is tested again, so the finding's further
+                    # variants and locations wait until every other selected finding has had its first test. Of a
+                    # confirmed location the further variants are then recorded as not tested.
+                    deferred.add(plan.id)
                 if res.verdict == "confirmed":
                     confirmed_by.setdefault(place(plan), plan.variant_id or evidence_id(plan))
-                    # VER-026: the finding is confirmed, so its remaining variants are not tested: they wait until
-                    # every other selected finding has been tested and are then recorded as not tested. Its other
-                    # locations wait as long and are then tested (VER-082).
-                    deferred.add(plan.id)
                 signature = _variant_signature(plan)
                 if shown and signature is not None and (res.proof or {}).get("checked") is True:
                     tested_signatures.setdefault(place(plan), set()).add(signature)
@@ -529,8 +535,8 @@ def run_verification(
                 entry_results[n]["earlier_confirmation"] = provenance(ctx.earlier_confirmation)    # VER-068
             if ctx is not None and res.verdict != "not-attempted":
                 groups.setdefault(plan.id, []).append((n, plan, ctx, res))
-            # A finding is reviewed and rated once, after its last variant; deferral (above) keeps a confirmed
-            # finding's later variants together, so this is still a single group of all its tested variants.
+            # A finding is reviewed and rated once, after its last variant; its tests, also those
+            # that waited (above), are one group.
             # A grouped finding is reviewed at its first confirmation, and what its other locations gave at the end.
             left = [entries[m] for m in pending if entries[m][0].id == plan.id]
             further = {p.location for p, test_it in left if test_it and place(p) not in confirmed_by}

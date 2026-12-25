@@ -835,7 +835,12 @@ def test_an_access_finding_without_a_request_its_proof_can_use_is_not_tested():
     """Without source, missing preparation blocks testing. Source permits diagnosis, not DELETE (VER-014)."""
     put, delete, get = (Endpoint(m, "/api/Items/:id", True) for m in ("PUT", "DELETE", "GET"))
     two, admin = ROLES[:2], ROLES[2:]
-    for endpoints in ((put,), (delete,), (put, delete)):
+    only = _plan("access-control", delete)      # VER-008: nothing the Verifier could send, with or without the source
+    for source in (False, True):
+        for safe in (False, True):
+            assert _blocker(only, identities=two + admin, safe=safe, source=source)[0] == "delete"
+    assert _blocker(only, identities=two, safe=False, source=False, scope={"test_resources": [RESOURCE]}) is None
+    for endpoints in ((put,), (put, delete)):
         plan = _plan("access-control", *endpoints)
         assert _blocker(plan, identities=two + admin, safe=False, source=False)[0] == "access"
         assert _blocker(plan, identities=two + admin, safe=False, source=True) is None

@@ -224,7 +224,7 @@ def _selection(d: Dialog, args, plans) -> bool:
     the next lower severity that has findings. False when there is none or the
     operator declines. The selection is shown with the run settings."""
     def dynamic() -> int:
-        return sum(1 for p in cli._select(args, plans) if p.status == "dynamic")
+        return sum(1 for p in cli._select(args, plans) if p.status == "dynamic" and not p.left_out)
 
     if not any((args.severity, args.min_severity, args.only)):
         args.min_severity = DEFAULT_FLOOR

@@ -37,7 +37,7 @@ appsec-verifier verify --assessment ./appsec-assessment.yaml --scope ./scope.yam
   --identities ./identities.yaml --min-severity high --cost-limit 5 --output ./verification
 ```
 
-Before it sends anything, `verify` checks the assessment, the scope, the identities and the model profile, and shows the test plan: the findings it will test, in order, with the requests the assessment names for each. Under `Not testable` it lists the findings this run cannot test and what they need, such as a second test account, `--allow-intrusive` or a marker file. These findings are reported as `not-attempted`; `--test-all` tests them anyway. `--dry-run` shows the plan and stops without contacting anything.
+Before it sends anything, `verify` checks the assessment, the scope, the identities and the model profile, and shows the test plan: the findings it will test, in order, with the requests the assessment names for each. Under `Not testable` it lists the findings this run cannot test and what they need, such as a second test account, `--allow-intrusive` or a marker file. These findings are reported as `not-attempted`; `--test-all` tests them anyway. Under `Contradicted in code` it lists the findings that the Analyzer's code review speaks against. They are not tested either, although the weakness may still exist; `--test-all` tests all of them, `--only ID` the ones you name. `--dry-run` shows the plan and stops without contacting anything.
 
 After you confirm, the Verifier checks that the target answers, that every test account can sign in and that the model responds. Then it tests the findings, up to four at the same time, and writes the report.
 
@@ -71,7 +71,7 @@ Without a selection, `verify` tests every finding that can be tested against a r
 
 Options combine, so `--category xss --min-severity high` tests the XSS findings of severity high and critical. `--cwe` and `--class` select by CWE or weakness class.
 
-The run tests the `quick` findings first, then the others, most severe first. A finding the assessment describes with several variants, that is several requests for the same weakness, stops once one variant confirms it. A finding that groups several code locations is tested at each of them: it counts as confirmed with the first confirmed location, and its other locations follow after all other findings, as far as the limits allow. Set a higher `--max-duration` when you want a result for each location.
+The run tests the `quick` findings first, then the others, most severe first. Each finding is tested once before the further variants or code locations of any finding follow. A finding the assessment describes with several variants, that is several requests for the same weakness, stops once one variant confirms it. A finding that groups several code locations is tested at each of them: it counts as confirmed with the first confirmed location, and its other locations follow as far as the limits allow. Set a higher `--max-duration` when you want a result for each location.
 
 ### Model and costs
 

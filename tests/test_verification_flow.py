@@ -56,11 +56,11 @@ def test_runner_stops_sibling_variants_at_shared_cap_but_continues_other_finding
     plans = [replace(first, variant_id="a"), _plan("T-2", "xss"),
              replace(first, variant_id="b"), replace(first, variant_id="c"), _plan("T-3", "xss")]
     results = _run(plans, registry=registry)["results"]
-    assert seen == [("T-1", "a"), ("T-2", None), ("T-1", "b"), ("T-3", None)]
-    assert results[3]["verdict"] == "not-attempted" and results[3]["limits_hit"] == "finding-cost"
-    assert results[4]["verdict"] == "inconclusive"
-    assert [s["status"] for s in summaries[2]] == ["inconclusive", "active", "pending"]
-    assert summaries[2][0]["reason"] == "prerequisite unresolved"
+    assert seen == [("T-1", "a"), ("T-2", None), ("T-3", None), ("T-1", "b")]
+    assert results[4]["verdict"] == "not-attempted" and results[4]["limits_hit"] == "finding-cost"
+    assert results[2]["verdict"] == "inconclusive"
+    assert [s["status"] for s in summaries[3]] == ["inconclusive", "active", "pending"]
+    assert summaries[3][0]["reason"] == "prerequisite unresolved"
 
 
 def test_review_calls_obey_shared_finding_cap_without_overwriting_proof():

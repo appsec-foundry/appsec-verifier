@@ -16,9 +16,9 @@ shown without --verbose as well.
 The findings of a category (VER-026) stand between lines outside the grid, unlike AppSec Analyzer's phases,
 whose bounds are grid entries, since FINDING here holds findings: before them an underlined heading,
 ``SQL injection: testing 2 findings`` with the name in bold, after them its name with the count of each result in
-that result's colour and the time the category took. The remaining variants of confirmed findings, which are not
-tested, follow under a heading of their own, ``Confirmed findings: 5 further variants not tested``, and without a
-closing line, since each of their findings already has its result.
+that result's colour and the time the category took. The further variants and locations of findings tested
+once follow under a heading of their own, ``Second round: 5 further variants``, and without a
+closing line.
 The ``start`` entry gives the finding's title, then its severity and the requests the assessment names. Under a
 category's heading it leaves out the class, and the title when it only repeats the category's name; under the
 further variants the class follows the severity. The ``agent`` entry after it says that the test agent started:
@@ -136,7 +136,7 @@ _VERDICT_MARKS = {"confirmed": "●", "shown-without-exploit": "◐", "not-repro
                   IN_CODE: "◆", WEAKNESS_IN_CODE: "◇", CONTRADICTED_IN_CODE: "◌", SUPPORTING: "?", "inconclusive": "?"}
 _EVENT_ROLES = {"start": "accent", "agent": "agent", "rating": "accent", "↻": "warn", "⚠": "warn"}
 _SEVERITIES = ("critical", "high", "medium", "low")
-_FURTHER = "Further variants of confirmed findings"     # the group after the categories (VER-026)
+_FURTHER = "Further tests of findings tested once"     # the group after the categories (VER-026)
 _NBSP = "\xa0"       # keeps the run's spend and the model time whole across a wrap, as in AppSec Analyzer
 # A redraw begins a synchronized update and hides the cursor, then shows it again; terminals without
 # synchronized updates ignore the mode. The cursor stays at the line start, as in AppSec Analyzer.
@@ -564,7 +564,7 @@ class RunProgress:
         self._attempts_done = 0
         self._outlook = []
         self._variant_names = {evidence_id(p): name for p in plans if (name := plan_part(p))}
-        # Further variants are only recorded; the further locations of a confirmed finding are tested (VER-082).
+        # What the second round holds: further variants, or tests where a finding has several locations (VER-082).
         self._further = "test" if any(getattr(p, "location", None) for p in plans) else "variant"
         self._warned_time = False
         if not total:
@@ -594,8 +594,8 @@ class RunProgress:
             if agent:
                 self.effort.start(plan.id)
             self._end_series()
-            # A finding that comes back after another one is a confirmed finding's further variant (VER-026); from
-            # then on only those follow.
+            # A finding that comes back after another one is tested again or, once confirmed, only recorded
+            # (VER-026); from then on only those follow.
             again = plan.id in self._numbers and plan.id != self._last_id
             kind = _FURTHER if again or self._group == _FURTHER else self._kinds.get(plan.id) or category(
                 getattr(plan, "cls", None), getattr(plan, "technique", None))
@@ -1100,10 +1100,11 @@ class RunProgress:
 
     def _open_group(self, kind: str, finding: str) -> None:
         """The heading before a category's findings, ``SQL injection: testing 2 findings``, worded like its closing
-        line, or before the further variants of confirmed findings, ``Confirmed findings: 5 further variants not
-        tested`` (VER-026); underlined as long as it is, so it stands out from the findings' bold titles."""
+        line, or before the further tests of findings tested once,
+        ``Second round: 5 further variants`` (VER-026); underlined as long as it is, so it stands out from the
+        findings' bold titles."""
         if kind == _FURTHER:
-            size, name, noun = self.runs - self.runs_started, "Confirmed findings", f"further {self._further}"
+            size, name, noun = self.runs - self.runs_started, "Second round", f"further {self._further}"
         else:
             start = self._order.index(finding) if finding in self._order else len(self._order)
             later = (n for n, other in enumerate(self._order[start:]) if self._kinds.get(other) != kind)
@@ -1113,9 +1114,7 @@ class RunProgress:
         if self.detail != "verbose":
             return
         plural = "" if size == 1 else "s"
-        # VER-026: a confirmed finding's further variants are recorded as not tested; no agent runs for them.
-        rest = f": {size} {noun}{plural}" + (" not tested" if self._further == "variant" else "") \
-            if kind == _FURTHER else f": testing {size} {noun}{plural}"
+        rest = f": {size} {noun}{plural}" if kind == _FURTHER else f": testing {size} {noun}{plural}"
         self._write("")
         self._write(self._fit([(name, "bold"), (rest,)], hang=len(name) + 2))
         self._write(self.st("─" * min(len(name + rest), min(columns(), self.MAX_COLUMNS) - 1), "accent"))

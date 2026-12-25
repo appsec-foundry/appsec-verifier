@@ -93,8 +93,9 @@ def test_the_variants_of_one_finding_keep_their_order_and_never_run_together():
     assert all(len(set(active)) == len(active) for active in probe.together)
     t1 = [(event, variant) for event, finding, variant in probe.order if finding == "T-1"]
     assert t1 == [(e, v) for v in ("variant-001", "variant-002", "variant-003") for e in ("start", "end")]
-    assert [(r["finding_ref"]["id"], r["finding_ref"]["variant"]) for r in doc["results"]][:3] == [
-        ("T-1", "variant-001"), ("T-1", "variant-002"), ("T-1", "variant-003")]
+    # VER-026: the further variants after every finding had its first test
+    assert [(r["finding_ref"]["id"], r["finding_ref"]["variant"]) for r in doc["results"]] == [
+        ("T-1", "variant-001"), ("T-2", None), ("T-3", None), ("T-1", "variant-002"), ("T-1", "variant-003")]
 
 
 def test_a_confirmed_findings_further_variants_come_after_the_other_findings():
