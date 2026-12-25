@@ -447,7 +447,8 @@ def _section(t: dict, results: dict, *, head: bool = True) -> list[str]:
             details += ["", f"**{'Location' if r['finding_ref'].get('location') else 'Variant'} "
                             f"{_md_text(part(r['finding_ref']))}:** {result}"]
         if code_no_result(r):
-            details += ["", f"**Saved runtime verdict:** `inconclusive`, {_md_text(r.get('confidence'))} confidence"]
+            said = f", {_md_text(r['confidence'])} confidence" if r.get("confidence") else ""
+            details += ["", "**Saved runtime verdict:** `inconclusive`" + said]
         out += _supporting_lines(r)
         if r.get("retained"):
             build = r.get("tested_build") or {}
