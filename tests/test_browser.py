@@ -260,6 +260,46 @@ def test_browser_check_without_a_response_step_sends_no_document():
     assert ctx.browser.calls[0]["document"] is None
 
 
+# ── VER-009: a stored payload lets the browser keep observing a late-rendering sink ─
+
+
+def test_browser_check_marks_a_stored_payload_for_the_adaptive_wait():
+    """VER-009: once the finding's own write stored a payload, browser_check tells the browser the payload is
+    stored, so it keeps observing a sink that renders late even when the marker is not yet in the page."""
+    ctx = _ctx(browser=FakeBrowser(result={"executed": False}))
+    ctx.written = {"/api/Feedbacks/9"}        # a prior own-record write succeeded
+    AgentTools(ctx).call("browser_check", {"path": "/about"})
+    assert ctx.browser.calls[0]["stored"] is True
+
+
+def test_browser_check_without_a_stored_write_does_not_extend():
+    """A reflected XSS has no stored write; the short wait stands (the marker is in the page at once anyway)."""
+    ctx = _ctx(browser=FakeBrowser(result={"executed": True}))
+    AgentTools(ctx).call("browser_check", {"path": "/s?q=x"})
+    assert ctx.browser.calls[0]["stored"] is False
+
+
+def test_browser_check_treats_a_rendered_response_as_stored():
+    ctx = _recorded_ctx()
+    AgentTools(ctx).call("browser_check", {"path": "/msg", "response_step": 1})
+    assert ctx.browser.calls[0]["stored"] is True
+
+
+@pytest.mark.parametrize("script_result, expected", [(True, True), (False, False)])
+def test_marker_in_page_reports_presence(script_result, expected):
+    page = SimpleNamespace(evaluate=lambda script, parts: script_result)
+    assert ProofBrowser._marker_in_page(page, ("vrfaa", "bb")) is expected
+
+
+def test_marker_in_page_fails_closed_on_a_page_error():
+    from playwright.sync_api import Error as PlaywrightError
+
+    def boom(script, parts):
+        raise PlaywrightError("page gone")
+
+    assert ProofBrowser._marker_in_page(SimpleNamespace(evaluate=boom), ("vrfaa", "bb")) is False
+
+
 @pytest.mark.parametrize("responses, path, msg", [
     ({}, "/msg", "recorded http_request step"),
     ({1: {"body": "x", "complete": True}}, "/msg", "renderable page"),

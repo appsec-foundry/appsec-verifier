@@ -94,6 +94,10 @@ from .http import ScopeViolation, same_origin
 _SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
 MAX_BODY_BYTES = 5 * 1024 * 1024
 MAX_WAIT_MS = 5000
+# VER-009: a stored payload may render late (a rotating gallery, a deferred list). After the agent's short wait the
+# browser keeps observing while the payload is known stored or its marker is still in the page, up to this bound.
+EXTENDED_WAIT_MS = 40000
+_EXTEND_POLL_MS = 1000
 NAVIGATION_TIMEOUT_MS = 30_000
 PAGE_REQUEST_TIMEOUT_S = 5.0       # any request but a document; long polls are cut here
 EVIDENCE_TIMEOUT_MS = 5000         # marking and screenshot of a page whose script may never return
@@ -332,6 +336,22 @@ def _storage_script(target_base: str, items: list[dict]) -> str:
 # (the payload broke out of its HTML context toward script) but is not execution, so it never confirms; it is
 # recorded as "indicative: breaks HTML context". The scan is conservative: a marker part sitting in ordinary text
 # or a benign attribute value does not count.
+# Whether the payload is rendered into the page now: a marker part in an element's attribute (an injected
+# `onerror`) or in visible text. Inline <script> source is skipped, so the finding's own reflected script text does
+# not count as "present"; only content the page rendered does.
+_MARKER_PRESENT_SCRIPT = """(parts) => {
+  try {
+    const hit = (s) => { for (const p of parts) { if (p && String(s).includes(p)) return true; } return false; };
+    for (const el of document.querySelectorAll('*')) {
+      if (el.tagName === 'SCRIPT') continue;
+      for (const a of el.attributes || []) { if (hit(a.value)) return true; }
+    }
+    if (document.body && hit(document.body.innerText)) return true;
+  } catch (e) {}
+  return false;
+}"""
+
+
 _MARKUP_BREAK_SCRIPT = """(parts) => {
   try {
     for (const el of document.querySelectorAll('*')) {
@@ -691,10 +711,21 @@ class ProofBrowser:
         """Load `url` and report whether the marker executed; see `_check` for the arguments."""
         return self._guarded(self._check, url, **kwargs)
 
+    @staticmethod
+    def _marker_in_page(page, marker: tuple[str, str]) -> bool:
+        """VER-009: whether a part of the marker is present in the page's HTML or visible text now, so the adaptive
+        wait keeps observing a payload that is rendered but has not yet executed. Fails closed on any page error."""
+        from playwright.sync_api import Error as PlaywrightError
+
+        try:
+            return bool(page.evaluate(_MARKER_PRESENT_SCRIPT, [p for p in marker if p]))
+        except PlaywrightError:
+            return False
+
     def _check(self, url: str, *, identity_headers: dict, target_base: str, marker: tuple[str, str],
                finding_id: str, wait_ms: int, safe: bool, role: str | None = None,
                observation: dict | None = None, name: str | None = None, document: dict | None = None,
-               web_storage: list[dict] | None = None) -> dict:
+               web_storage: list[dict] | None = None, stored: bool = False) -> dict:
         """`finding_id` is shown in the captions, `name` (by default `finding_id`) names the files. With
         `document`, the first navigation is served from a response the Verifier already recorded, under its own
         content type and security headers (VER-009); every other request still goes through `answer()`."""
@@ -800,7 +831,9 @@ class ProofBrowser:
                 status = resp.status if resp else None
             except PlaywrightError:
                 error = "navigation failed or was blocked"
+            load_started = time.monotonic()
             wait = max(0, min(int(wait_ms), MAX_WAIT_MS))
+            navigation_deadline = until[0]
             until[0] = min(until[0], time.monotonic() + wait / 1000)
             if not limits:
                 page.wait_for_timeout(wait)
@@ -808,6 +841,22 @@ class ProofBrowser:
                 raise limits[0]
             joined = marker[0] + marker[1]
             executed = any(message == joined for _, message in events)
+            # VER-009: keep observing a late-rendering stored sink while the payload is known stored or its marker is
+            # still in the page, up to EXTENDED_WAIT_MS from load, bounded by the finding's remaining time. The
+            # agent's short wait stays the common path: this extends only when execution has not yet been seen.
+            if not executed and error is None and observation is None and document is None:
+                extend_until = min(navigation_deadline, load_started + EXTENDED_WAIT_MS / 1000)
+                while not executed and not limits and time.monotonic() < extend_until:
+                    if not (stored or self._marker_in_page(page, marker)):
+                        break
+                    step = min(_EXTEND_POLL_MS / 1000, extend_until - time.monotonic())
+                    if step <= 0:
+                        break
+                    until[0] = min(navigation_deadline, time.monotonic() + step)
+                    page.wait_for_timeout(int(step * 1000))
+                    executed = any(message == joined for _, message in events)
+                if limits:
+                    raise limits[0]
             markup_break = False
             if not executed and error is None and observation is None:
                 # VER-009: the XSS marker did not execute; record whether it still broke out of its HTML context.

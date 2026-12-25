@@ -1342,6 +1342,9 @@ class AgentTools:
                 role=role,
                 document=document,
                 web_storage=web_storage,
+                # VER-009: the finding's own write stored a payload, so a late-rendering sink is still observed
+                # past the short wait even when the marker is not yet in the page (a gallery not yet rotated to it).
+                stored=bool(getattr(self.ctx, "written", None)) or response_step is not None,
             )
         except BrowserError as exc:
             raise ToolError(str(exc)) from exc

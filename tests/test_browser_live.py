@@ -72,6 +72,11 @@ class Target:
                      "background:#4caf50'>You solved a challenge</div><canvas style='position:fixed;inset:0;"
                      "width:100%;height:100%;pointer-events:none'></canvas><div style='height:900px'></div>"
                      "</body></html>",
+            # A stored sink that renders late: the payload is injected 6 s after load, past the short wait.
+            "/late": "<html><body><p>loading</p><script>setTimeout(() => {"
+                     "const d = document.createElement('div');"
+                     f"d.innerHTML = {('<img src=x onerror=\"alert(' + marker_expression(MARKER) + ')\">')!r};"
+                     "document.body.appendChild(d); }, 6000);</script></body></html>",
             "/webrtc": "<html><body><script>const port = new URLSearchParams(location.search).get('port');"
                        "const pc = new RTCPeerConnection({iceServers: [{urls: 'stun:127.0.0.1:' + port}]});"
                        "pc.createDataChannel('x'); pc.createOffer().then(o => pc.setLocalDescription(o));"
@@ -95,6 +100,24 @@ def browser(tmp_path):
 def _check(b, path, finding="T-1"):
     return b.check(BASE + path, identity_headers={}, target_base=BASE, marker=MARKER, finding_id=finding,
                    wait_ms=300, safe=True)
+
+
+def test_a_stored_payload_that_renders_late_is_caught_by_the_adaptive_wait(browser):
+    """VER-009: the payload is injected 6 s after load, past the short wait. Because it is stored, the browser keeps
+    observing and sees the execution."""
+    b, _, _ = browser
+    result = b.check(BASE + "/late", identity_headers={}, target_base=BASE, marker=MARKER,
+                     finding_id="T-1", wait_ms=300, safe=True, stored=True)
+    assert result["executed"] is True
+
+
+def test_a_late_sink_that_is_not_stored_keeps_to_the_short_wait(browser):
+    """Without a stored payload and with the marker not yet in the page, the browser returns after the short wait
+    and does not extend, so the 6 s injection is not seen."""
+    b, _, _ = browser
+    result = b.check(BASE + "/late", identity_headers={}, target_base=BASE, marker=MARKER,
+                     finding_id="T-2", wait_ms=300, safe=True, stored=False)
+    assert result["executed"] is False
 
 
 def test_executed_marker_is_proven_with_owner_only_evidence(browser):
