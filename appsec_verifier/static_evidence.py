@@ -1,7 +1,8 @@
-"""What the assessment's static analysis confirmed (VER-081).
+"""What the assessment's static analysis established (VER-081).
 
-Reporting only. A finding the Analyzer confirmed in the code keeps that statement in the console and the reports
-when the runtime test ends without a result. The saved verdict, confidence, rating and proof checks never read it.
+Reporting only. A finding the Analyzer confirmed in the code, or showed as a weakness without a self-standing
+exploit, keeps that statement in the console and the reports when the runtime test ends without a result. The
+saved verdict, confidence, rating and proof checks never read it.
 """
 
 from __future__ import annotations
@@ -11,6 +12,10 @@ LABEL = "confirmed in code"
 ATTRIBUTION = "AppSec Analyzer, static analysis"
 NO_RESULT = "no result"
 FIELD = "confirmed_in_code"        # on a finding's plan and on its result rows, only where it is true
+WEAKNESS_IN_CODE = "weakness-in-code"   # display group only, never a verdict
+WEAKNESS_LABEL = "weakness only"
+WEAKNESS_FIELD = "weakness_in_code"     # on a finding's plan and on its result rows, only where it is true
+CODE_STANDS = (IN_CODE, WEAKNESS_IN_CODE)   # the display groups where the code result leads, runtime added none
 _ESTABLISHED = ("llm-verified", "absence-verified", "verified-prior")
 _LEGACY_ESTABLISHED = ("verified", "verified-prior")
 _CONTRADICTION = {
@@ -38,28 +43,61 @@ def confirmed_in_code(threat: dict) -> bool:
     return _text(threat.get("evidence_check")) in _LEGACY_ESTABLISHED
 
 
+def weakness_in_code(threat: dict) -> bool:
+    """Whether the Analyzer's static analysis establishes the finding's weakness but not a self-standing exploit
+    (code_check "weakness-only": evidence established at the insecure-practice tier, where is_confirmed is False;
+    see code_check in scripts/shared/_finding_state.py). Reporting only, like confirmed_in_code, and disjoint from
+    it: a finding is at most one of the two."""
+    if threat.get("source") in ("deployment-check", "dependency-check") or threat.get("evidence_review_contradicted"):
+        return False
+    if confirmed_in_code(threat):
+        return False
+    if _text(threat.get("evidence_tier")) != "insecure-practice":
+        return False
+    if basis := _text(threat.get("evidence_basis")):
+        return basis in _ESTABLISHED
+    return _text(threat.get("evidence_check")) in _LEGACY_ESTABLISHED
+
+
 def with_static_evidence(row: dict, threat: dict | None) -> dict:
     """A copy of a result row that says what its finding's assessment entry says, also for a row an earlier version
     saved. Without the entry the row stays as it is."""
     if threat is None:
         return row
-    row = {key: value for key, value in row.items() if key != FIELD}
-    return {**row, FIELD: True} if confirmed_in_code(threat) else row
+    row = {key: value for key, value in row.items() if key not in (FIELD, WEAKNESS_FIELD)}
+    if confirmed_in_code(threat):
+        return {**row, FIELD: True}
+    if weakness_in_code(threat):
+        return {**row, WEAKNESS_FIELD: True}
+    return row
 
 
 def note_static_evidence(doc: dict, assessment: dict | None) -> dict:
-    """The report with this statement on its rows, and how many of its inconclusive rows carry it."""
+    """The report with this statement on its rows, and how many of its inconclusive rows carry each."""
     threats = {t.get("id"): t for t in (assessment or {}).get("threats") or [] if isinstance(t, dict)}
     rows = [with_static_evidence(r, threats.get((r.get("finding_ref") or {}).get("id"))) for r in doc["results"]]
-    summary = {key: value for key, value in (doc["meta"].get("summary") or {}).items() if key != FIELD}
+    summary = {k: v for k, v in (doc["meta"].get("summary") or {}).items() if k not in (FIELD, WEAKNESS_FIELD)}
     if count := sum(no_runtime_result(r) for r in rows):
         summary[FIELD] = count
+    if count := sum(weakness_no_result(r) for r in rows):
+        summary[WEAKNESS_FIELD] = count
     return {**doc, "meta": {**doc["meta"], "summary": summary}, "results": rows}
 
 
 def no_runtime_result(row: dict) -> bool:
-    """The code shows the weakness and the runtime test ended without a result."""
+    """The static analysis confirmed the finding's exploitability and the runtime test ended without a result."""
     return row.get("verdict") == "inconclusive" and bool(row.get(FIELD))
+
+
+def weakness_no_result(row: dict) -> bool:
+    """The static analysis showed the finding's weakness but no self-standing exploit, and the runtime test ended
+    without a result."""
+    return row.get("verdict") == "inconclusive" and bool(row.get(WEAKNESS_FIELD))
+
+
+def code_no_result(row: dict) -> bool:
+    """The code result stands (confirmed exploitability or weakness only) and the runtime test gave no result."""
+    return no_runtime_result(row) or weakness_no_result(row)
 
 
 def contradiction(rows: list[dict]) -> str:

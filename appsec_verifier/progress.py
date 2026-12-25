@@ -90,7 +90,7 @@ from .agent.experiments import agent_controls
 from .locations import located, location_results, plan_part, tested_text
 from .planning import category, category_name, evidence_id
 from .preflight import printable
-from .static_evidence import IN_CODE, NO_RESULT
+from .static_evidence import CODE_STANDS, IN_CODE, NO_RESULT, WEAKNESS_IN_CODE
 from .term_style import MAX_COLUMNS as _WIDEST
 from .term_style import Style, columns
 from .verify.effort import RunEffort, short_reason
@@ -116,13 +116,13 @@ _ANSI = re.compile(r"\033\[[0-9;]*m")
 # the tested requests. A finding shown without exploit (VER-066) in the colour of a confirmed one, set apart by its
 # mark and, unlike every other verdict, not in bold, so a confirmed finding stands out more.
 _VERDICT_ROLES = {"confirmed": "critical", "shown-without-exploit": "critical", "not-reproducible": "muted",
-                  "blocked-by-control": "muted", IN_CODE: "bold", SUPPORTING: "high", "inconclusive": "warn",
-                  "not-attempted": "muted"}
+                  "blocked-by-control": "muted", IN_CODE: "bold", WEAKNESS_IN_CODE: "muted", SUPPORTING: "high",
+                  "inconclusive": "warn", "not-attempted": "muted"}
 # What a checked negative verdict's proof showed, on the proof line (VER-013).
 _NEGATIVE_SHOWN = {"blocked-by-control": "the application refused the attack",
                    "not-reproducible": "the attack showed no effect"}
 _VERDICT_MARKS = {"confirmed": "●", "shown-without-exploit": "◐", "not-reproducible": "○", "blocked-by-control": "⊘",
-                  IN_CODE: "◆", SUPPORTING: "?", "inconclusive": "?"}
+                  IN_CODE: "◆", WEAKNESS_IN_CODE: "◇", SUPPORTING: "?", "inconclusive": "?"}
 _EVENT_ROLES = {"start": "accent", "agent": "agent", "rating": "accent", "↻": "warn", "⚠": "warn"}
 _SEVERITIES = ("critical", "high", "medium", "low")
 _FURTHER = "Further variants of confirmed findings"     # the group after the categories (VER-026)
@@ -874,7 +874,8 @@ class RunProgress:
                 self._record("result", _line([(said, role, "bold"), *([(f": {shown}", role)] if shown else [])],
                                              where), role=role)
                 return
-            in_code = result.verdict == "inconclusive" and getattr(plan, "confirmed_in_code", False)
+            in_code = result.verdict == "inconclusive" and (
+                getattr(plan, "confirmed_in_code", False) or getattr(plan, "weakness_in_code", False))
             if result.supporting_evidence and result.verdict == "inconclusive":
                 said = f"{NO_RESULT} · supporting evidence" if in_code else _VERDICT_LABEL[SUPPORTING]
                 self._record("result", [(said, "high", "bold"),
@@ -903,7 +904,8 @@ class RunProgress:
         """The finding's verdict, marked and highlighted; with ``rating`` (VER-039) its change, if any."""
         verdict = printable(result.verdict)
         row = {"verdict": verdict, "supporting_evidence": result.supporting_evidence,
-               "confirmed_in_code": getattr(plan, "confirmed_in_code", False)}
+               "confirmed_in_code": getattr(plan, "confirmed_in_code", False),
+               "weakness_in_code": getattr(plan, "weakness_in_code", False)}
         with self._lock:
             if self._testing:
                 self._completed.add(plan.id)
@@ -924,7 +926,7 @@ class RunProgress:
             group = _display_group([row])
             label = _VERDICT_LABEL.get(group, verdict)      # as the report and the results at the end name it
             role = _VERDICT_ROLES.get(group)
-            label += f" ({_clip(result.confidence, 10)})" if result.confidence and group != IN_CODE else ""
+            label += f" ({_clip(result.confidence, 10)})" if result.confidence and group not in CODE_STANDS else ""
             mark = _VERDICT_MARKS.get(group)
             parts = [(f"{mark} {label}" if mark else label, *([role] if role else []),
                       *([] if verdict == "shown-without-exploit" else ["bold"]))]
@@ -942,7 +944,7 @@ class RunProgress:
             why = _clip(self._text(why), 320) if why else (
                 _clip(_first_sentence(self._text(result.rationale)), 160)
                 if result.rationale and not self._noted and not self._explained else "")
-            if group == IN_CODE:
+            if group in CODE_STANDS:
                 why = f"Runtime test: {NO_RESULT}. {why}".rstrip()
             negative = not_verified_text({"verdict": result.verdict, "proof": result.proof, "poc": result.poc,
                                           "finding_ref": {"instance": getattr(plan, "instance", None),
@@ -975,7 +977,7 @@ class RunProgress:
             roles = (role,) if group == "shown-without-exploit" else (role, "bold")
             parts = [(severity, severity if severity in _SEVERITIES else "muted"),
                      (f"{mark} {_VERDICT_LABEL[group]}", *roles),
-                     *([f"confidence {confidence}"] if group != IN_CODE else []), duration(seconds)]
+                     *([f"confidence {confidence}"] if group not in CODE_STANDS else []), duration(seconds)]
             if self._spent is not None:
                 parts.append([("run" + _NBSP,), *self._spend()])
             if len(rows) > 1 or located(rows):
@@ -984,7 +986,7 @@ class RunProgress:
                     parts.extend(_clip(self._text(said), 320) for said in location_results(rows, _overall))
             if further:
                 parts.append(f"{further} more after the other findings")
-            if group == IN_CODE:
+            if group in CODE_STANDS:
                 parts.append(f"runtime test: {NO_RESULT}, {short_reason(lead) if lead else 'Mixed variant results'}")
             elif group in ("inconclusive", "not-attempted"):
                 parts.append(short_reason(lead) if lead else

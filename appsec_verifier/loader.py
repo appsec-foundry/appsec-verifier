@@ -22,7 +22,7 @@ from jsonschema.validators import validator_for
 from .endpoints import Endpoint, finding_brief, finding_endpoints, preparation_endpoints
 from .locations import split
 from .matchkey import match_key
-from .static_evidence import confirmed_in_code
+from .static_evidence import confirmed_in_code, weakness_in_code
 from .verification_context import context_errors, finding_context
 from .version_info import resource_root
 
@@ -79,6 +79,7 @@ class FindingPlan:
     location: str | None = None     # the one location of a grouped finding this plan tests (VER-082)
     locations: tuple[FindingPlan, ...] = ()  # a grouped finding narrowed to each location; see planning.expand_variants
     confirmed_in_code: bool = False # the Analyzer's static analysis confirmed it; reporting only (VER-081)
+    weakness_in_code: bool = False  # the Analyzer's static analysis showed a weakness only; reporting only (VER-081)
 
 
 def _first_location(threat: dict) -> str | None:
@@ -132,6 +133,7 @@ def classify(threat: dict, catalog: dict[str, dict], surface=None) -> FindingPla
         locations=tuple(replace(part, location=spot, brief=part.brief or finding_brief(threat))
                         for spot, part in parts),
         confirmed_in_code=confirmed_in_code(threat),
+        weakness_in_code=weakness_in_code(threat),
     )
 
 

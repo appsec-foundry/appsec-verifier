@@ -134,6 +134,7 @@ def _result_entry(idx: int, plan: FindingPlan, res: ProbeResult) -> dict:
         "technical_review": res.technical_review,
         **({"supporting_evidence": res.supporting_evidence} if res.supporting_evidence else {}),
         **({"confirmed_in_code": True} if plan.confirmed_in_code else {}),
+        **({"weakness_in_code": True} if plan.weakness_in_code else {}),
         "selection_reason": plan.selection_reason,
         "target_location": res.target_location
         or ({"source_file": plan.instance.rsplit(":", 1)[0], "source_line": None} if plan.instance else None),

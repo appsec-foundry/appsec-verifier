@@ -15,7 +15,7 @@ from pathlib import Path
 import yaml
 from jsonschema.validators import validator_for
 
-from ..static_evidence import no_runtime_result
+from ..static_evidence import no_runtime_result, weakness_no_result
 from ..version_info import resource_root
 from .effort import PHASES, _reason
 from .narrative import _timestamp
@@ -268,6 +268,8 @@ def _summary(rows):
     supported = {fid for fid, group in open_groups.items() if any(map(_has_support, group))}
     if in_code := sum(any(map(no_runtime_result, group)) for group in open_groups.values()):
         yield f"Confirmed in code  {in_code} of {verdicts['inconclusive']} inconclusive"
+    if weakness := sum(any(map(weakness_no_result, group)) for group in open_groups.values()):
+        yield f"Weakness only in code  {weakness} of {verdicts['inconclusive']} inconclusive"
     if supported:
         yield f"Supporting evidence  {len(supported)} of {verdicts['inconclusive']} inconclusive"
     unstarted = Counter()
