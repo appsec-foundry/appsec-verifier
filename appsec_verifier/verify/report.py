@@ -41,6 +41,7 @@ from urllib.parse import quote
 import yaml
 
 from ..loader import load_verifiable_cwes
+from ..local_time import local_time
 from ..locations import by_location, located, location_results, part, tested_text
 from ..planning import category, category_name
 from ..static_evidence import (
@@ -377,9 +378,8 @@ def _first_sentence(value, limit: int = 240) -> str:
 
 
 def _when(value) -> str:
-    """An ISO-8601 UTC time to the minute, as the Analyzer's changelog shows times."""
-    m = re.fullmatch(r"(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?(?:Z|\+00:00)", str(value or ""))
-    return f"{m.group(1)} {m.group(2)} UTC" if m else " ".join(str(value or "").split())[:300]
+    """A recorded time in this system's time zone, to the minute, as the Analyzer's report shows times."""
+    return local_time(value) or " ".join(str(value or "").split())[:300]
 
 
 def _anchor(finding_id) -> str:

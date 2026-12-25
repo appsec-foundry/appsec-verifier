@@ -595,7 +595,7 @@ def test_exchange_image_marks_the_set_cookie_line_of_the_observed_session_cookie
     assert page.count(f"</mark><span class=note>◀ {label}</span>") == 2
     assert marked == 2 and "<mark>Set-Cookie: lang=" not in page and "s3cr3tvalue" not in page
     assert "[identity customer-a]" in page and "<mark>[identity customer-a]</mark>" not in page  # not decisive here
-    assert "at 2026-11-08T10:12:03Z; nothing sent again." in page
+    assert "at 2026-11-08 10:12:03 UTC; nothing sent again." in page
 
 
 def test_exchange_image_marks_no_cookie_without_a_declared_session_plan():
@@ -1115,10 +1115,11 @@ def test_report_excerpts_keep_marks_but_not_the_images_notes():
     assert poc._code_excerpt("x\ny\nz\nw", lines=[("new", "y"), ("new", "z")]) == "x\n⟦y\nz⟧\nw"   # no line joined
 
 
-def test_screenshots_show_times_to_the_second():
-    assert poc.shown_time("2026-11-08T13:24:45.623716Z") == "2026-11-08T13:24:45Z"
-    assert poc.shown_time("2026-11-08T13:24:45.5+01:00") == "2026-11-08T13:24:45+01:00"
-    assert poc.shown_time("2026-11-08T13:24:45Z") == "2026-11-08T13:24:45Z"
+def test_screenshots_show_local_times_to_the_second(time_zone):
+    time_zone("CET-1CEST,M3.5.0,M10.5.0/3")
+    assert poc.shown_time("2026-11-08T13:24:45.623716Z") == "2026-11-08 14:24:45 CET"
+    assert poc.shown_time("2026-11-08T13:24:45.5+01:00") == "2026-11-08 13:24:45 CET"
+    assert poc.shown_time("no time") == "no time"
 
 
 # ── report and export ────────────────────────────────────────────────────────

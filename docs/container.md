@@ -61,6 +61,7 @@ Further options:
 
 - Add `-it` for questions, hidden password input and the guided run, for example `docker run --rm -it … appsec-verifier /input/appsec-assessment.yaml --output /output/project`.
 - To let the test agent read the source code, mount it read-only and pass it with `--source`: `--volume /path/to/project:/source:ro` and `--source /source`.
+- To show times in the reports, screenshots and on the console in your time zone instead of UTC, pass it as a rule with a name, for example `--env TZ=CET-1CEST,M3.5.0,M10.5.0/3` for Germany. The image has no time zone data, so a name such as `Europe/Berlin` does not work.
 - A login program runs inside the container with the image's Python 3.12, from the directory of the identities file. Keep it next to that file.
 - `preflight` checks the same files before a run, and `preflight --offline` does so without contacting anything.
 
