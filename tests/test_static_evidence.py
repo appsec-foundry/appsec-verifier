@@ -279,6 +279,16 @@ def test_weakness_reports_lead_with_the_code_and_keep_exploitability_open(tmp_pa
     assert doc == saved
 
 
+@pytest.mark.parametrize("fields", [CONFIRMED, WEAKNESS])
+def test_a_saved_verdict_without_a_confidence_names_none(fields, tmp_path):
+    threat = _threat(**fields)
+    _, doc = _run(threat)
+    doc["results"][0]["confidence"] = None
+    for name, report in _reports([threat], doc, tmp_path).items():
+        said = report.split("Saved runtime verdict")[1].split("\n")[0]
+        assert "inconclusive" in said and " confidence" not in said, name
+
+
 def test_the_category_table_counts_weakness_apart():
     threats = [_threat(1, **WEAKNESS), _threat(2), _threat(3, **CONFIRMED)]
     _, doc = _run(threats[0])
