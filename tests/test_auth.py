@@ -252,3 +252,20 @@ def test_redact_masks_configured_secrets_before_any_login():
     mgr, tr = _mgr([FORM], ENV)
     assert mgr.redact('echo pa ss/wörd"1 hunter22 alice@shop.test') == "echo [a password] hunter22 alice@shop.test"
     assert tr.calls == []
+
+
+# ── VER-083: web storage to seed the proof browser comes only from a browser sign-in ──
+
+def test_web_storage_for_comes_only_from_a_browser_sign_in():
+    class FakeBrowserSignIn:
+        def web_storage(self, role, origin):
+            return [("localStorage", "token", "JWT")]
+
+    http = GuardedHttpClient(ScopeGuard(SCOPE), RunBudget(Limits()), FakeTransport())
+    mgr = SessionManager([{"role": "a", "method": "browser"}, {"role": "b", "method": "form"}],
+                         http, env={}, browser=FakeBrowserSignIn(), target="https://app.example.com")
+    assert mgr.web_storage_for("a", "https://app.example.com") == [("localStorage", "token", "JWT")]
+    assert mgr.web_storage_for("b", "https://app.example.com") == []   # form login holds no browser storage
+
+    without, _ = _mgr([{"role": "a", "method": "browser"}], env={})
+    assert without.web_storage_for("a", "https://app.example.com") == []   # no browser sign-in in this run

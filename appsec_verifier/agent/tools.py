@@ -3,7 +3,9 @@
 issue an HTTP request to the target as one of the configured identities (scope-guarded),
 read the evidenced source (repository-confined), and, for XSS findings, load a
 page in the proof browser whose requests go through the same guard (VER-009,
-VER-018). Request derivation checks recorded evidence without contacting the
+VER-018); for a single-page application that keeps its session in web storage
+the browser is seeded with it for the target origin (VER-083). Request
+derivation checks recorded evidence without contacting the
 target (VER-008, VER-043). A read the finding's own request needs but the
 assessment never names is sent as a bounded GET prerequisite (VER-047).
 
@@ -1318,6 +1320,7 @@ class AgentTools:
             origin = self._bound_origin(role)
             headers = self._session_headers(role)
         url = self._url(path)
+        web_storage = self._web_storage_items(role, origin)
         if not isinstance(wait_ms, int) or isinstance(wait_ms, bool):
             raise ToolError("wait_ms must be an integer number of milliseconds")
         # VER-009: observe execution in a response the agent already recorded for this finding (a payload that
@@ -1338,6 +1341,7 @@ class AgentTools:
                       or bool(role and self._privileged(role))),
                 role=role,
                 document=document,
+                web_storage=web_storage,
             )
         except BrowserError as exc:
             raise ToolError(str(exc)) from exc
@@ -1368,6 +1372,49 @@ class AgentTools:
                             "recorded request's path")
         return {"status": render.get("status"), "content_type": render.get("content_type") or "text/html",
                 "headers": render.get("headers") or {}, "body": recorded.get("body") or ""}
+
+    def _web_storage_items(self, role: str | None, origin: str) -> list[dict]:
+        """The local/session storage items to set in the proof browser for the target origin before an XSS
+        navigation, so a single-page application that keeps its session in web storage signs itself in (VER-083).
+        Operator-declared entries (scope `web_storage`) whose `{token}` is filled from the identity's session, plus
+        the target-origin web storage a browser sign-in left for `role` (VER-069). The token value is bound to the
+        origin by the browser (VER-018) and never logged or shown (VER-016)."""
+        from ..auth.sessions import _bearer_token
+
+        token: str | None = None
+        if role:
+            try:
+                token = _bearer_token(self._session_headers(role))
+            except ToolError:
+                token = None
+        items: list[dict] = []
+        seen: set[tuple[str, str]] = set()
+
+        def add(area: str, name: str, value: str) -> None:
+            area = "sessionStorage" if area == "sessionStorage" else "localStorage"
+            key = (area, name)
+            if name and value and key not in seen:
+                seen.add(key)
+                items.append({"area": area, "name": name, "value": value})
+
+        for entry in (self.ctx.scope or {}).get("web_storage", []) or []:
+            if entry.get("role") and entry.get("role") != role:
+                continue
+            value = str(entry.get("value", ""))
+            if "{token}" in value:
+                if not token:
+                    continue   # no identity token to fill the template for this navigation
+                value = value.replace("{token}", token)
+            add(entry.get("area", "localStorage"), str(entry.get("name", "")), value)
+
+        if role and self.ctx.sessions is not None:
+            try:
+                carried = self.ctx.sessions.web_storage_for(role, origin)
+            except AttributeError:
+                carried = []
+            for area, name, value in carried or []:
+                add(area, name, value)
+        return items
 
     def _url(self, path) -> str:
         """An absolute http(s) URL as given, anything else appended below the target base URL.

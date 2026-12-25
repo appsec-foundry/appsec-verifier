@@ -478,3 +478,20 @@ def test_the_guided_runs_invocation_keeps_the_browser_sign_in_at_the_terminal(tm
     args = cli.build_guided_parser().parse_args([str(tmp_path / "a.yaml"), "--url", URL, "--browser-login"])
     parts = guided.equivalent_invocation(args).split()
     assert "--browser-login" in parts and "--non-interactive" not in parts and "--yes" not in parts
+
+
+# ── VER-083: the target-origin web storage a sign-in left, to seed the proof browser ──
+
+def test_browser_sign_in_web_storage_returns_only_the_target_origins_local_storage():
+    state = {"cookies": [], "id": 0, "origins": [
+        {"origin": URL, "localStorage": [{"name": "token", "value": JWT}, {"name": "lang", "value": "en"}]},
+        {"origin": "https://login.example.net", "localStorage": [{"name": "idp", "value": "secret"}]},
+    ]}
+    site = Site(requests=[Req(URL + "/rest/user/whoami", authorization=f"Bearer {JWT}")],
+                cookies=[cookie("token", "c00k1e")], state=state)
+    browser, *_ = sign_in(site)
+    assert browser.web_storage("account-1", URL) == [("localStorage", "token", JWT), ("localStorage", "lang", "en")]
+    assert browser.web_storage("account-1", URL + "/app") == [("localStorage", "token", JWT),
+                                                              ("localStorage", "lang", "en")]
+    assert browser.web_storage("account-1", "https://login.example.net") == [("localStorage", "idp", "secret")]
+    assert browser.web_storage("unknown-role", URL) == []

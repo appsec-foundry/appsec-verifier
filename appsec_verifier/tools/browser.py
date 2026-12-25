@@ -1,4 +1,4 @@
-"""Proof browser for XSS findings (VER-009, VER-016, VER-018, VER-022).
+"""Proof browser for XSS findings (VER-009, VER-016, VER-018, VER-022, VER-083).
 
 Loads one target page in headless Google Chrome, driven by Playwright (optional
 extra `appsec-verifier[browser]`), and reports whether the finding's marker
@@ -308,6 +308,23 @@ def _init_script() -> str:
     } });
   }
 })();"""
+
+
+def _storage_script(target_base: str, items: list[dict]) -> str:
+    """VER-083: set the declared local/session storage items, but only when the document's own origin is the
+    target's, so a session token is placed for the target origin alone (VER-018) and nowhere a redirect leads."""
+    origin = urlsplit(target_base)
+    target_origin = f"{origin.scheme}://{origin.netloc}"
+    payload = [{"area": i["area"], "name": i["name"], "value": i["value"]} for i in items]
+    template = """(() => {
+  try {
+    if (location.origin !== __ORIGIN__) return;
+    for (const it of __ITEMS__) {
+      try { (it.area === 'sessionStorage' ? sessionStorage : localStorage).setItem(it.name, it.value); } catch (e) {}
+    }
+  } catch (e) {}
+})();"""
+    return template.replace("__ORIGIN__", json.dumps(target_origin)).replace("__ITEMS__", json.dumps(payload))
 
 
 # VER-009: whether a marker part parsed into the DOM as markup structure rather than inert text — the text of an
@@ -676,7 +693,8 @@ class ProofBrowser:
 
     def _check(self, url: str, *, identity_headers: dict, target_base: str, marker: tuple[str, str],
                finding_id: str, wait_ms: int, safe: bool, role: str | None = None,
-               observation: dict | None = None, name: str | None = None, document: dict | None = None) -> dict:
+               observation: dict | None = None, name: str | None = None, document: dict | None = None,
+               web_storage: list[dict] | None = None) -> dict:
         """`finding_id` is shown in the captions, `name` (by default `finding_id`) names the files. With
         `document`, the first navigation is served from a response the Verifier already recorded, under its own
         content type and security headers (VER-009); every other request still goes through `answer()`."""
@@ -760,6 +778,10 @@ class ProofBrowser:
         try:
             context.route_web_socket(re.compile(".*"), _leave_unconnected)
             context.route("**/*", on_route)
+            if web_storage:
+                # VER-083: seed a single-page application's session into web storage, for the target origin only
+                # (VER-018), before its own scripts run, so a page behind a client-side login check renders.
+                context.add_init_script(_storage_script(target_base, web_storage))
             def on_marker(source, kind, message):
                 if len(contexts) >= 20:
                     return

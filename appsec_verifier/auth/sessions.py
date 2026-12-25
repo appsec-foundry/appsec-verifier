@@ -1,5 +1,5 @@
 """Obtain and cache a session per test identity, and return the headers to
-attach to target requests (VER-016, VER-028, VER-040, VER-062, VER-069).
+attach to target requests (VER-016, VER-028, VER-040, VER-062, VER-069, VER-083).
 
 A session is the set of headers an identity attaches to its own origin
 (`target_origin`, else the target base URL), with an optional expiry. It comes
@@ -384,6 +384,16 @@ class SessionManager:
         URL. Its credentials are attached only to that origin (VER-018)."""
         ident = self._by_role.get(role) or {}
         return (ident.get("auth") or {}).get("target_origin") or None
+
+    def web_storage_for(self, role: str, origin: str) -> list[tuple[str, str, str]]:
+        """VER-083: the target-origin web storage a browser sign-in (VER-069) left for `role`, as (area, name,
+        value), to seed the proof browser. Empty for any other login method or when no browser sign-in holds it."""
+        if self._browser is None or (self._by_role.get(role) or {}).get("method") != BROWSER_METHOD:
+            return []
+        try:
+            return self._browser.web_storage(role, origin)
+        except Exception:  # noqa: BLE001 - seeding is best effort; a failure leaves the browser unseeded
+            return []
 
     # ── bookkeeping ──────────────────────────────────────────────────────────
 
