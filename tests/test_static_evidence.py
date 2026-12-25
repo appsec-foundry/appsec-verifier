@@ -16,9 +16,11 @@ from appsec_verifier.loader import classify, load_verifiable_cwes
 from appsec_verifier.progress import RunProgress
 from appsec_verifier.runs import _read
 from appsec_verifier.static_evidence import (
+    CONTRADICTED_IN_CODE,
     IN_CODE,
     WEAKNESS_IN_CODE,
     confirmed_in_code,
+    contradicted_in_code,
     note_static_evidence,
     weakness_in_code,
 )
@@ -41,6 +43,9 @@ from appsec_verifier.verify.supporting import OBSERVED
 
 CONFIRMED = {"evidence_tier": "confirmed-exploitable", "evidence_basis": "llm-verified", "evidence_check": "verified"}
 WEAKNESS = {"evidence_tier": "insecure-practice", "evidence_basis": "llm-verified", "evidence_check": "verified"}
+REASON = "The query | also filters by <b>UserId</b>."
+CONTRADICTED = {"evidence_tier": "insecure-practice", "evidence_basis": "ambiguous", "evidence_check": "ambiguous",
+                "evidence_review_contradicted": {"reason": REASON}}
 SUPPORT = {"kind": "cross-account-read", "steps": [2, 3, 4, 5]}
 
 
@@ -351,3 +356,95 @@ def test_weakness_verdict_rating_and_export_do_not_depend_on_it():
     blocks = [annotate_assessment({"threats": [t]}, d, verification_report="v.yaml")["threats"][0][
         "dynamic_verification"] for t, d in zip((plain, marked), docs, strict=True)]
     assert blocks[0] == blocks[1] and blocks[1]["verdict"] == "inconclusive"
+
+
+@pytest.mark.parametrize(("fields", "said"), [
+    (CONTRADICTED, REASON),
+    ({"evidence_basis": "refuted"}, "No reason recorded."),
+    ({**CONTRADICTED, "evidence_review_contradicted": {"reason": 7}}, "No reason recorded."),
+    ({**CONTRADICTED, "source": "deployment-check"}, None),
+    ({**CONTRADICTED, "source": "dependency-check"}, None),
+    ({"evidence_basis": "ambiguous"}, None),
+    ({**CONFIRMED, "verification_contradicted": [{"file": "a.ts", "line": 1}]}, None),     # still confirmed
+    (CONFIRMED, None), (WEAKNESS, None), ({}, None),
+])
+def test_only_a_contradicting_code_review_counts(fields, said):
+    assert contradicted_in_code(_threat(**fields)) == said
+
+
+def test_contradicted_reports_lead_with_the_code_review_and_its_reason(tmp_path):
+    threat = _threat(**CONTRADICTED)
+    _, doc = _run(threat)
+    assert _display_group(doc["results"]) == CONTRADICTED_IN_CODE
+    saved = deepcopy(doc)
+    reports = _reports([threat], doc, tmp_path)
+    for name, report in reports.items():
+        assert "contradicted in code" in report.lower() and "AppSec Analyzer, static analysis" in report, name
+        assert "Runtime test: no result" in report and "The query" in report and "<b>UserId" not in report, name
+    body = reports["md"].split("🟪 contradicted in code by the")[0]      # the legend explains every colour
+    assert "🟪 1 contradicted in code" in body and "🟨" not in body
+    assert "| Contradicted in code |" in body and "does not mean the weakness is absent" in reports["md"]
+    assert "🟨" not in reports["annotated md"] and "undecided" not in reports["annotated md"].lower()
+    assert 'class="ver-badge is-undecided' not in reports["annotated html"]
+    assert 'id="ver-contradicted"' in reports["annotated html"]
+    assert "**Saved runtime verdict:** `inconclusive`, low confidence" in reports["md"]
+    assert doc == saved
+
+
+@pytest.mark.parametrize("verdict", ["confirmed", "shown-without-exploit", "not-reproducible", "not-attempted"])
+def test_a_runtime_result_leads_over_the_code_review(verdict):
+    threat = _threat(**CONTRADICTED)
+    _, doc = _run(threat, verdict)
+    assert _display_group(doc["results"]) == verdict
+    assert "contradicted_in_code" not in note_static_evidence(doc, {"threats": [threat]})["meta"]["summary"]
+    _, open_doc = _run(threat)
+    if verdict in ("confirmed", "shown-without-exploit"):      # also when only one variant shows it
+        assert _display_group([*open_doc["results"], *doc["results"]]) == verdict
+
+
+def test_the_console_progress_and_run_list_name_the_code_review(tmp_path):
+    threat = _threat(**CONTRADICTED)
+    plan, doc = _run(threat)
+    st = Style(True, truecolor=True)
+    warn = st("x", "warn").split("x")[0].removeprefix("\033[").removesuffix("m")
+    plans = [SimpleNamespace(id="T-001", severity="high")]
+    text = "\n".join(cli._results(st, doc, plans, {}) + cli._results(st, doc, plans, {}, verbose=True))
+    text += "\n".join(cli._verify_summary(st, doc, {k: tmp_path / k for k in ("html", "md", "yaml", "evidence")}, []))
+    assert text.count("The query") == 2 and "untime test: no result" in text and "1 contradicted in code" in text
+    assert "undecided" not in text.lower() and warn not in text
+
+    result = ProbeResult(verdict="inconclusive", confidence="low", rationale="Unclear.", limits_hit="time")
+    for detail in ("verbose", "normal"):
+        out = io.StringIO()
+        progress = RunProgress(out, env={}, live=False, detail=detail)
+        progress.begin([plan])
+        progress.finding(plan)
+        progress.agent_finished(plan, result)
+        progress.finished(plan, result)
+        progress.finding_result(plan, doc["results"], {"changed": False})
+        text = " ".join(out.getvalue().split())
+        assert "◌ contradicted in code" in text and "The query" in text and "undecided" not in text
+
+    merged = note_static_evidence(doc, {"threats": [threat]})
+    (tmp_path / "verification.yaml").write_text(yaml.safe_dump(merged))
+    verdicts = _read("p", tmp_path).verdicts
+    assert "1 contradicted in code" in verdicts and "undecided" not in verdicts
+    assert "Contradicted in code  1 of 1 inconclusive" in analyze(tmp_path)
+    effort = dict(RunEffort().lines({**merged, "results": [{**r, "retained": False} for r in merged["results"]]},
+                                    show_costs=False))
+    assert effort["Contradicted in code, no runtime result"].startswith("1 ")
+
+
+def test_the_code_review_changes_no_saved_verdict_rating_or_export():
+    plain, marked = _threat(), _threat(**CONTRADICTED)
+    docs = [_run(threat)[1] for threat in (plain, marked)]
+    for doc in docs:
+        doc["meta"]["generated"] = "2026-12-22T12:00:00Z"
+    row = docs[1]["results"][0]
+    assert row.pop("contradicted_in_code") == REASON and row == docs[0]["results"][0]
+    row["contradicted_in_code"] = REASON
+    blocks = [annotate_assessment({"threats": [t]}, d, verification_report="v.yaml")["threats"][0][
+        "dynamic_verification"] for t, d in zip((plain, marked), docs, strict=True)]
+    assert blocks[0] == blocks[1] and blocks[1]["verdict"] == "inconclusive"
+    exports = [build_annotations(d, verification_report="v.yaml") for d in docs]
+    assert exports[0] == exports[1]

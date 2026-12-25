@@ -10,7 +10,14 @@ from collections import Counter
 from typing import NamedTuple
 
 from ..locations import located, location_results, tested_text
-from ..static_evidence import IN_CODE, WEAKNESS_IN_CODE, contradiction, with_static_evidence
+from ..static_evidence import (
+    CONTRADICTED_IN_CODE,
+    IN_CODE,
+    WEAKNESS_IN_CODE,
+    contradiction,
+    review_reason,
+    with_static_evidence,
+)
 from .annotation_context import annotation_context
 from .effort import short_reason
 from .poc import TARGET_DATA_NOTE
@@ -114,6 +121,7 @@ def findings(annotated: dict, doc: dict) -> tuple[dict, list[dict], list[dict]]:
         view = {**block, "verdict": verdict, "reason": reason, "partial": partial,
                 "context": annotation_context(t, rows),
                 "mechanism_only": _mechanism_only(lead), "contradiction": contradiction(rows),
+                "review_reason": review_reason(rows) if verdict == CONTRADICTED_IN_CODE else "",
                 "review_flags": review_flags(rows), "images": images, "tested": not skipped,
                 "gap": (_gap(rows) if rows else "outside this run") if skipped else "",
                 "unsupported": skipped and reason == "Unsupported or incomplete"}
@@ -193,6 +201,7 @@ def _outcomes(tested: list[dict]) -> list[tuple[str, str]]:
              (sum(negative.values()), "not verified", f": {reasons}"),
              (counts[IN_CODE], "confirmed in code", ", no runtime result"),
              (counts[WEAKNESS_IN_CODE], "weakness only", ", no runtime result"),
+             (counts[CONTRADICTED_IN_CODE], "contradicted in code", ", no runtime result"),
              (counts[SUPPORTING], "undecided with supporting evidence", ""),
              (counts["inconclusive"], "undecided", "")]
     return [(f"{n} {label}", note) for n, label, note in lines if n]

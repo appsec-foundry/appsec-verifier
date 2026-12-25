@@ -7,7 +7,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from threading import Lock
 
-from ..static_evidence import no_runtime_result, weakness_no_result
+from ..static_evidence import contradicted_no_result, no_runtime_result, weakness_no_result
 
 PHASES = ("Test agent", "Technical QA", "Presentation", "Evidence QA")
 
@@ -57,7 +57,7 @@ class RunEffort:
 
         lines = []
         limit_hit = None
-        reasons, in_code, weakness = Counter(), Counter(), Counter()
+        reasons, in_code, weakness, against = Counter(), Counter(), Counter(), Counter()
         for row in doc["results"]:
             if row.get("retained"):
                 continue
@@ -65,7 +65,8 @@ class RunEffort:
             if limit in RUN_LIMITS:
                 limit_hit = limit
             if row.get("verdict") == "inconclusive":
-                bucket = in_code if no_runtime_result(row) else weakness if weakness_no_result(row) else reasons
+                bucket = (in_code if no_runtime_result(row) else weakness if weakness_no_result(row)
+                          else against if contradicted_no_result(row) else reasons)
                 bucket[_reason(row)] += 1
         if doc["meta"].get("interrupted"):
             lines.append(("Status", "Partial · interrupted"))
@@ -80,7 +81,8 @@ class RunEffort:
                 coverage += f" · {self.attempts}/{self.variants} runs including variants"
             lines.append(("Coverage", coverage))
         for label, counts in (("Undecided", reasons), ("Confirmed in code, no runtime result", in_code),
-                              ("Weakness only in code, no runtime result", weakness)):
+                              ("Weakness only in code, no runtime result", weakness),
+                              ("Contradicted in code, no runtime result", against)):
             if counts:
                 lines.append((label, " · ".join(f"{n} {reason}" for reason, n in counts.most_common())
                               + " (by attempt)"))

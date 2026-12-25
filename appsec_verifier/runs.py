@@ -27,7 +27,7 @@ _LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 _VERDICTS = (("confirmed", "verified"), ("shown_without_exploit", "verified without exploit"),
              ("not_reproducible", "not verified: not reproduced"), ("blocked", "not verified: blocked by a control"),
              ("confirmed_in_code", "confirmed in code"), ("weakness_in_code", "weakness only in code"),
-             ("inconclusive", "undecided"),
+             ("contradicted_in_code", "contradicted in code"), ("inconclusive", "undecided"),
              ("not_attempted", "not attempted"))
 _STATE_ROLES = {"running": "accent", "finished": "ok", "interrupted": "warn", "unfinished": "warn",
                 "report unreadable": "critical"}
@@ -143,8 +143,8 @@ def _read(project: str, path: Path) -> Run:
     if meta is None:
         return Run(project, path, size, changed, "running" if running else "report unreadable")
     summary = meta.get("summary") if isinstance(meta.get("summary"), dict) else {}
-    # VER-081: confirmed-in-code and weakness-only-in-code inconclusive results are no undecided findings.
-    code = sum(n for key in ("confirmed_in_code", "weakness_in_code")
+    # VER-081: confirmed, weakness-only and contradicted in code: these inconclusive results are no undecided findings.
+    code = sum(n for key in ("confirmed_in_code", "weakness_in_code", "contradicted_in_code")
                if type(n := summary.get(key)) is int)
     if type(summary.get("inconclusive")) is int and 0 < code <= summary["inconclusive"]:
         summary = {**summary, "inconclusive": summary["inconclusive"] - code}
