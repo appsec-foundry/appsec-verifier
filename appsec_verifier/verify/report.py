@@ -257,11 +257,18 @@ def write_reports(doc: dict, out_dir: Path, assessment: dict | None = None, *, e
     from .narrative import load_passes
 
     narratives = load_passes(out_dir / "agent-log.jsonl")
-    markdown = to_markdown(doc, assessment, analyzer_report=analyzer_report, narratives=narratives,
-                           effort=effort)
+    # The results come first: an error while the report is rendered must not lose them (VER-020).
     write_text_atomically(yaml_path, yaml.safe_dump(doc, sort_keys=False, allow_unicode=True))
+    try:
+        markdown = to_markdown(doc, assessment, analyzer_report=analyzer_report, narratives=narratives,
+                               effort=effort)
+        html = to_html(markdown, out_dir, analyzer_report)
+    except Exception:
+        for stale in (md_path, html_path):      # an earlier run's report does not show these results
+            stale.unlink(missing_ok=True)
+        raise
     write_text_atomically(md_path, markdown)
-    write_text_atomically(html_path, to_html(markdown, out_dir, analyzer_report))
+    write_text_atomically(html_path, html)
     return {"yaml": yaml_path, "md": md_path, "html": html_path, "evidence": out_dir / "evidence"}
 
 
@@ -996,7 +1003,10 @@ def _run_lines(doc: dict, analyzer_report: str | None = None) -> list[str]:
                      "answered: " + ", ".join(_inline(fid) for fid in _counted(refusals["stopped"])))
     if meta.get("previous_generated"):
         lines.append(f"- **Continues:** the report of {_when(meta['previous_generated'])}")
-    if meta.get("interrupted"):
+    if meta.get("interrupted") and meta.get("stopped_by_error"):
+        lines.append("- **Incomplete:** an error in the Verifier ended the run early. The findings without a result "
+                     "are listed as not tested; `--resume` continues with them.")
+    elif meta.get("interrupted"):
         lines.append("- **Interrupted:** the findings the run did not reach are listed as not tested.")
     raises = [r for r in (meta.get("limits") or {}).get("cost_limit_raises") or []
               if isinstance(r, dict) and all(isinstance(r.get(k), int | float) for k in ("from", "to"))]

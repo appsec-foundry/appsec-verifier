@@ -207,6 +207,7 @@ def run_verification(
     readiness: dict[str, str] | None = None,
     ask_writes=None,
     failures=None,
+    on_failure=None,
     parallel: int = 1,
     earlier_hints: dict | None = None,
     confirmed_before: list[dict] | None = None,
@@ -215,6 +216,9 @@ def run_verification(
     finding is not tested and reports that reason (not-attempted).
 
     `failures` (failure_debug.FailureDebug) keeps each finding whose verification failed (VER-063).
+
+    `on_failure` receives the report of the findings tested so far when an error ends the run (VER-020); the
+    error is raised afterwards.
 
     `ask_writes` (write_prompt.WritePrompt), in an interactive run that may ask, decides write requests safe
     mode does not send (VER-052): the test agent of a finding can ask while it tests. A finding the operator
@@ -651,10 +655,24 @@ def run_verification(
                 main.serve(lambda: not any(thread.is_alive() for thread in threads))
             except KeyboardInterrupt:
                 interrupt()
-        if state["failed"] is not None:
-            raise state["failed"]
     else:
-        work()
+        try:
+            work()
+        except Exception:  # noqa: BLE001 - kept in state["failed"], raised below
+            pass
+    failed = state["failed"]
+    if failed is not None and (on_failure is None or not isinstance(failed, Exception)):
+        raise failed
+    if failed is not None:      # VER-020: the findings without a result are listed as not tested
+        for n, (plan, _) in enumerate(entries):
+            if n in entry_results:
+                continue
+            order.setdefault(n, (again(n), n))
+            try:
+                entry_results[n] = _result_entry(
+                    0, plan, ProbeResult(verdict="not-attempted", rationale="not tested: the run was interrupted"))
+            except Exception:  # noqa: BLE001 - the entry that ended the run must not replace the run's error
+                pass
     # Attach the original plan by entry, before redaction and resume can change result identifiers.
     if readiness is not None:
         for index, row in entry_results.items():
@@ -664,7 +682,7 @@ def run_verification(
     results = tested()
     for number, entry in enumerate(results, 1):
         entry["result_id"] = f"VF-{number:03d}"
-    interrupted = state["interrupted"]
+    interrupted = state["interrupted"] or failed is not None
     if sessions is not None:
         results = sessions.redact(results)  # VER-016: model text never carries a credential into the report
 
@@ -744,9 +762,13 @@ def run_verification(
         },
         "contacted_target": bool(contacted),
         "interrupted": interrupted,
+        **({"stopped_by_error": type(failed).__name__} if failed is not None else {}),
         "earlier_hints": earlier_hints is not None,    # VER-068: False when the operator turned them off
     }
     for row in results:
         row["tested_build"] = {k: meta["target"][k] for k in ("detected_build", "build_match")}
         row["retained"] = False
+    if failed is not None:
+        on_failure({"meta": meta, "results": results})
+        raise failed
     return {"meta": meta, "results": results}

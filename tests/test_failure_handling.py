@@ -768,6 +768,94 @@ def test_an_operating_system_error_names_its_cause_and_is_not_called_a_defect(mo
     assert "Report bug" not in err and "Traceback" not in err
 
 
+def _crash_at(monkeypatch, finding, verdict="not-reproducible"):
+    """The run ends with an error of the Verifier while the result of `finding` is recorded."""
+    from appsec_verifier.verify import runner
+
+    entry = runner._result_entry
+
+    def crash(idx, plan, res):
+        if plan.id == finding:
+            raise KeyError(SECRET)
+        return entry(idx, plan, res)
+
+    monkeypatch.setattr(runner, "_result_entry", crash)
+
+
+@pytest.mark.parametrize("parallel", ["1", "4"])
+def test_an_error_that_ends_the_run_keeps_the_results_and_the_error(tmp_path, monkeypatch, capsys, parallel):
+    monkeypatch.delenv("APPSEC_VERIFIER_TRACEBACK", raising=False)
+    out = tmp_path / "out"
+
+    class Reproduced:
+        def next_step(self, ctx, history):
+            return {"verdict": {"verdict": "not-attempted", "rationale": "first run"}}
+
+    with monkeypatch.context() as patch:
+        _crash_at(patch, "T-3")
+        rc, _ = _verify(tmp_path, monkeypatch, Reproduced, "--console-log", "--parallel", parallel)
+    err = capsys.readouterr().err
+    assert rc == cli.EXIT_ERROR and "KeyError" in err and "Report bug" in err and SECRET not in err
+    for text in (err, (out / "console.log").read_text()):      # the console log ends with the message too
+        assert "stopped by an internal error" in text
+        assert f"Debug file: {out / 'failed-findings.json'}" in text and "--resume" in text
+    debug = json.loads((out / "failed-findings.json").read_text())
+    assert debug["findings"] == [] and debug["run_error"]["type"] == "KeyError"
+    assert debug["run_error"]["traceback"][-1]["function"] == "crash"
+    assert debug["run_error"]["location"] in debug["code"]
+    doc, errors = report.read_report(out / "verification.yaml")
+    assert not errors and doc["meta"]["interrupted"] is True and doc["meta"]["stopped_by_error"] == "KeyError"
+    kept = {r["finding_ref"]["id"]: r["rationale"] for r in doc["results"]}
+    assert kept["T-1"] == kept["T-2"] == "first run" and "T-3" not in kept
+    assert "an error in the Verifier ended the run early" in (out / "verification.md").read_text()
+
+    _saved_checked_results(tmp_path, 2)
+    Checked.asked = []
+    assert _verify(tmp_path, monkeypatch, Checked, "--resume")[0] == cli.EXIT_OK
+    assert sorted(Checked.asked) == ["T-3", "T-4"]
+    doc = yaml.safe_load((out / "verification.yaml").read_text())
+    assert doc["meta"]["interrupted"] is False and len(doc["results"]) == 4 and "stopped_by_error" not in doc["meta"]
+    assert not (out / "failed-findings.json").exists()
+
+
+def test_an_error_while_the_report_is_rendered_keeps_the_results(tmp_path, monkeypatch, capsys):
+    out = tmp_path / "out"
+    with monkeypatch.context() as patch:
+        patch.setattr(report, "to_markdown", lambda *a, **k: {}["x"])
+        assert _verify(tmp_path, monkeypatch, Checked)[0] == cli.EXIT_ERROR
+    assert "Results so far" in capsys.readouterr().err and not (out / "verification.html").exists()
+    _saved_checked_results(tmp_path, 4)
+    Checked.asked = []
+    rc, target = _verify(tmp_path, monkeypatch, Checked, "--resume")     # nothing left to test: only the report
+    assert rc == cli.EXIT_OK and Checked.asked == [] and target.calls == []
+    assert (out / "verification.html").is_file() and (out / "verification.md").is_file()
+
+
+def test_an_error_during_a_resumed_run_keeps_the_earlier_results(tmp_path, monkeypatch, capsys):
+    assert _verify(tmp_path, monkeypatch, InterruptedAtT3, "--parallel", "1")[0] == cli.EXIT_INTERRUPTED
+    _saved_checked_results(tmp_path, 2)
+    with monkeypatch.context() as patch:
+        _crash_at(patch, "T-4")
+        assert _verify(tmp_path, monkeypatch, Checked, "--resume", "--parallel", "1")[0] == cli.EXIT_ERROR
+    doc = yaml.safe_load((tmp_path / "out" / "verification.yaml").read_text())
+    rows = {r["finding_ref"]["id"]: r["rationale"] for r in doc["results"]}
+    assert rows["T-1"] == rows["T-2"] == "first run" and rows["T-3"] == "checked"
+    assert doc["meta"]["interrupted"] is True
+
+
+def test_a_debug_file_that_cannot_be_written_never_replaces_the_error(tmp_path, monkeypatch, capsys):
+    from appsec_verifier.verify.failure_debug import FailureDebug
+
+    def full(self):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(FailureDebug, "_write", full)
+    _crash_at(monkeypatch, "T-1")
+    assert _verify(tmp_path, monkeypatch, Checked, "--parallel", "1")[0] == cli.EXIT_ERROR
+    err = capsys.readouterr().err
+    assert "KeyError" in err and "debug file not written (OSError)" in err and "Debug file:" not in err
+
+
 def test_a_closed_output_pipe_ends_without_a_message():
     # `appsec-verifier --help | head -0`: the reader is gone before anything is written.
     code = ("import os, sys; from appsec_verifier import cli; r, w = os.pipe(); os.close(r); os.dup2(w, 1); "

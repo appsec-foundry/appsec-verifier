@@ -178,7 +178,7 @@ appsec-verifier verify --non-interactive --yes --profile claude \
 - `verification.html`: the report for reading, in the style of the Analyzer's HTML report; `verification.md` holds the same as Markdown. The summary shows coverage by category, verified findings by severity and links to findings with open technical or evidence reviews. For each finding the report gives the verdict, the confidence, the evidence and a proof of concept: the requests the verdict rests on as raw HTTP and, for UI findings, a screenshot of the exploit or its effect; a verified finding also shows its evidence images.
 - `verification.yaml`: the same results as data ([schema](schemas/verification.schema.yaml)).
 - `agent-log.jsonl`: every step of the agent, refused steps included.
-- `failed-findings.json`, only when the test of a finding failed: its model calls and the error.
+- `failed-findings.json`, only when the test of a finding or the run failed: its model calls and the error.
 - `evidence/`: the recorded requests and responses of each finding (`<finding>-poc.har`), the screenshots and the evidence images. They can show target data, so check them before sharing.
 - `console.log`, with `--console-log`: what the run printed ([console output](docs/cli.md#console-output)).
 - `README.md`: a guide to the files of the run, which one to read first and which to check before sharing. A `README.md` of the directory's own stays, and the run then writes no guide.
