@@ -1599,7 +1599,8 @@ def test_compact_heads_each_test_with_what_is_tested():
     assert [rows[n + 1].strip() for n in at] == [
         "high · Access control · GET /search · q (query)",
         "high · Cross-Site Scripting (XSS) · location 1 of 2 · src/a.php:4 · no request in the assessment",
-        "high · Cross-Site Scripting (XSS) · second round · location 2 of 2 · src/b.php:9 · no request in the assessment"]
+        "high · Cross-Site Scripting (XSS) · second round · location 2 of 2 · src/b.php:9"
+        " · no request in the assessment"]
     assert all(rows[n - 1] == "" for n in at)
 
 
