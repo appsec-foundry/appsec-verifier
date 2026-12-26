@@ -33,9 +33,10 @@ def _locations(error: BaseException) -> list[str]:
     return found[:MAX_LOCATIONS]
 
 
-def unexpected_error(error: Exception) -> str:
+def unexpected_error(error: Exception, kept: list[tuple[str, str]] | None = None) -> str:
     """The message for an exception no command handled. An error of the operating system with a known cause, such
-    as a full disk, is no defect: it is shown with its cause and path, without the address."""
+    as a full disk, is no defect: it is shown with its cause and path, without the address. `kept` names what the
+    run saved before it ended, as label and text."""
     if isinstance(error, OSError) and error.strerror:
         where = f": {error.filename}" if error.filename is not None else ""
         lines = [f"✗ The command stopped: {error.strerror}{where}"]
@@ -43,6 +44,7 @@ def unexpected_error(error: Exception) -> str:
         lines = ["✗ The command stopped by an internal error", f"  - {type(error).__name__}"]
         lines += [f"  - in {location}" for location in _locations(error)]
         lines.append(f"  → Report bug: {report_hint()}")
+    lines += [f"  → {label}: {text}" for label, text in kept or ()]
     if os.environ.get(TRACEBACK_VARIABLE) == "1":
         lines.append("".join(traceback.format_exception(error)).rstrip())
     return "\n".join(lines)

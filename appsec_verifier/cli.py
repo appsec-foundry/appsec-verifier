@@ -22,6 +22,7 @@ import sys
 import textwrap
 import time
 from collections import ChainMap, Counter
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -818,16 +819,25 @@ def cmd_verify(args: argparse.Namespace, invocation: str | None = None, default_
     is removed again when the run wrote nothing into it (VER-058); while the
     run lasts, `held` keeps it marked as in progress (VER-064)."""
     fresh = args.output is None
+    kept = _Kept()
+
+    def run(console, held) -> int:
+        try:
+            return _verify(args, invocation, default_yes, secrets=secrets, pasted=pasted, console=console,
+                           held=held, kept=kept)
+        except BrokenPipeError:
+            raise
+        except Exception as exc:    # noqa: BLE001 - shown here, so that console.log holds the message too
+            return _stopped_by_error(exc, kept)
+
     try:
         with contextlib.ExitStack() as held:
             if not args.console_log:
-                return _verify(args, invocation, default_yes, secrets=secrets, pasted=pasted, console=None,
-                               held=held)
+                return run(None, held)
             from .progress import console_log
 
             with console_log(plain=args.console_log == "plain") as console:
-                return _verify(args, invocation, default_yes, secrets=secrets, pasted=pasted, console=console,
-                               held=held)
+                return run(console, held)
     finally:
         if fresh and args.output:
             from .run_dirs import remove_if_empty
@@ -835,8 +845,53 @@ def cmd_verify(args: argparse.Namespace, invocation: str | None = None, default_
             remove_if_empty(Path(args.output))
 
 
+@dataclass
+class _Kept:
+    """What a `verify` run can still save when an error in the Verifier ends it (VER-020, VER-063)."""
+
+    out_dir: Path | None = None
+    assessment: Path | None = None
+    failures: object = None          # the run's FailureDebug
+    existing: dict | None = None     # the report --resume continues
+    doc: dict | None = None          # the results, once there are any
+    saved: Path | None = None        # the verification.yaml that holds them
+
+
+def _stopped_by_error(exc: Exception, kept: _Kept) -> int:
+    """Save the error and the results so far, and say where. Nothing here replaces the run's own error."""
+    rows = []
+    if kept.failures is not None and kept.failures.record_run(exc):
+        rows.append(("Debug file", f"{kept.failures.path} (private: the error with its traceback)"))
+    if kept.saved is None and kept.doc is not None:
+        path = kept.out_dir / "verification.yaml"
+        try:
+            from .verify import merge_reports
+
+            source = _load_yaml(kept.assessment)
+            doc = kept.doc if kept.existing is None else merge_reports(kept.existing, kept.doc)
+            write_reports(note_static_evidence(doc, source), kept.out_dir, source)
+            kept.saved = path
+        except Exception as error:  # noqa: BLE001 - the results are written before the report is rendered
+            if isinstance(error, OSError) or not _holds(path, kept.doc):
+                print(f"the results so far could not be saved ({type(error).__name__})", file=sys.stderr)
+            else:
+                kept.saved = path
+    if kept.saved is not None:
+        rows.append(("Results so far", f"{kept.saved}; run the same command with --resume to continue"))
+    sys.stdout.flush()
+    print("\n" + "\n".join(printable(line) for line in unexpected_error(exc, rows).split("\n")), file=sys.stderr)
+    return EXIT_ERROR
+
+
+def _holds(path: Path, doc: dict) -> bool:
+    """Whether the report at `path` is the one of `doc`'s run."""
+    report, errors = read_report(path)
+    return not errors and report["meta"].get("generated") == doc["meta"].get("generated")
+
+
 def _verify(args: argparse.Namespace, invocation: str | None, default_yes: bool, *,
-            secrets: dict | None, pasted: list[dict] | None, console, held: contextlib.ExitStack) -> int:
+            secrets: dict | None, pasted: list[dict] | None, console, held: contextlib.ExitStack,
+            kept: _Kept) -> int:
     assessment = Path(args.assessment)
     if not assessment.is_file():
         return _blocked(f"The assessment {assessment} was not found", fix="check the path given with --assessment")
@@ -951,6 +1006,9 @@ def _verify(args: argparse.Namespace, invocation: str | None, default_yes: bool,
             )
         todo = remaining_variants(sel, existing)
         if not any(p.status == "dynamic" and not p.left_out for p in todo):
+            if not (out_dir / "verification.html").is_file():   # an error ended the run before the report (VER-020)
+                paths = write_reports(existing, out_dir, _load_yaml(assessment))
+                print(f"report written from the saved results: {paths['html']}", file=sys.stderr)
             print(
                 f"nothing to resume: every selected finding has a verdict in {existing_path}; nothing was contacted.",
                 file=sys.stderr,
@@ -1205,6 +1263,7 @@ def _verify(args: argparse.Namespace, invocation: str | None, default_yes: bool,
             redact=sessions.redact,
             hidden=(scope.get("marker_file") or {}).get("content"),
         )
+        kept.out_dir, kept.assessment, kept.failures, kept.existing = out_dir, assessment, debug_file, existing
         priced = show_costs and agent_info["profile"] not in SUBSCRIPTION_PROFILES  # these report no amount
         progress = RunProgress(
             detail="quiet" if args.quiet else "verbose" if args.verbose else "compact",
@@ -1269,6 +1328,7 @@ def _verify(args: argparse.Namespace, invocation: str | None, default_yes: bool,
             readiness={fid: _READINESS[rank] for fid, rank in _readiness_ranks(sel, candidates, needs).items()},
             ask_writes=write_prompt,
             failures=debug_file,
+            on_failure=(lambda partial: setattr(kept, "doc", partial)) if contact else None,
             parallel=parallel,
             earlier_hints=earlier,
             confirmed_before=[r for r in (existing or {}).get("results") or []
@@ -1285,6 +1345,8 @@ def _verify(args: argparse.Namespace, invocation: str | None, default_yes: bool,
         if listener is not None:
             listener.close()
 
+    if contact:
+        kept.doc = doc
     refused = egress.violations()
     if refused:     # a code path that tried to bypass the scope guard, refused below it (VER-001, VER-018)
         doc["meta"]["egress_refused"] = refused
@@ -1308,6 +1370,7 @@ def _verify(args: argparse.Namespace, invocation: str | None, default_yes: bool,
     effort = progress.effort.lines(doc, show_costs=show_costs,
                                    api_prices=not agent_info.get("api_billing", False)) if progress else []
     paths = write_reports(doc, out_dir, source, effort=effort)
+    kept.saved = paths["yaml"]
     extra = []
     if contact:
         extra.append(("Run", _run_usage(budget, time.monotonic() - budget.start, agent_info, show_costs)))

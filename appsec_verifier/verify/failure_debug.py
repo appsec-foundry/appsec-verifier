@@ -5,7 +5,7 @@ of the model host or a breach of its confinement (agent/hosts.py), or a test age
 (agent/controller.py), `failed-findings.json` keeps what a person or a model needs to find the cause: every model
 call of that finding with its instructions, schema, prompt and answer, the error with its traceback and the source
 of the Verifier function it passed last, and the run's identity. A reached limit, a cancelled run and a test that
-found no sufficient proof are not failures.
+found no sufficient proof are not failures. An error that ends the whole run is kept as `run_error`.
 
 Target and source data reach the file only as the model received them. The tool actions and the recorded requests
 stay in the action log and the evidence files, which the file names instead of copying them. Before an entry is
@@ -44,7 +44,9 @@ READING_GUIDE = (
     "the model's answer, or the failure of a call that returned none. The tool actions and their outcomes are the "
     "records with the same finding in the action log named by action_log; recorded requests and responses are in "
     "the evidence files the entry lists. Credential values and the marker file's content are replaced by "
-    "placeholders. Decide for each finding whether the cause lies in the Verifier (instructions, schema, step "
+    "placeholders. run_error, when present, is the exception in the Verifier that ended the whole run, with its "
+    "traceback; the findings tested before it are in verification.yaml when it could be written. "
+    "Decide for each finding whether the cause lies in the Verifier (instructions, schema, step "
     "contract, tools or code), in the model's answers, or in the model host or environment, and cite the call or "
     "the code location."
 )
@@ -76,16 +78,21 @@ def _where(filename: str) -> tuple[str, bool]:
         return "/".join(path.parts[-2:]), False
 
 
+def _error(error: BaseException) -> dict:
+    """An exception with its type, message, traceback and last place in the Verifier."""
+    frames, location = [], None
+    for frame in traceback.extract_tb(error.__traceback__):
+        path, inside = _where(frame.filename)
+        frames.append({"at": f"{path}:{frame.lineno}", "function": frame.name, "line": frame.line})
+        location = f"{path}:{frame.lineno}" if inside else location
+    return {"kind": "error", "type": type(error).__name__, "message": _message(error), "location": location,
+            "traceback": frames}
+
+
 def failure(ctx, result, error: BaseException | None = None) -> dict | None:
     """Why the finding's verification failed, or None when it did not fail."""
     if error is not None:
-        frames, location = [], None
-        for frame in traceback.extract_tb(error.__traceback__):
-            path, inside = _where(frame.filename)
-            frames.append({"at": f"{path}:{frame.lineno}", "function": frame.name, "line": frame.line})
-            location = f"{path}:{frame.lineno}" if inside else location
-        return {"kind": "error", "type": type(error).__name__, "message": _message(error), "location": location,
-                "traceback": frames}
+        return _error(error)
     if result.verdict != "inconclusive":
         return None
     if result.limits_hit == "stagnation":
@@ -153,6 +160,7 @@ class FailureDebug:
         self._hidden = hidden or None
         self.run = self._clean(run)
         self.findings: list[dict] = []
+        self.run_error: dict | None = None
         self.instructions: dict[str, str] = {}
         self.schemas: dict[str, object] = {}
         self.code: dict[str, dict] = {}
@@ -177,6 +185,23 @@ class FailureDebug:
         except Exception as exc:  # noqa: BLE001 - the debug file must never change the run or replace its error
             self.disabled = True
             print(f"debug file not written ({type(exc).__name__}); the run goes on", file=sys.stderr)
+
+    def record_run(self, error: BaseException) -> bool:
+        """Keep the error that ends the whole run; returns whether the file holds it."""
+        if self.disabled:
+            return False
+        try:
+            why = _error(error)
+            with self._lock:
+                if why["location"] and (found := _code(why["location"])) is not None:
+                    self.code[why["location"]] = found
+                self.run_error = self._clean({"recorded": _now(), **why})
+                self._write()
+            return True
+        except Exception as exc:  # noqa: BLE001 - the run's own error must stay the one that is reported
+            self.disabled = True
+            print(f"debug file not written ({type(exc).__name__})", file=sys.stderr)
+            return False
 
     def _clean(self, value):
         """`value` with credential values and the marker file's content replaced (VER-012, VER-016)."""
@@ -225,6 +250,7 @@ class FailureDebug:
             "written": _now(),
             "run": self.run,
             "action_log": "agent-log.jsonl",
+            **({"run_error": self.run_error} if self.run_error else {}),
             "findings": self.findings,
             "instructions": self.instructions,
             "schemas": self.schemas,

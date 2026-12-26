@@ -119,7 +119,7 @@ Without `--output`, every run writes to a new directory that only you can read, 
 
 A finding that an earlier run of the same project confirmed against the same target starts from the requests of that confirmation, which the test agent gets as a hint. The proof is checked again as in any run, and the report names the earlier run. `--no-earlier-hints` turns this off, for example to compare Verifier versions. See the [specification](specification.md#earlier-confirmations-ver-068) for which runs count.
 
-Ctrl-C stops a run. The finding under test ends `inconclusive`, and the report is still written.
+Ctrl-C stops a run. The finding under test ends `inconclusive`, and the report is still written. The results are also kept when an error in the Verifier ends the run; `--resume` continues it.
 
 ## What the results mean
 
@@ -184,7 +184,7 @@ In colour, long lines wrap at spaces under their own column, at most 140 columns
 | `verification.yaml` | The same results as data, read by `--resume` and `export`. |
 | `agent-log.jsonl` | Every step of the test agent, refused steps included, without response bodies. With `--log-reasoning`, each step also holds the agent's reasoning. |
 | `evidence/` | Per finding the recorded requests and responses as an HTTP archive (`<finding>-poc.har`) that Burp, ZAP or a browser's developer tools can import, and the screenshots and evidence images. |
-| `failed-findings.json` | Only when a finding's test failed because of an error: its model calls and the error, to find the cause. |
+| `failed-findings.json` | Only when a finding's test failed because of an error, or an error in the Verifier ended the run: the model calls and the error, to find the cause. |
 | `console.log` | With `--console-log`: what the run printed. |
 | `README.md` | A guide to these files: which one to read first and which to check before sharing. A `README.md` of the directory's own stays, and the run then writes no guide. |
 | `appsec-assessment.annotated.yaml`, `.html` and `.md` | With `--annotate`, see which findings came with request variants, which had context without a variant and which lacked details. Each tested finding shows its runtime status and available request sources. In HTML, combine the Analyzer context filter with runtime status, changed rating or recorded application screenshot. Choose All under Runtime status to include untested findings. Each confirmed finding shows its application screenshot or, without one, an image of its HTTP exchange. Choose which severity to show and expand the evidence for details. Keep the run folder for the HAR files. The originals stay unchanged. |
