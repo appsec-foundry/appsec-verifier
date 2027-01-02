@@ -82,7 +82,7 @@ def _private_text(sessions, scope):
     marker = (scope.get("marker_file") or {}).get("content")
 
     def check(text: str) -> bool:
-        return bool(marker and marker in text) or model_data(text, sessions) != text
+        return bool(marker and marker in text) or model_data(text, sessions, words_anywhere=True) != text
 
     return check
 
@@ -246,7 +246,7 @@ def run_verification(
     guard = ScopeGuard(scope)
     if browser is not None:
         browser.private_text = _private_text(sessions, scope)
-        browser.redact = lambda value: model_data(value, sessions)
+        browser.redact = lambda value: model_data(value, sessions, words_anywhere=True)
 
     probed = [
         p.status == "dynamic" and registry.get(p.cls) is not None and evidence_id(p) not in skipped for p in plans
@@ -267,6 +267,7 @@ def run_verification(
             progress = ParallelProgress(progress, parallel, writes=not (safe or read_only))
     contexts = {}
     preparations = Preparations()       # VER-085: for this run only
+    lists_read = {}                     # VER-087: for this run only
     technical_review_budgets = {}
 
     def ctx_factory(plan: FindingPlan) -> ProbeContext:
@@ -331,6 +332,7 @@ def run_verification(
             prepared=preparations.for_finding(
                 plan, writes=writes or not (safe or read_only) or ask_writes is not None),
             preparations=preparations,
+            lists_read=lists_read,
             prior_results=[
                 {
                     "finding": r["finding_ref"]["id"],

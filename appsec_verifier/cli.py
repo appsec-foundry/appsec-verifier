@@ -29,7 +29,7 @@ from urllib.parse import urlsplit
 
 from .auth.accounts import FROM_TARGET
 from .limits import DEFAULT_PARALLEL, MAX_PARALLEL, SUBSCRIPTION_PARALLEL, Limits, RunBudget
-from .loader import AssessmentError, plans_from, read_assessment, repository_labels, select
+from .loader import AssessmentError, left_out_context, plans_from, read_assessment, repository_labels, select
 from .preflight import (
     Check,
     check_accounts,
@@ -1167,7 +1167,8 @@ def _verify(args: argparse.Namespace, invocation: str | None, default_yes: bool,
                 safe,
                 read_only,
                 agent_info,
-                [*notes, *([("Access", "only the restrictions the scope declares (--declared-access-only)"
+                [("Not read", _left_out_note(doc, {p.id for p in sel})), *notes,
+                 *([("Access", "only the restrictions the scope declares (--declared-access-only)"
                              if getattr(args, "declared_access_only", False) else
                              "restrictions assumed where the scope declares none")]
                            if any(p.cls == "access-control" for p in sel) else [])],
@@ -1688,6 +1689,17 @@ def _preflight_plan(st, doc, plans, scope, identities, target, *, safe=True,
     ), lines
 
 
+def _left_out_note(doc: dict, ids=None) -> str | None:
+    """The findings, of `ids` if given, whose recorded test details the Verifier reads only in part (VER-005)."""
+    found = [printable(i) for i in left_out_context(doc) if ids is None or i in ids]
+    if not found:
+        return None
+    return (f"test details of {_count(len(found), 'finding')} read in part, they use values this version does not "
+            "know: "
+            + ", ".join(found[:10]) + (f" and {len(found) - 10} more" if len(found) > 10 else "")
+            + "; a newer Verifier may read them")
+
+
 def _assessment_check(doc: dict, plans) -> Check:
     counts = {s: sum(p.status == s for p in plans) for s in
               ("dynamic", "static-only", "unsupported", "input-incomplete")}
@@ -1698,6 +1710,8 @@ def _assessment_check(doc: dict, plans) -> Check:
     text = f"{summary} · {text}" if summary else text
     if not counts["dynamic"]:
         return Check("Assessment", "warn", f"{text}; nothing can be verified dynamically")
+    if note := _left_out_note(doc):
+        return Check("Assessment", "warn", f"{text}; {note}")
     return Check("Assessment", "ok", text)
 
 
@@ -1979,6 +1993,7 @@ def _blocker(plan, *, identities, browser, listener, scope, safe, source=None) -
     from .agent.access_policy import access_rule, rule_requests
     from .agent.experiments import EXPOSURE_CWES, RECORD_CWES, access_methods, existing_collection, named_roles
     from .endpoints import WRITE_METHODS
+    from .graphql import concerns
     from .verification_context import missing_capabilities, record_segment
 
     if plan.cls == "session" and not any(r["finding_id"] == plan.id for r in scope.get("session_checks", [])):
@@ -2051,7 +2066,8 @@ def _blocker(plan, *, identities, browser, listener, scope, safe, source=None) -
         ):
             return "resource", "a declared test resource names roles unavailable in this run"
         writes = [p for m, p in named if m in ("POST", "PUT", "PATCH", "ALL")]
-        reads = any(m in ("GET", "PAGE", "ALL") for m, _ in named)
+        # VER-086: in intrusive mode a GraphQL query is also read as POST.
+        reads = any(m in ("GET", "PAGE", "ALL") for m, _ in named) or not safe and concerns(plan)
         creates = any(record_segment(p) is None for p in writes)
         changes = any(record_segment(p) is not None for p in writes)
         if named and not source and "resource" not in methods and not (
@@ -2494,7 +2510,7 @@ def _verify_settings(st, assessment, target, scope, sel, limits, safe, read_only
     ]
     for key, note in notes:
         if note:
-            rows.append((key, note, "warn" if note.startswith(("unavailable", "replaces")) else None))
+            rows.append((key, note, "warn" if note.startswith(("unavailable", "replaces", "test details")) else None))
     legend = _RESULT_LEGEND.copy()
     if any(p.status == "dynamic" and p.cls == "access-control" and p.cwe in RECORD_CWES for p in sel):
         legend.insert(1, ("undecided · supporting evidence: review the comparison", "high"))

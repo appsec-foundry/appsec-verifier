@@ -10,7 +10,9 @@ kept as numbers for the action log (VER-017), never any prompt or answer text.
 Each call's instructions, prompt and answer stay with the finding's context, for
 the debug file of a failed verification only (VER-063).
 A call that failed for a reason that may pass is tried once more within the
-same limits (VER-015). A failed call ends only its finding, but after
+same limits (VER-015), and so is one in which the model called one of the
+Verifier's actions as a tool instead of naming it in its answer; the second
+call says so. A failed call ends only its finding, but after
 MAX_FAILED_CALLS failed calls in a row (an exhausted quota, a rejected login, a
 provider that is down) the host makes no further call in the run. A host only
 sends the request and returns a HostReply. For an evidence review a host that
@@ -49,6 +51,13 @@ def _passing(error: str) -> bool:
 # A stop the model reports instead of an answer, named alike on every host that reports one; neither is a failure
 # that may pass, so the call is not repeated (VER-015).
 STOP_FAILURES = {"refusal": "model_refused", "max_tokens": "output_truncated"}
+# The model called one of the Verifier's actions as a tool instead of answering with the step. The session has none, so
+# nothing ran, but the model takes the CLI's "No such tool available" for an outage and gives the finding up. What it
+# answers after that is never used. The call itself, made before the error, is taken as the step if it is a valid one
+# (steps.called_step); otherwise the step is asked for once more with the note below (VER-015).
+ACTION_CALLED = "action_called_as_tool"
+ACTION_CALLED_NOTE = ("\n\nYour last reply called an action as a tool and was discarded; nothing ran. "
+                      "This session has no tools. The actions work: name the action in your answer.")
 # The provider's category of a refusal, such as `cyber`, is named only when it is a short identifier.
 _REFUSAL_CATEGORY = re.compile(r"[a-z][a-z0-9_-]{0,31}")
 MAX_OUTPUT_BYTES = 1_048_576
@@ -78,6 +87,7 @@ class HostReply:
     usage: dict | None = None    # token counts the host reports, numbers only (usage_counts)
     # The host's fallback model answered after the chosen model refused: {"fallback_model", "refusal_category"}.
     fallback: dict | None = None
+    called_as_tool: bool = False    # the step is an action the model called as a tool (VER-015)
 
 
 USAGE_FIELDS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")
@@ -260,6 +270,11 @@ class _PassingFailure(HostCallError):
     """A failed call whose reason may pass; the planner tries it once more (VER-015)."""
 
 
+class _ActionCalled(HostCallError):
+    """The model called an action as a tool and the call is no valid step (ACTION_CALLED); the planner asks once more
+    and says so (VER-015)."""
+
+
 class HostPlanner:
     """Planner protocol over a host. Holds no conversation state: every call is
     rebuilt from the finding and the loop's history."""
@@ -304,11 +319,13 @@ class HostPlanner:
                              images=tuple(images) if self.supports_images else ())
 
     def _request(self, ctx, system: str, payload: str, *, phase, schema=None, review=False, images=()):
-        """One call, tried once more after a failure that may pass (VER-015). The second call passes every check
-        of the first and counts against the same call, cost and time limits; a call with images is not repeated,
-        since later reviews then send text only (VER-042)."""
+        """One call, tried once more after a failure that may pass or an unusable call of an action as a tool
+        (VER-015). The second call passes every check of the first and counts against the same call, cost and time
+        limits; a failed call with images is not repeated, since later reviews then send text only (VER-042)."""
         try:
             return self._call(ctx, system, payload, phase=phase, schema=schema, review=review, images=images)
+        except _ActionCalled:
+            payload += ACTION_CALLED_NOTE    # at the end: what the provider has cached of the prompt stays valid
         except _PassingFailure:
             if images:
                 raise
@@ -365,8 +382,9 @@ class HostPlanner:
             exchange["answer"] = json.dumps(reply.step, default=str)
         if reply.breach or reply.error:
             exchange["failure"] = reply.breach or reply.error
+        called = {"called_as_tool": True} if reply.called_as_tool else {}
         exchange.update({**({"usd": reply.usd} if reply.usd is not None else {}), **(reply.usage or {}),
-                         **(reply.fallback or {})})
+                         **(reply.fallback or {}), **called})
         if reply.breach:
             host.broken = reply.breach
         if reply.fallback and hasattr(ctx.budget, "note_fallback"):
@@ -376,7 +394,7 @@ class HostPlanner:
         # What this call cost and, where the host reports them, its token counts; the next action-log record of
         # the finding carries them (agent/loop.py), so cost per call can be told apart from cost per finding.
         record = {**({"usd": round(reply.usd, 6)} if reply.usd is not None else {}), **(reply.usage or {}),
-                  **(reply.fallback or {})}
+                  **(reply.fallback or {}), **called}
         if record:
             pending = getattr(ctx, "model_calls", None)
             if not isinstance(pending, list):
@@ -394,6 +412,9 @@ class HostPlanner:
             # the cost limit, not a failed call. A ceiling the operator raises lets the call run once more.
             ctx.budget.call_reached_ceiling()
             raise _PassingFailure(f"{host.label} call stopped at the former cost limit")
+        if reply.error == ACTION_CALLED:
+            host.failed_calls = 0        # the provider answered: no sign of an outage
+            raise _ActionCalled(f"{host.label} call failed: {reply.error}")
         if reply.error and images:
             host.images_refused = True   # later reviews of this run send text only (VER-042)
         if reply.error:

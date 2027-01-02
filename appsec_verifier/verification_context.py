@@ -1,4 +1,4 @@
-"""Bounded, source-grounded planning context, never authority (VER-005, VER-008, VER-019, VER-026)."""
+"""Bounded, source-grounded planning context, never authority (VER-005, VER-008, VER-019, VER-026, VER-089, VER-090)."""
 
 from __future__ import annotations
 
@@ -18,16 +18,57 @@ def context_validator():
     return Draft202012Validator(schema)
 
 
+# Rules about a value, as opposed to the structure and the types a context must have (VER-005).
+_VALUE_RULES = ("const", "enum", "minLength", "maxLength", "minItems", "maxItems", "uniqueItems", "pattern", "minimum")
+
+
+def _known(value, schema: dict):
+    """`value` without the fields `schema` does not name, at every level."""
+    if isinstance(value, dict) and "properties" in schema:
+        fields = schema["properties"]
+        return {k: _known(v, fields[k]) for k, v in value.items() if k in fields}
+    if isinstance(value, list) and "items" in schema:
+        return [_known(v, schema["items"]) for v in value]
+    return value
+
+
+def read_context(value) -> tuple[dict | None, list[str], list[str]]:
+    """What this version reads of a finding's context, what it left out of it, and why it cannot be read at all.
+
+    The Analyzer may be newer than the schema here. A field the schema does not name is ignored (VER-005), so it
+    reaches neither a test nor the model. The context only helps to plan a test, so a value outside the schema's
+    rules, such as an input location added later, costs the variant or optional field that holds it, which is
+    listed, not the run. Wrong structure, wrong types and another format version are errors."""
+    validator = context_validator()
+    schema = validator.schema
+    context = _known(value, schema)
+    notes, errors, variants, fields, limit = [], [], set(), set(), None
+    for e in validator.iter_errors(context):
+        path, said = list(e.path), f"verification_context/{'/'.join(map(str, e.path))}: invalid {e.validator}"
+        if e.validator not in _VALUE_RULES or not path or path[0] == "version":
+            errors.append(said)
+            continue
+        notes.append(said)
+        if path == ["variants"]:
+            limit = schema["properties"]["variants"]["maxItems"]
+        elif path[0] == "variants":
+            variants.add(path[1])
+        else:
+            fields.add(path[0])
+    if errors:
+        return None, [], errors[:10]
+    kept = [v for n, v in enumerate(context["variants"]) if n not in variants][:limit]
+    if len({v["id"] for v in kept}) != len(kept):
+        return None, [], ["verification_context: variant ids must be unique"]
+    context = {**{k: v for k, v in context.items() if k not in fields}, "variants": kept}
+    if left := len(value["variants"]) - len(kept):
+        context["unknowns"] = [*context.get("unknowns", []),
+                               f"{left} recorded test variant(s) left out: they use values this version cannot read."]
+    return context, notes, []
+
+
 def context_errors(value) -> list[str]:
-    errors = [
-        f"verification_context/{'/'.join(map(str, e.path))}: invalid {e.validator}"
-        for e in context_validator().iter_errors(value)
-    ]
-    if not errors:
-        ids = [v["id"] for v in value["variants"]]
-        if len(ids) != len(set(ids)):
-            errors.append("verification_context: variant ids must be unique")
-    return errors[:10]
+    return read_context(value)[2]
 
 
 def bounded(value, *, depth=0):
@@ -121,7 +162,8 @@ def proof_limitations(plan) -> list[str]:
     """Known limits of declared paths, not blockers of evidenced alternatives (VER-008, VER-043)."""
     variants = getattr(plan, "verification_context", {}).get("variants", [])
     notes = []
-    if any(i.get("location") == "header" for v in variants for i in v["request"].get("inputs", [])):
+    if any(i.get("location") == "header" and not _is_auth_header(i.get("name", ""))
+           for v in variants for i in v["request"].get("inputs", [])):
         notes.append("The declared input needs a custom header, which the test tools cannot set; "
                      "an evidenced alternative is needed.")
     methods = {v["request"].get("method", "GET") for v in variants}
@@ -133,19 +175,74 @@ def proof_limitations(plan) -> list[str]:
     return notes
 
 
-# The input locations the Verifier's requests can carry; a header, a cookie or any other location they cannot.
-SENDABLE_INPUTS = ("query", "json", "form", "path")
+# The input locations the Verifier's requests can carry; a cookie or any other location they cannot. A header
+# is carried subject to VER-090 (see below). `body` is a raw request body (XML, SOAP, XML-RPC) the agent fills
+# from the accepted experiment's template (VER-088), so a variant that names it as its input is sendable.
+SENDABLE_INPUTS = ("query", "json", "form", "path", "body")
+
+# The request headers that carry a test identity's session (VER-016, VER-028). When a variant names one of these
+# as its input, the value comes from the identity, not the model, so the session already sends it. A name may
+# carry the cookie it sets, such as "Cookie: token"; only the header name before the colon is matched.
+_AUTH_HEADERS = ("authorization", "cookie")
+
+
+def _is_auth_header(name: str) -> bool:
+    """Whether a header-input name is a session authentication header the test identity supplies."""
+    return _header_name(name) in _AUTH_HEADERS
+
+
+# Header names whose value the model may never choose (VER-017, VER-090): the session-identity and proxy
+# headers and the Host header, which decides the target. `Authorization` and `Cookie` reach the target only
+# as a test identity's session supplies them (VER-016, VER-028); the others are never sent for a header input.
+# Any other header is an ordinary request header: the Verifier may send it with the finding's declared name and
+# the model-chosen value, routed through the same scope and steering checks as a query or body input.
+_PROTECTED_HEADERS = ("authorization", "cookie", "proxy-authorization", "host")
+
+
+def _header_name(name: str) -> str:
+    """The header name of an input, lower-cased; a name may carry its value, such as `Cookie: token`."""
+    return name.split(":", 1)[0].strip().lower()
+
+
+def sendable_header_input(name: str) -> bool:
+    """Whether the Verifier may send a header input of this name with a model-chosen value (VER-090): any
+    ordinary header, never a session-identity, proxy or host header (those reach the target only VER-028)."""
+    return _header_name(name) not in _PROTECTED_HEADERS
+
+
+def _header_input_available(name: str, identities: bool) -> bool:
+    """Whether this header input can be exercised: an ordinary header the model fills, or a session
+    authentication header a test identity supplies when the run has one."""
+    return sendable_header_input(name) or (_is_auth_header(name) and identities)
+
+
+def is_upload_finding(plan) -> bool:
+    """Whether a finding is tested by uploading a file (VER-089): its weakness is unrestricted file upload
+    (CWE-434), or a declared request sends a multipart body. Such a finding is offered the `files` upload part
+    and not the raw-body input (VER-088), so the model sends a multipart upload rather than a raw request body.
+    Keyed on the weakness and the declared content type, never on a target's field names or routes."""
+    if getattr(plan, "cwe", None) == "CWE-434":
+        return True
+    variants = getattr(plan, "verification_context", {}).get("variants", [])
+    return any((v["request"].get("content_type") or "").lower().startswith("multipart/") for v in variants)
 
 
 def unsendable_input(variant: dict) -> bool:
-    """Whether a variant declares an input the Verifier cannot send, such as a custom header (VER-026)."""
-    return any(i.get("location") not in SENDABLE_INPUTS for i in (variant.get("request") or {}).get("inputs", []))
+    """Whether a variant declares an input the Verifier cannot send, such as a host or proxy header (VER-026).
+
+    An ordinary header the model fills (VER-090) and a session authentication header its identity supplies
+    (VER-028) are sendable; `Host`, `Proxy-Authorization` and a model-chosen identity header are not."""
+    return any(i.get("location") not in SENDABLE_INPUTS and not (i.get("location") == "header"
+                                                                 and _header_input_available(i.get("name", ""), True))
+               for i in (variant.get("request") or {}).get("inputs", []))
 
 
 def missing_capabilities(variant: dict, *, safe: bool, browser: bool, identities: bool) -> list[str]:
-    """What a variant needs that this run lacks. With a test identity (`identities`), the "header" capability is
-    the authentication header its session sends, unless one of the variant's inputs is itself a header: the
-    Verifier does not send model-chosen headers."""
+    """What a variant needs that this run lacks. The "header" capability covers an ordinary header input the
+    model fills with the finding's declared name (VER-090) and, with a test identity (`identities`), a session
+    authentication header (`Authorization` or `Cookie`) whose value comes from the identity, not the model
+    (VER-028). A `Host` or `Proxy-Authorization` input, or a model-chosen identity header, still cannot be sent,
+    because the Verifier never chooses the value of an identity, proxy or host header (VER-017)."""
     request = variant["request"]
     required = set(variant.get("required_capabilities", []))
     required.update(i["location"] for i in request.get("inputs", []))
@@ -156,7 +253,12 @@ def missing_capabilities(variant: dict, *, safe: bool, browser: bool, identities
         supported.add("state-change")
     if browser:
         supported.add("browser-navigation")
-    if identities and not any(i["location"] == "header" for i in request.get("inputs", [])):
+    header_inputs = [i for i in request.get("inputs", []) if i["location"] == "header"]
+    if header_inputs:
+        if all(_header_input_available(i.get("name", ""), identities) for i in header_inputs):
+            supported.add("header")
+    elif identities:
+        # A variant that declares the header capability without naming a header input needs a session to carry it.
         supported.add("header")
     missing = required - supported
     if request["method"] == "DELETE":

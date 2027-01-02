@@ -1,6 +1,6 @@
 """The action schemas and prompts every model host shares (VER-010, VER-011, VER-017, VER-019, VER-035, VER-043,
 VER-046, VER-047, VER-050, VER-055, VER-056, VER-057, VER-059, VER-060, VER-062, VER-066, VER-067, VER-068,
-VER-078, VER-084, VER-085).
+VER-078, VER-084, VER-085, VER-088, VER-089).
 
 `_tool_defs()` lists the only actions a planner may propose — the confined
 tools (http_request, read_source, find_source, search_source, browser_check,
@@ -23,6 +23,7 @@ from urllib.parse import urlsplit
 
 from ..auth.accounts import FIELDS_ACTION, FIELDS_SCHEMA
 from ..auth.model_data import model_data, prompt_json
+from ..graphql import concerns
 from ..run_plan import for_agent
 from ..verification_context import missing_capabilities, proof_limitations, record_segment
 from ..verify.presentation import PRESENTATION_HELP
@@ -178,6 +179,20 @@ def _tool_defs(cls: str | None = None) -> list[dict]:
                         "description": "An injection experiment's declared path input only; keep the plan path "
                                        "template. Tool-encoded.",
                     },
+                    "body_inputs": {
+                        "type": "object", "minProperties": 1, "maxProperties": 1,
+                        "additionalProperties": {"type": "string", "maxLength": 4000},
+                        "description": "A raw-body injection experiment's declared input only: the value goes into "
+                                       "the plan body template's {{input}} placeholder; the Verifier fills {{marker}} "
+                                       "and keeps the rest and the content type. Omit unless input_location is body.",
+                    },
+                    "headers": {
+                        "type": "object", "maxProperties": 5,
+                        "additionalProperties": {"type": "string", "maxLength": 4000},
+                        "description": "A request header the finding names as its input, with its value. Only a "
+                                       "header declared as an input is sent; the identity, Host and proxy headers "
+                                       "are never set here. Omit unless the finding's input is a header.",
+                    },
                     "params": {
                         "type": "object",
                         "additionalProperties": {"type": ["string", "integer", "number", "boolean"]},
@@ -187,6 +202,18 @@ def _tool_defs(cls: str | None = None) -> list[dict]:
                         "type": "object",
                         "maxProperties": 30,
                         "additionalProperties": {"type": "string", "maxLength": 4000},
+                    },
+                    "files": {
+                        "type": "object",
+                        "minProperties": 1, "maxProperties": 1,
+                        "additionalProperties": {
+                            "type": "object", "additionalProperties": False, "required": ["filename"],
+                            "properties": {"filename": {"type": "string", "minLength": 1, "maxLength": 255},
+                                           "content_type": {"type": "string", "maxLength": 100}},
+                        },
+                        "description": "Upload one multipart file part: the form field name maps to its file name "
+                                       "and optional content type. The Verifier fills the file with a small harmless "
+                                       "payload carrying the finding marker; you cannot set its bytes. A write.",
                     },
                     "prerequisite": {
                         "type": "boolean",
@@ -346,7 +373,7 @@ def _system(ctx) -> str:
         "can be tested only with a write, request that write once: it is refused and kept for the report; then "
         "submit_verdict not-attempted"
     )
-    return _common(ctx, mode, roles) + _class_rules(ctx) + _closing() + _marker_hint(ctx)
+    return _common(ctx, mode, roles) + _class_rules(ctx) + _closing() + _marker_hint(ctx) + _graphql_hint(ctx)
 
 
 def _common(ctx, mode, roles) -> str:
@@ -392,7 +419,7 @@ def _common(ctx, mode, roles) -> str:
         "questions, never permission: resolve them with recorded evidence or a justified supported follow-up "
         "through these same tools. Limits, repetition counts and proof rules never reset. "
         "Tools support queries, JSON/forms, source reads and browser navigation. Writes need permission. "
-        "Custom headers and browser clicks are unavailable; missing capabilities never mean a negative result. "
+        "Browser clicks are unavailable; missing capabilities never mean a negative result. "
     )
 
 
@@ -513,6 +540,24 @@ def _injection_rules() -> str:
     )
 
 
+def _graphql_hint(ctx) -> str:
+    """How to test one argument of a GraphQL operation (VER-086), only for a finding on a GraphQL endpoint."""
+    if not concerns(ctx.plan) or ctx.plan.cls not in ("injection", "access-control"):
+        return ""
+    hint = ("\nGraphQL: an argument is an input of its own, variables.<name>. Keep the operation in fixed with that "
+            "argument as a variable, and any other argument beside it, e.g. method POST, input_location json, "
+            "input_name variables.id, fixed {\"json\": {\"query\": \"query($id: ID) {item(id: $id) {name}}\", "
+            "\"variables.size\": 1}}; for a GET use params instead of json. ")
+    if ctx.plan.cls == "injection":
+        return hint + ("Results are under /data. A mutation needs POST and the finding marker, for example in the "
+                       "operation's name.")
+    return hint + ("With owner, the operation in fixed is the read: send it after the create with the created id, the "
+                   "same for each identity. With existing, give records as each account's value of that argument. For "
+                   "signed_in give fixed "
+                   "without input_name. Only operations that read are compared; as POST they need intrusive mode and "
+                   "normal accounts. An answer with only errors counts as refused.")
+
+
 def _creates(ctx) -> bool:
     """Whether a request the finding names, its evidenced preparation or a route the source registers for it before
     the first model call can create a record: a write without an identifier in its path (VER-010). Requests the
@@ -601,7 +646,10 @@ def _access_hint(ctx) -> str:
             "record that names every account, or a list both accounts get alike, proves nothing. Cite the reads."
             "\nOnce you know a record of each normal account, declare the plan again with records, an object from "
             "each normal account's role to its record's concrete path. The Verifier then sends every read of this "
-            "comparison itself and reports whether it holds and the steps to cite; send none of them yourself."
+            "comparison itself and reports whether it holds and the steps to cite; send none of them yourself. If a "
+            "read without a role gets the record too, add list_path, a GET that lists an account's own records, such "
+            "as /api/my/items: it confirms when that list shows the record to its owner only and is refused without "
+            "a role (VER-087)."
         )
     if "owner" in methods and not _creates(ctx):
         # Run 144: without a creating request the agent spent its steps searching the source for one.

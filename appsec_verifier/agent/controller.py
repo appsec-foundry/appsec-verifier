@@ -1,5 +1,5 @@
 """Deterministic action authority and finite repetition allowances (VER-008, VER-010, VER-011, VER-014, VER-015,
-VER-036, VER-043, VER-047, VER-052, VER-056, VER-057, VER-067, VER-078, VER-085).
+VER-036, VER-043, VER-047, VER-052, VER-056, VER-057, VER-067, VER-078, VER-085, VER-088, VER-089).
 
 ScopeGuard remains the connection authority. Assessment routes and independently
 checked request derivations narrow that scope; model plans alone add nothing.
@@ -41,8 +41,10 @@ import re
 from collections import Counter
 from urllib.parse import parse_qsl, unquote, urlsplit
 
+from .. import graphql
 from ..limits import LimitExceeded, execution_deadline
 from ..tools.http import SAFE_METHODS, same_origin
+from ..verification_context import _header_name as _header_key
 from ..verification_context import path_values, planned_route, record_segment, record_segments
 from .derivation import derive_for_plan, derive_for_write, own_record_request, refused_write, request_hint
 from .experiments import (
@@ -188,6 +190,8 @@ class Controller:
         if accepted.get("kind") == "access-control" and collection:
             # VER-067: each account's list of the record's collection shows whose record it is; a GET only.
             routes.append({"method": "GET", "path": collection})
+        if accepted.get("kind") == "access-control" and accepted.get("list_path"):
+            routes.append({"method": "GET", "path": urlsplit(accepted["list_path"]).path})     # VER-087
         if change and self._names_change(routes, change):
             routes = [*routes, {"method": "GET", "path": change["path"], "derived": True}]
         return routes
@@ -209,6 +213,8 @@ class Controller:
         that later checks know it is none of the finding's requests."""
         if method != "GET":
             raise ToolError("a prerequisite read is a GET only (VER-047)")
+        if graphql.writes(method, path, args.get("params")):
+            raise ToolError("a mutation is a write, also when sent as GET, and no prerequisite read (VER-086)")
         key = f"{method} {path}"
         privileged = args.get("role") in privileged_roles(self.ctx.identities)
         if key not in self.prerequisites:
@@ -352,7 +358,7 @@ class Controller:
         # authorises no route. The other two requests of the comparison pass the checks below like any read.
         plan = self.plan or {}
         if name == "http_request" and args.get("comparison") and plan.get("control_path") == path:
-            if method != "GET" or args.get("role") or not comparison_plan(plan):
+            if method != plan.get("method", "GET") or args.get("role") or not comparison_plan(plan):
                 raise ToolError("the random path of a comparison is read once without credentials (VER-057)")
             return
         # VER-011: the GET an accepted experiment reads after each control, which only the Verifier sends
@@ -443,7 +449,7 @@ class Controller:
         change_write = bool(name == "http_request" and change and method == change["method"]
                             and (not args.get("role") or args["role"] in normal_roles(self.ctx.identities)
                                  and args["role"] != plan.get("owner")) and self._matches(change["path"], route_path))
-        if name == "http_request" and method not in SAFE_METHODS and not any(
+        if name == "http_request" and graphql.writes(method, path, args.get("params")) and not any(
                 r["finding_id"] == self.ctx.plan.id and r["path"] == path and r.get("method", "GET") == method
                 for r in self.ctx.scope.get("test_resources", [])):
             named = change_write and isinstance(change, dict) and change.get("id_field")
@@ -465,8 +471,21 @@ class Controller:
         owner_write = (name == "http_request" and self.plan and self.plan.get("owner") and method not in SAFE_METHODS
                        and args.get("role") == self.plan["owner"])
         # VER-067: under an existing-record plan, the GET of the record's collection, whose lists show the owner.
+        # VER-087: and the list the plan names.
         listing = (name == "http_request" and method == "GET" and bool(self.plan) and bool(self.plan.get("existing"))
-                   and urlsplit(route_path).path.rstrip("/") == existing_collection(self.plan.get("path", "")))
+                   and (urlsplit(route_path).path.rstrip("/") == existing_collection(self.plan.get("path", ""))
+                        or path == self.plan.get("list_path")))
+        if (name == "http_request" and plan.get("owner") and not owner_write and not change_write
+                and graphql.post_read(plan) and method == "POST" and not graphql.reads_by_post(plan, args)):
+            # VER-086, VER-010: the plan's POST only reads; no one but the owner sends a mutation to its endpoint.
+            raise ToolError("under this plan another identity sends only the GraphQL query it reads with; the "
+                            f"mutation that creates the record is {plan['owner']}'s (VER-010, VER-086)")
+        owner_query = (args.get("json") or {}).get("query") if owner_write and not change_write else None
+        if owner_query is not None and not graphql.reads_only(owner_query):
+            # VER-086: the owner's creating mutation shares the read's endpoint but carries its own arguments, not
+            # the read operation's declared input. _write_allowed above checked its marker and that it names no
+            # existing record, so the read-variant gate below does not apply to it.
+            return
         if (name != "plan_test" and self.plan
                 and (self.plan.get("kind") in ("boolean", "timing", "access-control") or self.plan.get("resource"))
                 and not owner_write and not change_write and not listing and not own_write and (
@@ -479,13 +498,15 @@ class Controller:
         if name == "http_request" and self.plan:
             plan = self.plan
             if plan.get("kind") in ("boolean", "timing"):
-                supplied = {k: dict(args.get(k) or {}) for k in ("params", "json", "form", "path_inputs")}
+                supplied = {k: dict(args.get(k) or {}) for k in ("params", "json", "form", "path_inputs",
+                                                                 "headers", "body_inputs")}
                 pairs = parse_qsl(parsed.query, keep_blank_values=True)
                 query_names = [k for k, _ in pairs] + list(supplied["params"])
                 if len(query_names) != len(set(query_names)):
                     raise ToolError("experiment requests cannot contain duplicate query inputs")
                 supplied["params"].update(pairs)
-                location = "path_inputs" if plan["input_location"] == "path" else plan["input_location"]
+                location = {"path": "path_inputs", "header": "headers", "body": "body_inputs"}.get(
+                    plan["input_location"], plan["input_location"])
                 rest = dict(supplied[location])
                 controls = list(control_values(plan).values())
                 # The sink, an operator object rebuilt from bracket notation in a query parameter (VER-011).
@@ -531,10 +552,10 @@ class Controller:
         for r in matching:
             if "inputs" not in r:
                 return
-            names = {"query": set(), "json": set(), "form": set(), "path": set()}
+            names = {"query": set(), "json": set(), "form": set(), "path": set(), "header": set(), "body": set()}
             for i in r["inputs"]:
                 if i["location"] in names:
-                    names[i["location"]].add(i["name"])
+                    names[i["location"]].add(_header_key(i["name"]) if i["location"] == "header" else i["name"])
                     declared.append(f"{i['location']}:{i['name']}")
             query = {k for k, _ in parse_qsl(urlsplit(path).query)} | set(args.get("params") or {})
             if name == "browser_check":
@@ -546,11 +567,14 @@ class Controller:
             # as the comparison without credentials (VER-057), could not be declared on a route with a placeholder.
             filled = set(path_values(self._resolved(r["path"]), self._resolved(path)))
             supplied = {"query": query, "json": set(args.get("json") or {}), "form": set(args.get("form") or {}),
-                        "path": set(args.get("path_inputs") or {}) | (filled if name != "plan_test" else set())}
+                        "path": set(args.get("path_inputs") or {}) | (filled if name != "plan_test" else set()),
+                        "header": {_header_key(h) for h in (args.get("headers") or {})},
+                        "body": set(args.get("body_inputs") or {})}
+            keys = ("query", "json", "form", "path", "header", "body")
             if name == "plan_test":
-                if all(supplied[k] <= names[k] for k in ("query", "json", "form", "path")):
+                if all(graphql.within(supplied[k], names[k]) for k in keys):
                     return
-            elif all(names[k] <= supplied[k] for k in ("query", "json", "form", "path")):
+            elif all(graphql.supplies(names[k], supplied[k]) for k in keys):
                 return
         seen = []
         for d in declared:
@@ -577,8 +601,12 @@ class Controller:
         part = (getattr(self.ctx, "marker", None) or ("",))[0]
         if not part:
             raise ToolError("this finding has no marker, so it sends no write (VER-014)")
-        sent = [path, *(v for k in ("params", "json", "form") for v in _strings(args.get(k)))]
-        if not any(part in v for v in sent if isinstance(v, str)):
+        sent = [path, *(v for k in ("params", "json", "form", "headers") for v in _strings(args.get(k)))]
+        # VER-089/VER-088: an upload carries the marker in the file content the Verifier generates
+        # (AgentTools._upload_part), and a raw-body write at its {{marker}} placeholder (AgentTools._bind_body), not
+        # in an argument the agent sets, so a files or body_inputs request is marker-bearing by construction.
+        if not args.get("files") and not args.get("body_inputs") and not any(
+                part in v for v in sent if isinstance(v, str)):
             raise ToolError(f"a write must carry {part} in its path or a value, so the change can be found "
                             "(VER-014)")
         segment = next(filter(None, (record_segment(r["path"], path) for r in matching)), None)
@@ -595,7 +623,7 @@ class Controller:
         if name in ("http_request", "browser_check"):
             args["method"] = args.get("method", "GET").upper()
             args["role"] = args.get("role") or None
-            for field in ("params", "json", "form"):
+            for field in ("params", "json", "form", "headers"):
                 if not args.get(field):
                     args.pop(field, None)
             # Equivalent query ordering and spelling of URL encoding cannot buy extra attempts.
@@ -624,6 +652,12 @@ class Controller:
     def before(self, name, args, *, experiment=False):
         self._counted = self._preparing = self._own_record = self._written = None
         self.check()
+        if name == "http_request" and not experiment and not any(
+                r["finding_id"] == self.ctx.plan.id for r in self.ctx.scope.get("test_resources", [])):
+            # VER-086: the recorded step and every check see each argument of a GraphQL operation as one input. A
+            # request the operator declares stays as declared.
+            args.update(graphql.canonical(name, args, (getattr(self.ctx, "marker", None) or ("",))[0]
+                                          if str(args.get("method", "GET")).upper() == "POST" else ""))
         if name in ("http_request", "browser_check", "plan_test"):
             if not experiment and (reason := refusal(self.ctx, name, args)):
                 raise ToolError(reason)
@@ -646,7 +680,8 @@ class Controller:
                                         "the finding's experiment allowance is exhausted (at most three)")
                 self._experiment_runs.add(group)
             key = token(["experiment-control", plan_key, key])
-        is_write = name == "http_request" and args.get("method", "GET").upper() not in SAFE_METHODS
+        is_write = name == "http_request" and graphql.writes(args.get("method", "GET"), args.get("path"),
+                                                             args.get("params"))
         # A write is capped at a single send so it cannot repeat a state change (VER-014). The one exception is
         # the probe of an accepted boolean/timing experiment: the proof needs each declared control at least
         # twice (tools.experiment_requests emits two, experiments.injection_check requires >= 2 per group), and
@@ -666,7 +701,8 @@ class Controller:
         self._prepares = bool(self._own_record or self._preparing)
         owner = (self.plan or {}).get("owner")
         if self._prepares or (name == "http_request" and args.get("method", "GET").upper() == "POST"
-                              and not experiment and (not owner or args.get("role") == owner)):
+                              and not experiment and (not owner or args.get("role") == owner)
+                              and not graphql.reads_by_post(self.plan or {}, args)):
             self._written = set(getattr(self.ctx, "written", None) or ())
         if self._own_record:
             # VER-008, VER-014: sent, whatever comes back; a derivation alone, such as one with a wrong prefix, uses

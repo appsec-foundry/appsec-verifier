@@ -1,6 +1,7 @@
 """The exact, narrow tool surface the verification agent is confined to
-(VER-017, VER-049, VER-061, VER-062, VER-066, VER-067, VER-078). The agent never gets a shell or raw network: it can
-issue an HTTP request to the target as one of the configured identities (scope-guarded),
+(VER-017, VER-049, VER-061, VER-062, VER-066, VER-067, VER-078, VER-086, VER-088, VER-089).
+The agent never gets a shell or raw
+network: it can issue an HTTP request to the target as one of the configured identities (scope-guarded),
 read the evidenced source (repository-confined), and, for XSS findings, load a
 page in the proof browser whose requests go through the same guard (VER-009,
 VER-018); for a single-page application that keeps its session in web storage
@@ -76,11 +77,19 @@ from urllib.parse import parse_qsl, quote, unquote, urlencode, urlsplit
 import httpx
 from jsonschema import Draft202012Validator
 
+from .. import graphql
 from ..auth.sessions import AuthError
 from ..planning import evidence_name
 from ..scope.guard import ScopeGuard
 from ..tools.http import ALLOWED_METHODS, SAFE_METHODS, ScopeViolation, same_origin
-from ..verification_context import _PLACEHOLDER, missing_capabilities, path_values, planned_route, record_segments
+from ..verification_context import (
+    _PLACEHOLDER,
+    missing_capabilities,
+    path_values,
+    planned_route,
+    record_segments,
+    sendable_header_input,
+)
 from ..verify import poc
 from .derivation import refused_write
 from .experiments import (
@@ -97,6 +106,7 @@ from .experiments import (
     compare_roles,
     comparison_path,
     comparison_plan,
+    comparison_request,
     control_values,
     engine_error_signature,
     finding_language,
@@ -108,6 +118,7 @@ from .experiments import (
     pointer_value,
     privileged_roles,
     probe_first,
+    record_key,
     record_requests,
     token,
 )
@@ -136,8 +147,14 @@ _CALLBACK_WAIT_S = 1.0
 _DRIVE = re.compile(r"^[A-Za-z]:")
 # A URL with a scheme inside a probe value, e.g. a link, an image source or a webhook address.
 _EMBEDDED_URL = re.compile(r"[A-Za-z][A-Za-z0-9+.\-]*://[^\s\"'<>)\\]*")
-# An XML namespace is a name no parser fetches; SVG and MathML payloads need it (VER-012).
-_NAMESPACE = re.compile(r"""\bxmlns(?::[\w.-]+)?\s*=\s*(["']?)http://www\.w3\.org/\d{4}/[\w/]+(?=[\s"'>]|$)\1""")
+# An XML namespace is a name no parser fetches; SVG and MathML payloads need it, and a SOAP 1.1 envelope needs
+# its fixed schemas.xmlsoap.org namespace (SOAP 1.2 is a www.w3.org name, already covered) (VER-012, VER-088).
+# Only these fixed namespace hosts, and only in an xmlns attribute, are exempt; any other URL in a value is held
+# to the target, the listener or an .invalid host as before.
+_NAMESPACE = re.compile(
+    r"""\bxmlns(?::[\w.-]+)?\s*=\s*(["']?)"""
+    r"""http://(?:www\.w3\.org/\d{4}/[\w/]+|schemas\.xmlsoap\.org/[\w/.\-]+)"""
+    r"""(?=[\s"'>]|$)\1""")
 
 
 def _variant_line(v: dict) -> str:
@@ -271,6 +288,10 @@ def unmarked_controls(plan, marker: str, test_resources=()) -> list[str]:
         return []
     if any(marker in v for v in (plan.get("path") or "", *_strings(plan.get("fixed") or {})) if isinstance(v, str)):
         return []
+    # VER-088: a raw-body write carries the marker at the body template's {{marker}} placeholder (checked in
+    # plan_test and substituted in AgentTools._bind_body), not in each control value.
+    if plan.get("input_location") == "body" and "{{marker}}" in (plan.get("body") or {}).get("template", ""):
+        return []
     return [name for name, value in control_values(plan).items()
             if not any(marker in v for v in _strings(value) if isinstance(v, str))]
 
@@ -306,7 +327,8 @@ def template_problems(plan, marker: str, test_resources=(), cwe: str = "") -> li
                 problems.append(str(exc))
             except (KeyError, TypeError, IndexError):
                 pass        # what else is missing is named by the check that needs it
-    if (marker and templates and cwe != "CWE-78" and plan.get("method", "GET") not in SAFE_METHODS
+    body_marked = plan.get("input_location") == "body" and "{{marker}}" in (plan.get("body") or {}).get("template", "")
+    if (marker and templates and cwe != "CWE-78" and plan.get("method", "GET") not in SAFE_METHODS and not body_marked
             and not any(r.get("method", "GET") == plan.get("method") for r in test_resources)
             and not any(marker in v for v in (plan.get("path") or "", *_strings(plan.get("fixed") or {}),
                                               *_strings(templates)) if isinstance(v, str))):
@@ -422,6 +444,9 @@ class AgentTools:
             plan = {**plan, "input_location": "params"}
         if isinstance(plan.get("fixed"), dict) and "query" in plan["fixed"] and "params" not in plan["fixed"]:
             plan = {**plan, "fixed": {("params" if k == "query" else k): v for k, v in plan["fixed"].items()}}
+        # VER-086: one spelling for an argument of a GraphQL operation, whichever the agent used.
+        plan = graphql.canonical("plan_test", plan, (getattr(self.ctx, "marker", None) or ("",))[0]
+                                 if plan.get("method") == "POST" else "")
         if not Draft202012Validator(PLAN_SCHEMA).is_valid(plan):
             raise ToolError("invalid experiment declaration: " + _declaration_problems(plan))
         # VER-011: up to three candidate templates; the first is checked and run now, the others only when its
@@ -480,17 +505,25 @@ class AgentTools:
                 needs_writes.append(f"{plan.get('method')} {plan.get('path')}, each control twice")
         if problem := observation_problem(plan):
             problems.append(problem)
+        if problem := graphql.plan_problem(plan):
+            problems.append(problem)
         if plan.get("observe_path") is not None and (problem := self._observing_problem(plan)):
             problems.append(problem)
-        if plan.get("fixed") and not (plan["kind"] == "access-control" and plan.get("signed_in")):
-            # A comparison without credentials (VER-057) takes its query inputs from fixed; checked below.
+        if plan.get("fixed") and not (plan["kind"] == "access-control" and (
+                plan.get("signed_in") or (plan.get("records") or plan.get("owner")) and graphql.plan_document(plan))):
+            # A comparison without credentials (VER-057) takes its query inputs from fixed, and one of a record named
+            # by a GraphQL argument (VER-086) its operation; checked below.
             cwe = getattr(self.ctx.plan, "cwe", "")
             if cwe == "CWE-78":
                 # Command probes send nothing but the harmless arithmetic controls (_check_steering).
                 problems.append("command injection probes carry no other values, so fixed is not available")
             elif not generates_controls(plan) and plan["kind"] not in ("boolean", "timing"):
-                problems.append("fixed applies to generated injection controls and to the comparison without "
-                                "credentials (signed_in); omit it here")
+                problems.append("fixed applies to generated injection controls, to the comparison without "
+                                "credentials (signed_in) and, for a record named by a GraphQL argument, to owner or "
+                                "to existing with records; "
+                                + ("declare existing together with records, the value of the argument for each "
+                                   "normal account" if plan.get("existing") and graphql.plan_document(plan)
+                                   else "omit it here"))
             elif not generates_controls(plan):
                 # VER-043: name the declarations that take fixed and what they keep, so the next plan is accepted.
                 forms = fixed_forms(cwe, plan.get("input_location"))
@@ -566,10 +599,13 @@ class AgentTools:
                 if not isinstance(baseline, str) or not re.fullmatch(r"[A-Za-z0-9_. -]{1,100}", baseline):
                     raise ToolError("command proof uses only a plain baseline: up to 100 letters, digits, spaces, '_', "
                                     "'.' or '-'")
-                expected = baseline + "; printf '%s' \"$(({{expression}}))\""
+                # echo, not printf: its output carries no percent sign, so the proof works through a path segment
+                # too, where the scope gate refuses an encoded '%' (VER-044). The arithmetic result is matched as a
+                # whole number in the answer (number_in), so the trailing newline echo adds does not matter.
+                expected = baseline + "; echo $(({{expression}}))"
                 if plan["expression_template"] != expected:
                     # VER-011: the one accepted form, spelled out with the agent's own baseline so it can be copied.
-                    raise ToolError("command proof uses only the plain baseline followed by harmless printf "
+                    raise ToolError("command proof uses only the plain baseline followed by harmless echo "
                                     f"arithmetic: set expression_template to exactly {jsonlib.dumps(expected)}")
             if (self.ctx.plan.cwe not in ("CWE-78", "CWE-94", "CWE-95", "CWE-1336", "CWE-643")
                     or plan["kind"] != "boolean"):
@@ -697,6 +733,18 @@ class AgentTools:
             from .path_inputs import validate_path_input
 
             validate_path_input(plan["path"], plan.get("input_name") or "")
+        if plan.get("input_location") == "body":
+            # VER-088: the raw body is a template with one {{input}} placeholder for the control; on a write it also
+            # carries the finding marker at one {{marker}} placeholder, so the request stays attributable (VER-014).
+            body = plan.get("body")
+            if not isinstance(body, dict) or (body.get("template") or "").count("{{input}}") != 1:
+                raise ToolError("a raw-body experiment needs body.template with exactly one {{input}} placeholder "
+                                "and a content_type (VER-088)")
+            if plan.get("method", "GET") not in SAFE_METHODS and body["template"].count("{{marker}}") != 1:
+                raise ToolError("a raw-body write must carry the finding marker: put one {{marker}} placeholder in "
+                                "body.template (VER-088, VER-014)")
+            if plan.get("fixed"):
+                raise ToolError("a raw-body experiment's request is its template, so fixed is not available (VER-088)")
         variant_note = ""
         if plan.get("variant"):
             from .derivation import covers
@@ -743,7 +791,7 @@ class AgentTools:
                 plan.get("kind") in ("boolean", "timing")
                 and not derived
                 and inputs
-                and not any(i["location"] == location and i["name"] == plan["input_name"] for i in inputs)
+                and not any(i["location"] == location and graphql.fills(i["name"], plan["input_name"]) for i in inputs)
             ):
                 raise ToolError(f"the input does not match the finding variant; variant {variant['id']!r} declares "
                                 + ", ".join(f"{i['location']}:{i['name']}" for i in inputs[:6]))
@@ -762,7 +810,8 @@ class AgentTools:
                          for loc, values in (plan.get("fixed") or {}).items() for name in values}
                 given.add((location, plan["input_name"]))
                 given |= {("path", name) for name in path_values(vreq["path"], plan["path"])}
-                absent = [i for i in inputs if (i["location"], i["name"]) not in given]
+                absent = [i for i in inputs
+                          if not any(loc == i["location"] and graphql.fills(i["name"], n) for loc, n in given)]
                 if absent:
                     first = absent[0]
                     example = jsonlib.dumps({"params" if first["location"] == "query" else first["location"]:
@@ -779,15 +828,30 @@ class AgentTools:
                                      self.ctx.identities, writes=not (self.ctx.safe or self.ctx.read_only))
             if "resource" in methods:
                 raise ToolError("the operator-declared test resource takes precedence; plan with its resource id")
-            if plan.get("method", "GET") != "GET":
-                raise ToolError("the resource or function is read with GET; a write the finding names goes into "
-                                "change, sent by another account to what the owner created")
+            if graphql.post_read(plan) and (plan.get("signed_in") or plan.get("records") or plan.get("owner")):
+                # VER-086: many targets answer a GraphQL query only as POST; it stays a write for safe mode.
+                if self.ctx.safe or self.ctx.read_only:
+                    raise ToolError("a GraphQL query sent as POST counts as a write and needs --allow-intrusive "
+                                    "(VER-030, VER-086); the same query as GET, in fixed.params, does not")
+                if plan.get("signed_in") and self._privileged(plan["signed_in"]):
+                    raise ToolError("a privileged account sends no POST (VER-041); set signed_in to a normal account")
+            elif plan.get("method", "GET") != "GET":
+                raise ToolError("the resource or function is read with GET, or a GraphQL query with POST under "
+                                "owner, signed_in or records; a write the finding names goes into change, sent by "
+                                "another account to what the owner created")
             if plan.get("owner"):
                 if "owner" not in methods:
                     raise ToolError("creating a resource needs two normal accounts and --allow-intrusive (VER-010)")
                 if plan["owner"] not in normal_roles(self.ctx.identities):
                     raise ToolError("the owner must be a normal account; a privileged account only reads (VER-041)")
                 marker = "".join(self.ctx.marker)
+                if graphql.plan_document(plan):
+                    # VER-086: the agent reads what the owner created with this operation, as each identity.
+                    if plan.get("change"):
+                        raise ToolError("no write proof covers a record read with a GraphQL operation; declare owner "
+                                        "without change, which compares who can read the record")
+                    if graphql.is_variable(plan.get("input_name")) and (problem := graphql.argument_problem(plan)):
+                        raise ToolError(problem)
                 if plan.get("change"):
                     named = plan["change"].get("id_field")
                     if not record_segments(plan["change"]["path"]):
@@ -817,11 +881,26 @@ class AgentTools:
                     if plan["existing"] not in records or any(role not in normal for role in records):
                         raise ToolError("records names the record of existing and of each other normal account, "
                                         "by role")
-                    if len(set(records.values())) != len(records) or any(
-                            not p.startswith("/") or "?" in p or "#" in p or not planned_route(plan["path"], p)
+                    if graphql.is_variable(plan.get("input_name")):
+                        # VER-086: the records are values of one argument of the operation in fixed.
+                        if problem := graphql.argument_problem(plan):
+                            raise ToolError(problem)
+                        if len({str(v) for v in records.values()}) != len(records):
+                            raise ToolError("each account's record is a different value of the argument")
+                    elif len(set(records.values())) != len(records) or any(
+                            not isinstance(p, str) or not p.startswith("/") or "?" in p or "#" in p
+                            or not planned_route(plan["path"], p)
                             or any(_PLACEHOLDER.fullmatch(s) for s in p.split("/")) for p in records.values()):
                         raise ToolError("each record is one concrete path of the planned route, a different one "
                                         "per account, such as /api/items/7")
+                    listed = plan.get("list_path")
+                    if listed is not None and (not listed.startswith("/") or "#" in listed
+                                               or listed in records.values()
+                                               or any(_PLACEHOLDER.fullmatch(s)
+                                                      for s in urlsplit(listed).path.split("/"))):
+                        # VER-087: the Verifier sends it as each account and without credentials.
+                        raise ToolError("list_path is one concrete GET path that lists an account's own records, "
+                                        "such as /api/my/items, not a record itself")
             elif plan.get("signed_in"):
                 # VER-057: the Verifier sends the comparison itself once the plan is accepted.
                 if "signed_in" not in methods:
@@ -834,8 +913,9 @@ class AgentTools:
                         or any(_PLACEHOLDER.fullmatch(s) for s in path.split("/"))):
                     raise ToolError("the comparison sends one concrete GET: give path as /a/b with every placeholder "
                                     "filled in, and query inputs in fixed.params")
-                if any(k != "params" for k in plan.get("fixed") or {}):
-                    raise ToolError("the comparison is a GET; fixed may give params only")
+                if any(k != ("json" if graphql.post_read(plan) else "params") for k in plan.get("fixed") or {}):
+                    raise ToolError("the comparison is a GET; fixed may give params only, or json for a GraphQL "
+                                    "query sent as POST")
                 part = (getattr(self.ctx, "marker", None) or ("",))[0] or "verifier-"
                 plan = {**plan, "control_path": comparison_path(path, part + secrets.token_hex(4))}
             else:
@@ -853,6 +933,7 @@ class AgentTools:
                     raise ToolError("the reference must be a privileged account")
             forms, path = compare_forms(methods), plan["path"]
             if (forms and not plan.get("owner") and not plan.get("records") and path.startswith("/")
+                    and plan.get("method", "GET") == "GET"
                     and "?" not in path and "#" not in path
                     and not any(_PLACEHOLDER.fullmatch(s) for s in path.split("/"))):
                 # VER-078: a function's read on one concrete path, whichever comparison the plan named. The
@@ -1022,8 +1103,7 @@ class AgentTools:
             # VER-057: the account's GET, the same GET without credentials, and the random path next to it.
             if write:
                 raise ToolError("the comparison already ran when the plan was accepted")
-            params = dict((plan.get("fixed") or {}).get("params") or {})
-            base = {"method": "GET", "comparison": True, **({"params": params} if params else {})}
+            base = comparison_request(plan)
             return [{**base, "path": plan["path"], "role": plan["signed_in"]},
                     {**base, "path": plan["path"]},
                     {**base, "path": plan["control_path"]}]
@@ -1042,7 +1122,8 @@ class AgentTools:
             self._controls_sent = set()
         if write and token(plan) in self._controls_sent:
             raise ToolError("this plan's controls were already sent; revise the plan for another experiment")
-        location = "path_inputs" if plan.get("input_location") == "path" else plan["input_location"]
+        location = {"path": "path_inputs", "header": "headers", "body": "body_inputs"}.get(
+            plan.get("input_location"), plan["input_location"])
         fixed = plan.get("fixed") or {}
         role = role or plan.get("role")
         # Every control carries the same fixed values for the request's other inputs; only the declared input
@@ -1056,7 +1137,8 @@ class AgentTools:
                 **{k: dict(v) for k, v in fixed.items()},
                 location: {**fixed.get(location, {}),
                            **(bracket_params(plan["input_name"], value) if brackets(plan)
-                              else {plan["input_name"]: str(value) if location == "path_inputs" else value})},
+                              else {plan["input_name"]: str(value)
+                                    if location in ("path_inputs", "headers", "body_inputs") else value})},
             }
             for _ in range(1 if plan.get("auth_artifact") else 2)
             for value in control_values(plan).values()
@@ -1086,7 +1168,10 @@ class AgentTools:
             return [*(f"as {role}" for role in compare_roles(self.ctx.identities)),
                     "without credentials", "random path"]
         if plan.get("kind") == "access-control" and plan.get("records"):
-            return [f"{r.get('role') or 'without credentials'}: {r['path']}" for r in record_requests(plan)]
+            named, location = plan.get("input_name"), plan.get("input_location")
+            return [f"{r.get('role') or 'without credentials'}: "
+                    + (f"{named} {r[location][named]}" if graphql.is_variable(named) and location in r else r["path"])
+                    for r in record_requests(plan)]
         if plan.get("kind") == "access-control" and plan.get("signed_in"):
             return ["as the account", "without credentials", "random path"]
         positive = "delayed" if plan.get("kind") == "timing" else "true"
@@ -1495,6 +1580,13 @@ class AgentTools:
             raise ToolError("no identities are configured for this run")
         return self.ctx.sessions.origin_for(role) or self.ctx.target_base
 
+    @staticmethod
+    def _merge_headers(headers: dict, header_inputs: dict) -> dict:
+        """The request headers actually sent: the identity's session headers plus the finding's declared header
+        inputs (VER-090), which never override a session header the identity supplies."""
+        lower = {h.lower() for h in headers}
+        return {**headers, **{k: v for k, v in header_inputs.items() if k.lower() not in lower}}
+
     def _session_headers(self, role: str) -> dict:
         try:
             return self.ctx.sessions.headers_for(role)
@@ -1512,7 +1604,10 @@ class AgentTools:
         params: dict | None = None,
         json: dict | None = None,
         form: dict | None = None,
+        files: dict | None = None,
         path_inputs: dict | None = None,
+        headers: dict | None = None,
+        body_inputs: dict | None = None,
         prerequisite: bool = False,
         comparison: bool = False,
         observing: str | None = None,
@@ -1522,12 +1617,21 @@ class AgentTools:
         # `comparison` (VER-057) marks a request of the comparison without credentials, which only the Verifier
         # sends (experiment_requests): the agent's tool schema has no such argument.
         m = (method or "GET").upper()
+        # VER-090: a header input the finding declares, sent with the model's value and the declared name. The
+        # controller has already checked it is a declared sink; here the name is held to an ordinary header, so
+        # an identity, proxy or host header is never set from a model-chosen value (VER-017).
+        header_inputs = {str(k): str(v) for k, v in (headers or {}).items()}
+        for name in header_inputs:
+            if not sendable_header_input(name):
+                raise ToolError(f"the {name} header is never set from a request input; the Verifier sends the "
+                                "identity, proxy and host headers itself (VER-017/VER-090)")
         if comparison:
             plan = getattr(self, "_experiment", None) or {}
             roles = compare_roles(self.ctx.identities) if plan.get("compare") else [plan.get("signed_in")]
             if not (plan.get("kind") == "access-control" and comparison_plan(plan)
-                    and m == "GET"
-                    and json is None and form is None and path_inputs is None
+                    and m == plan.get("method", "GET")
+                    and (json is None if m == "GET" else graphql.post_read(plan) and json == plan["fixed"]["json"])
+                    and form is None and path_inputs is None
                     and (path, role or None) in (*((plan["path"], r) for r in roles), (plan["path"], None),
                                                  (plan.get("control_path"), None))):
                 raise ToolError("a comparison request must be one the accepted comparison sends (VER-057)")
@@ -1539,6 +1643,9 @@ class AgentTools:
                     and json is None and form is None and path_inputs is None):
                 raise ToolError("an observing request is the GET the accepted experiment names in observe_path "
                                 "(VER-011)")
+        # VER-086: a GraphQL mutation in the query string is a write, whatever the method.
+        write = graphql.writes(m, path, params)
+        shown = f"{m} mutation" if write and m in SAFE_METHODS else m
         # VER-057: what anyone can read, the answer without credentials to the finding's path, is kept and shown.
         exposed = bool(comparison) and not role and path == (getattr(self, "_experiment", None) or {}).get("path")
         original_path = path
@@ -1547,9 +1654,17 @@ class AgentTools:
             from .path_inputs import bind_path_input
 
             path = bind_path_input(self.ctx, getattr(self, "_experiment", {}), path, path_inputs)
+        raw_body = raw_content_type = None
+        if body_inputs is not None:
+            # VER-088: the control goes into the accepted experiment's raw body template; json and form do not apply.
+            if json is not None or form is not None:
+                raise ToolError("a raw-body experiment sends its body template, not a json or form body (VER-088)")
+            self._check_steering(None, body_inputs)
+            raw_body, raw_content_type = self._bind_body(body_inputs)
         if getattr(self.ctx.plan, "cwe", "") == "CWE-78":
             experiment = getattr(self, "_experiment", {})
-            supplied = {"params": params, "json": json, "form": form, "path": path_inputs}
+            supplied = {"params": params, "json": json, "form": form, "path": path_inputs,
+                        "header": header_inputs or None}
             selected = supplied.get(experiment.get("input_location")) or {}
             if (
                 original_path != experiment.get("path")
@@ -1588,10 +1703,10 @@ class AgentTools:
             raise ToolError(f"{m} is never sent; allowed methods are {', '.join(ALLOWED_METHODS)} (VER-014)"
                             + ("; no proof covers a DELETE: where the finding's only request deletes, submit "
                                "not-attempted and say so" if m == "DELETE" else ""))
-        if m not in SAFE_METHODS and (self.ctx.safe or self.ctx.read_only) and self._ask_writes() is None:
-            raise ToolError(f"{m} is disabled in safe/read-only mode (VER-014/030); use --allow-intrusive; "
+        if write and (self.ctx.safe or self.ctx.read_only) and self._ask_writes() is None:
+            raise ToolError(f"{shown} is disabled in safe/read-only mode (VER-014/030); use --allow-intrusive; "
                             + refused_write(self.ctx, m, urlsplit(path).path or "/"))
-        if m not in SAFE_METHODS and role and self._privileged(role):
+        if write and role and self._privileged(role):
             raise ToolError(f"{role} is a privileged account and only reads (VER-041); write as a normal account")
         if self.ctx.http is None or not self.ctx.target_base:
             raise ToolError("no HTTP transport is wired for this run")
@@ -1599,6 +1714,15 @@ class AgentTools:
             raise ToolError("choose one body format: json or form")
         if form is not None and m in SAFE_METHODS:
             raise ToolError("form bodies require POST, PUT or PATCH")
+        upload = self._upload_part(files) if files else None
+        if upload is not None:
+            # VER-089: an upload is a write, it carries no separate JSON body, and its content is the Verifier's
+            # (never the agent's): the marker-bearing harmless payload is generated in _upload_part.
+            if m in SAFE_METHODS:
+                raise ToolError("a file upload is a write; send it as POST, PUT or PATCH (VER-089)")
+            if json is not None or path_inputs is not None:
+                raise ToolError("a file upload carries no json body or path input; use form fields beside it if the "
+                                "endpoint needs them (VER-089)")
         self._url(path)  # reject malformed URLs as tool errors before parsing their query
         query = parse_qsl(urlsplit(path).query, keep_blank_values=True)
         self._check_steering(dict(query), None)
@@ -1606,6 +1730,7 @@ class AgentTools:
         self._check_steering(None, [v for _, v in query])
         self._check_steering(params, json)
         self._check_steering(None, form)
+        self._check_steering(None, list(header_inputs.values()))
         attempt_marker = None
         callback_cls = self.ctx.plan.cls == "ssrf" or (
             self.ctx.plan.cls == "injection" and (getattr(self, "_experiment", None) or {}).get("oob_template"))
@@ -1613,7 +1738,8 @@ class AgentTools:
             from ..tools.browser import new_marker
 
             marker = "".join(self.ctx.marker)
-            values = [*_strings(params), *_strings(json), *_strings(form), *(v for _, v in query)]
+            values = [*_strings(params), *_strings(json), *_strings(form), *_strings(header_inputs),
+                      *(v for _, v in query)]
             if marker and any(marker in v for v in values):
                 attempt_marker = "".join(new_marker())
 
@@ -1627,6 +1753,7 @@ class AgentTools:
                     return value
 
                 params, json, form = (replace_marker(v) for v in (params, json, form))
+                header_inputs = replace_marker(header_inputs)
                 path = urlsplit(path)._replace(query=urlencode([(k, replace_marker(v)) for k, v in query])).geturl()
         url = self._url(path)
         headers = {}
@@ -1645,14 +1772,27 @@ class AgentTools:
             raise ToolError(f"{m} is disabled in safe/read-only mode (VER-014/030); {foreseen} before the run, so "
                             "--allow-intrusive decides it and the operator is not asked (VER-052); "
                             + refused_write(self.ctx, m, urlsplit(url).path or "/"))
-        if m not in SAFE_METHODS and not self._may_write([f"{m} {urlsplit(url).path or '/'}"], role or ""):
-            raise ToolError(f"{m} is disabled in safe/read-only mode (VER-014/030); the operator did not allow "
+        if write and not self._may_write([f"{shown} {urlsplit(url).path or '/'}"], role or ""):
+            raise ToolError(f"{shown} is disabled in safe/read-only mode (VER-014/030); the operator did not allow "
                             "write requests for this finding (VER-052); "
                             + refused_write(self.ctx, m, urlsplit(url).path or "/"))
         if role:
             headers = self._session_headers(role)
+        # VER-090: the custom header inputs are added to what is sent and recorded, never to the identity headers
+        # that tell one test account's answer from another's (`headers`); a model-chosen header is not identity,
+        # and the session's own headers are never overridden by one.
+        sent_headers = self._merge_headers(headers, header_inputs)
+        operation = graphql.is_request(path, params, json)
+        reads = graphql.reads_only((json or {}).get("query"))
+        params, json = graphql.wire(path, params, json)      # VER-086: the arguments as the target expects them
+        # VER-044: a command-injection proof whose sink is a path segment needs the one separator its generated
+        # control carries; the scope gate lifts only that separator for this request, and only at the declared path
+        # input (path_inputs) of a command-injection (CWE-78) finding. Every other request, and a redirect, is
+        # refused a separator as before.
+        exempt_path_separators = path_inputs is not None and getattr(self.ctx.plan, "cwe", "") == "CWE-78"
         try:
-            resp = self._send(m, url, headers, params, json, form)
+            resp = self._send(m, url, sent_headers, params, json, form, files=upload, raw_body=raw_body,
+                              content_type=raw_content_type, exempt_path_separators=exempt_path_separators)
             from .session_proof import cookie_observations
 
             session_cookies = cookie_observations(resp, self.ctx.sessions)
@@ -1665,30 +1805,40 @@ class AgentTools:
                     self.ctx.sessions.remember_secret(obtained, "login artifact")
             omit = ("body withheld: authentication artifact (VER-049)" if active.get("auth_artifact") else
                     "body not kept: compared in code only (VER-057)" if comparison and not exposed else None)
-            self._record(self._sent(resp, m, url, headers, params, json, form), role, headers, omit=omit)
+            self._record(self._sent(resp, m, url, sent_headers, params, json, form, raw_body=raw_body,
+                                    content_type=raw_content_type), role, headers, omit=omit)
             sessions = self.ctx.sessions if role else None
             if sessions is not None:
                 sessions.answered(role, getattr(resp, "status_code", None))
             # VER-028: re-obtain the session once when the target rejects it as unauthenticated (401), unless a
             # new session already met a 401 (sessions.renew). A 403 is an authorisation answer, often the very
             # result under test; a new login cannot change it.
-            if m in SAFE_METHODS and sessions is not None and getattr(resp, "status_code", None) == 401 \
+            if not write and sessions is not None and getattr(resp, "status_code", None) == 401 \
                     and sessions.renew(role):
                 headers = self._session_headers(role)
-                resp = self._send(m, url, headers, params, json, form)
+                sent_headers = self._merge_headers(headers, header_inputs)
+                resp = self._send(m, url, sent_headers, params, json, form, files=upload, raw_body=raw_body,
+                                 content_type=raw_content_type, exempt_path_separators=exempt_path_separators)
                 session_cookies = cookie_observations(resp, self.ctx.sessions)
-                self._record(self._sent(resp, m, url, headers, params, json, form), role, headers, omit=omit)
+                self._record(self._sent(resp, m, url, sent_headers, params, json, form, raw_body=raw_body,
+                                        content_type=raw_content_type), role, headers, omit=omit)
                 sessions.answered(role, getattr(resp, "status_code", None))
         except ScopeViolation as exc:
             raise ToolError(f"request refused — out of scope: {exc}") from exc
         except (httpx.HTTPError, httpx.InvalidURL, OSError) as exc:
             raise ToolError(f"request failed: {type(exc).__name__}") from exc
         text = _body_text(resp)
+        # VER-086: decided from the real body, before any of it is withheld.
+        refused = operation and getattr(resp, "status_code", None) == 200 and graphql.refuses(text)
         from ..auth.model_data import model_data
 
         redacted = model_data(text, self.ctx.sessions)
         redacted = _hide(redacted, self._marker_content)  # before the cut, so no part of the marker remains
         experiment = getattr(self, "_experiment", None) or {}
+        if (200 <= (getattr(resp, "status_code", None) or 0) < 300 and len(redacted) <= 256_000
+                and redacted.lstrip()[:1] in ("[", "{") and "[" in redacted and not experiment.get("auth_artifact")):
+            sent = record_key({"path": path, "params": params, "json": json, "form": form})
+            self.ctx.lists_read[role or None, sent] = redacted          # VER-087: no answer the model gets
         # VER-053: classify the engine error from the real body before any body is withheld; the class, not the
         # text, is the signal the proof uses.
         error_probe = self.ctx.plan.cls == "injection" and experiment.get("error_probe")
@@ -1768,6 +1918,8 @@ class AgentTools:
         }
         if withheld:
             out["body_withheld"] = True
+        if refused:
+            out["graphql_errors_only"] = True
         resp_headers = getattr(resp, "headers", None) or {}
         location = resp_headers.get("Location") or resp_headers.get("location")
         if isinstance(status, int) and 300 <= status < 400 and location:
@@ -1783,7 +1935,7 @@ class AgentTools:
             out["engine_error"] = bool(engine_error)    # the code's observation; the error text is withheld
         if name_test:
             out["name_error"] = bool(name_error)        # likewise (VER-066)
-        if m == "POST" and isinstance(status, int) and 200 <= status < 300:
+        if m == "POST" and not reads and isinstance(status, int) and 200 <= status < 300:
             # VER-047: the record this finding's own write created, by the id its answer returns, may be read back.
             if getattr(self.ctx, "written", None) is None:
                 self.ctx.written = set()
@@ -1824,10 +1976,12 @@ class AgentTools:
         return out
 
     @staticmethod
-    def _sent(resp, method, url, headers, params, body, form=None) -> dict:
+    def _sent(resp, method, url, headers, params, body, form=None, *, raw_body=None, content_type=None) -> dict:
         """The exchange as sent: the transport's own record when it keeps one, else what this tool passed on."""
         sent_headers = dict(headers)
-        if body is not None:
+        if raw_body is not None:
+            sent_headers.setdefault("content-type", content_type or "application/octet-stream")
+        elif body is not None:
             sent_headers.setdefault("content-type", "application/json")
         if form is not None:
             sent_headers.setdefault("content-type", "application/x-www-form-urlencoded")
@@ -1835,15 +1989,49 @@ class AgentTools:
             full = str(httpx.URL(url, params=params)) if params else url
         except (TypeError, ValueError, httpx.InvalidURL):
             full = url
-        return poc.capture(
-            resp,
-            method=method,
-            url=full,
-            headers=sent_headers,
-            body=urlencode(form) if form is not None else None if body is None else jsonlib.dumps(body),
-        )
+        body_text = (raw_body if raw_body is not None else
+                     urlencode(form) if form is not None else None if body is None else jsonlib.dumps(body))
+        return poc.capture(resp, method=method, url=full, headers=sent_headers, body=body_text)
 
-    def _send(self, method, url, headers, params, json, form=None):
+    def _bind_body(self, body_inputs) -> tuple[str, str]:
+        """VER-088: splice the accepted raw-body experiment's control into its body template at {{input}}, and on a
+        write the finding marker at {{marker}}, leaving the rest of the body unchanged. Returns (body, content_type).
+        The control value stays recorded in body_inputs, so the proof buckets it like any other input."""
+        plan = getattr(self, "_experiment", {}) or {}
+        name = plan.get("input_name", "")
+        body = plan.get("body") or {}
+        if (self.ctx.plan.cls != "injection" or plan.get("kind") not in ("boolean", "timing")
+                or plan.get("input_location") != "body"):
+            raise ToolError("body_inputs carry only an accepted raw-body injection experiment's control (VER-088)")
+        if (not isinstance(body_inputs, dict) or set(body_inputs) != {name}
+                or not isinstance(body_inputs.get(name), str) or len(body_inputs[name]) > 8000):
+            raise ToolError(f"body input must match the accepted experiment: give only {name} (VER-088)")
+        rendered = (body.get("template") or "").replace("{{input}}", body_inputs[name], 1)
+        if plan.get("method", "GET") not in SAFE_METHODS:
+            marker = "".join(self.ctx.marker or ())
+            if not marker:
+                raise ToolError("this finding has no marker, so it sends no raw-body write (VER-014)")
+            rendered = rendered.replace("{{marker}}", marker, 1)
+        return rendered, (body.get("content_type") or "application/octet-stream")
+
+    def _upload_part(self, files) -> tuple | None:
+        """VER-089: one multipart file part for an upload. The agent names the field, file name and content type;
+        the Verifier fills the file with a small harmless payload carrying the finding marker, so the upload stays
+        attributable (VER-014) and readable back, and never uploads a real or operator-supplied file."""
+        if not isinstance(files, dict) or len(files) != 1:
+            raise ToolError("upload exactly one file part: one form field name to its file name (VER-089)")
+        field, spec = next(iter(files.items()))
+        if not isinstance(spec, dict) or not isinstance(spec.get("filename"), str) or not spec["filename"]:
+            raise ToolError("a file part needs a file name (VER-089)")
+        marker = "".join(self.ctx.marker or ())
+        if not marker:
+            raise ToolError("this finding has no marker, so it sends no upload (VER-014)")
+        content = f"verifier harmless test upload {marker}\n".encode()
+        content_type = spec.get("content_type") or "application/octet-stream"
+        return (str(field), (spec["filename"], content, content_type))
+
+    def _send(self, method, url, headers, params, json, form=None, *, files=None, raw_body=None, content_type=None,
+              exempt_path_separators=False):
         kwargs = {}
         if params:
             kwargs["params"] = params
@@ -1851,9 +2039,16 @@ class AgentTools:
             kwargs["json"] = json
         if form is not None:
             kwargs["data"] = form
+        if files is not None:
+            field, part = files
+            kwargs["files"] = {field: part}
+        if raw_body is not None:
+            kwargs["content"] = raw_body.encode("utf-8") if isinstance(raw_body, str) else raw_body
+            headers = {**headers, "content-type": content_type or "application/octet-stream"}
         self.ctx.request_attempted = True       # it may reach the target even without an answer (Controller.observe)
         # Not followed: the agent sees the redirect itself (VER-012) and sends any next hop as its own request.
-        return self.ctx.http.request(method, url, headers, purpose="target", follow_redirects=False, **kwargs)
+        return self.ctx.http.request(method, url, headers, purpose="target", follow_redirects=False,
+                                     exempt_path_separators=exempt_path_separators, **kwargs)
 
     def read_source(self, *, path: str, around_line: int | None = None) -> dict:
         if self.ctx.source is None:

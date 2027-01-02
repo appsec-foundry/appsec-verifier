@@ -22,16 +22,19 @@ from appsec_verifier.endpoints import Endpoint
 
 
 @pytest.mark.parametrize("finding,cwe,cls", [("T-002", "CWE-89", "injection"), ("T-019", "CWE-79", "xss")])
-def test_reported_header_steps_are_refused_before_target_contact(tmp_path, finding, cwe, cls):
+def test_reported_host_header_steps_are_refused_before_target_contact(tmp_path, finding, cwe, cls):
+    """VER-017/VER-090: an ordinary header input is sent, but the host and proxy headers are the Verifier's to
+    set and are refused from a request input before anything reaches the target."""
     sent = []
     ctx = _ctx(tmp_path, lambda *a, **k: sent.append(a) or Resp(), safe=False, read_only=False)
     ctx.plan = replace(ctx.plan, id=finding, cls=cls, cwe=cwe,
                        endpoints=(Endpoint("GET", "/vulnerabilities/bac/", None),))
     script = Script([{"tool": "http_request", "args": {
-        "path": "/vulnerabilities/bac/", "headers": {"X-Forwarded-For": "fixture-marker"}}}])
+        "path": "/vulnerabilities/bac/", "headers": {"Host": "attacker.example"}}}])
     result = AgentProbe(cls, lambda: script).run(ctx)
     assert not sent and result.verdict == "inconclusive"
-    assert any("headers" in h.get("result", {}).get("error", "") for h in script.history)
+    assert any("never set from a request input" in h.get("result", {}).get("error", "")
+               for h in script.history)
 
 
 def test_reported_command_post_cannot_send_agent_chosen_controls(tmp_path):
@@ -69,13 +72,13 @@ def test_reported_command_post_marks_its_generated_controls(tmp_path):
     args = {"kind": "boolean", "hypothesis": "The target value reaches the connectivity shell command",
             "method": "POST", "path": "/vulnerabilities/api/v2/health/connectivity",
             "input_location": "json", "input_name": "target", "baseline": "127.0.0.1", "pointer": "/status",
-            "expression_template": "127.0.0.1; printf '%s' \"$(({{expression}}))\""}
+            "expression_template": "127.0.0.1; echo $(({{expression}}))"}
     script = Script([{"tool": "plan_test", "args": args}, {"tool": "send_controls", "args": {}}, _confirm])
     result = AgentProbe("injection", lambda: script).run(ctx)
     assert script.history[0]["result"]["accepted"]
     sent_values = [v for v in bodies if v is not None]
     assert sent_values and all("#vrfcommandfixture" in v for v in sent_values)   # every write attributable
-    assert all(v.startswith("127.0.0.1; printf ") or v == "127.0.0.1 #vrfcommandfixture" for v in sent_values)
+    assert all(v.startswith("127.0.0.1; echo ") or v == "127.0.0.1 #vrfcommandfixture" for v in sent_values)
     assert not any("a write must carry" in h.get("result", {}).get("error", "") for h in script.history)
     assert result.verdict != "confirmed"      # the status-only fixture never returns the computed product
 

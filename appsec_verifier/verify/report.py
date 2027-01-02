@@ -62,6 +62,7 @@ from ..static_evidence import (
     weakness_no_result,
 )
 from ..static_evidence import LABEL as IN_CODE_LABEL
+from ..verification_context import _is_auth_header
 from ..version_info import resource_root
 from .annotation_context import annotation_context, context_counts
 from .poc import ROLE_TITLES, TARGET_DATA_NOTE
@@ -784,9 +785,11 @@ def why_not_confirmed(r: dict, variant: dict | None = None) -> str | None:
     if crashed := re.fullmatch(r"probe failed: (\S+)", rationale):     # verify/runner.py: the test itself failed
         return (f"Verifier error: the test stopped on an internal error ({crashed.group(1)}); failed-findings.json "
                 "in the run directory has the details.")
+    # The authentication header a test identity supplies is sendable; only a model-chosen header is not (VER-017).
     header = next((i.get("name") for i in ((variant or {}).get("request") or {}).get("inputs") or []
-                   if isinstance(i, dict) and i.get("location") == "header"), None)
-    if header:                                       # the Verifier never sends a model-chosen header (VER-017)
+                   if isinstance(i, dict) and i.get("location") == "header" and not _is_auth_header(i.get("name", ""))),
+                  None)
+    if header:
         return f"Not possible: the input is the {header} header, and the Verifier sends no custom headers."
     if limit == "stagnation":
         return f"Agent stuck: {_stuck(rationale)}. A new run may get further."
@@ -1527,14 +1530,18 @@ def _review_markdown(r: dict, level: int) -> list[str]:
     return technical + _evidence_markdown([r], level)
 
 
-def _evidence_markdown(rows: list[dict], level: int) -> list[str]:
-    # The reviewer keys issues by evidence id. Display the assessment's variant name when available.
+def _variant_names(rows: list[dict]) -> dict[str, str]:
+    """The reviewer keys issues by evidence id. Display the assessment's variant name when available."""
     names = {}
     for row in rows:
         ref = row.get("finding_ref") or {}
         if part(ref) and ref.get("variant_digest"):
             names[f"{ref.get('id')}-{ref['variant_digest'][:16]}"] = part(ref)
-    out = []
+    return names
+
+
+def _evidence_markdown(rows: list[dict], level: int) -> list[str]:
+    names, out = _variant_names(rows), []
     for review in _evidence_reviews(rows):
         out.extend(_review_details(review, level, names))
     return out
@@ -1588,7 +1595,8 @@ def _poc_markdown(r: dict, level: int = 4, *, steps: bool = True, limitations: b
     with `limitations` why there is none, for a verified result its other images, with `steps` the requests as a
     table, then each step the verdict rests on as one HTTP excerpt of request and response, ⟦…⟧ around what the
     proof rests on. With `links`, a prefix for anchors unique in the document (VER-038), the table links each shown
-    step to its excerpt. Portable copies name private HAR files without linking to absent sidecars."""
+    step to its excerpt. Portable copies name private HAR files without linking to absent sidecars,
+    and what the Verifier left out of the agent's presentation stays in verification.md."""
     poc = r.get("poc") or {}
     application = _application(r)
     out = []
@@ -1639,7 +1647,7 @@ def _poc_markdown(r: dict, level: int = 4, *, steps: bool = True, limitations: b
     if agent:
         left_out, not_shown = composed.get("left_out") or [], composed.get("not_shown") or []
         out += ["", "The test agent chose the steps, excerpts and marks below; the Verifier found each in the record."
-                + (f" It left out {_inline('; '.join(left_out), 600)}." if left_out else "")
+                + (f" It left out {_inline('; '.join(left_out), 600)}." if left_out and not portable else "")
                 + (" After them follow, as the Verifier shows them, the steps the verdict also rests on that the "
                    f"test agent left out: {', '.join(_inline(n, 8) for n in not_shown)}." if not_shown else "")]
         out += ["", _fenced(f"Test agent's account: {composed['summary']}", "text")] if composed.get("summary") else []

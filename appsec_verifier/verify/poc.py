@@ -1,4 +1,5 @@
-"""The proof of concept of every tested finding (VER-034, VER-035, VER-016, VER-022, VER-059, VER-066, VER-067).
+"""The proof of concept of every tested finding (VER-034, VER-035, VER-016, VER-022, VER-059, VER-066, VER-067,
+VER-088).
 
 Every request an agent step sends to the target is recorded with the answer to
 it, by the code from what was sent and received: by `http_request`, and by
@@ -87,6 +88,7 @@ import httpx
 
 from ..auth.model_data import credential_text
 from ..auth.sessions import secret_cookie
+from ..graphql import reads_by_post
 from ..local_time import local_time
 from ..planning import evidence_id, evidence_name
 
@@ -538,8 +540,8 @@ _EXPERIMENT_ROLES = {"baseline": ("normal", "baseline input"), "positive": ("att
 
 def _sink(plan: dict, args: dict):
     """The value a request sent for the experiment's declared input, as the proof check reads it (VER-011)."""
-    location = {"path": "path_inputs", "query": "params"}.get(plan.get("input_location"),
-                                                               plan.get("input_location") or "params")
+    names = {"path": "path_inputs", "query": "params", "header": "headers", "body": "body_inputs"}
+    location = names.get(plan.get("input_location"), plan.get("input_location") or "params")
     raw = args.get(location)
     values = dict(raw) if isinstance(raw, dict) else {}
     if location == "params":
@@ -562,7 +564,7 @@ def step_roles(ctx, history: list[dict], shown: list[tuple[int, dict]]) -> dict[
     refused), `attack`, or `effect` (the owner's read after another account's change). Only the latest accepted
     test plan, the declared test resource and the finding's markers decide; a step they do not place gets no
     role, nothing is guessed (VER-035)."""
-    from ..agent.experiments import existing_collection, latest_plan, normal_roles, observed_by, token
+    from ..agent.experiments import existing_collection, latest_plan, normal_roles, observed_by, record_key, token
 
     cls, marker = getattr(ctx.plan, "cls", None), getattr(ctx, "marker", None) or ("", "")
     _, plan = latest_plan(history)
@@ -633,24 +635,30 @@ def step_roles(ctx, history: list[dict], shown: list[tuple[int, dict]]) -> dict[
             owner = plan["existing"]
             collection = existing_collection(plan.get("path", ""))
             listing = {n for n, _ in shown
-                       if collection and urlsplit(args[n].get("path") or "").path.rstrip("/") == collection}
-            owner_paths = {args[n].get("path") for n, _ in shown if role[n] == owner and n not in listing}
+                       if collection and urlsplit(args[n].get("path") or "").path.rstrip("/") == collection
+                       or plan.get("list_path") and args[n].get("path") == plan["list_path"]}
+            owner_records = {record_key(args[n]) for n, _ in shown if role[n] == owner and n not in listing}
             for n, _ in shown:
                 # The other account's own list and record are allowed reads, the contrast, not a refused control.
                 if n in listing:
                     roles[n] = (("normal", "owner lists its records") if role[n] == owner
+                                else ("control", "list without login") if role[n] is None
                                 else ("normal", "another account lists its records"))
                 elif role[n] == owner:
                     roles[n] = ("normal", "owner reads its record")
+                elif role[n] is None and plan.get("open_record") and record_key(args[n]) in owner_records:
+                    roles[n] = ("attack", "the owner's record without login")       # VER-087
                 elif role[n] is None:
                     roles[n] = ("control", "without login")
-                elif args[n].get("path") in owner_paths:
+                elif record_key(args[n]) in owner_records:
                     roles[n] = ("attack", "another account reads the owner's record")
                 else:
                     roles[n] = ("normal", "another account reads its own record")
         elif plan.get("owner") or plan.get("reference"):
             owner = plan.get("owner") or plan.get("reference")
             normal = set(normal_roles(getattr(ctx, "identities", None))) - {owner}
+            # VER-086: a GraphQL query sent as POST under such a plan reads, like a GET.
+            method.update({n: "GET" for n, a in args.items() if reads_by_post(plan, a)})
             owner_paths = {args[n].get("path") for n, _ in shown if role[n] == owner and method[n] == "GET"}
             changers = normal | {None} if plan.get("change") else normal
             changes = [n for n, _ in shown if role[n] in changers and method[n] in ("POST", "PUT", "PATCH", "DELETE")]

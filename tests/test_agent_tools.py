@@ -236,6 +236,54 @@ def test_write_methods_need_intrusive_mode_and_state_change(tmp_path):
     assert sent == ["PUT"]
 
 
+# ── a file upload carries a Verifier-generated marked part (VER-089) ──────────
+
+_UPLOAD_MARKER = ("vrf1a2b3c4d", "5e6f7a8b")
+
+
+def test_a_file_upload_sends_a_marked_harmless_part_in_intrusive_mode(tmp_path):
+    sent = []
+    ctx = _ctx(tmp_path, lambda m, u, h, **k: sent.append((m, k.get("files"))) or Resp(),
+               safe=False, read_only=False)
+    ctx.marker = _UPLOAD_MARKER
+    AgentTools(ctx).http_request(method="POST", path="/api/upload",
+                                 files={"document": {"filename": "report.xml", "content_type": "application/xml"}})
+    assert len(sent) == 1
+    method, files = sent[0]
+    field, (filename, content, content_type) = next(iter(files.items()))
+    assert (method, field, filename, content_type) == ("POST", "document", "report.xml", "application/xml")
+    assert b"vrf1a2b3c4d5e6f7a8b" in content and b"real" not in content      # the marker, and nothing of the agent's
+
+
+def test_a_file_upload_is_a_write_refused_in_safe_mode_and_by_get(tmp_path):
+    ctx = _ctx(tmp_path, lambda *a, **k: Resp(), safe=False, read_only=False)
+    ctx.marker = _UPLOAD_MARKER
+    with pytest.raises(ToolError, match="a file upload is a write"):
+        AgentTools(ctx).http_request(method="GET", path="/api/upload", files={"f": {"filename": "x.txt"}})
+    safe = _ctx(tmp_path, lambda *a, **k: Resp(), safe=False, read_only=True)
+    safe.marker = _UPLOAD_MARKER
+    with pytest.raises(ToolError, match="disabled in safe/read-only mode"):
+        AgentTools(safe).http_request(method="POST", path="/api/upload", files={"f": {"filename": "x.txt"}})
+
+
+def test_the_controller_accepts_an_upload_as_a_marker_bearing_write(tmp_path):
+    from dataclasses import replace
+
+    from appsec_verifier.agent.controller import Controller
+    from appsec_verifier.endpoints import Endpoint
+
+    sent = []
+    ctx = _ctx(tmp_path, lambda m, u, h, **k: sent.append(k.get("files")) or Resp(), safe=False, read_only=False)
+    ctx.marker = _UPLOAD_MARKER
+    ctx.plan = replace(ctx.plan, cls="injection", cwe="CWE-434",
+                       endpoints=(Endpoint("POST", "/api/upload", None),))
+    request = {"method": "POST", "path": "/api/upload", "files": {"f": {"filename": "x.txt"}}}
+    controller = Controller(ctx)
+    controller.before("http_request", request)        # the upload's marker is in the generated content, not an arg
+    controller.run(lambda: AgentTools(ctx).http_request(**request))
+    assert len(sent) == 1 and b"vrf1a2b3c4d5e6f7a8b" in next(iter(sent[0].values()))[1]
+
+
 # ── an identity's credentials go only to its origin (VER-018) ────────────────
 
 def test_identity_is_not_sent_to_another_in_scope_origin(tmp_path):
@@ -460,6 +508,10 @@ def test_other_classes_are_not_steered_to_a_marker(tmp_path):
     "gopher://internal:25/_HELO", "http://www.w3.org/2000/svg",
     "<svg xmlns='http://www.w3.org/2000/svg' onload=\"fetch('http://10.0.0.1/')\">",
     "xmlns=http://www.w3.org/2000/svg@10.0.0.1/", "xmlns='http://www.w3.org.evil.example/2000/svg'",
+    # VER-088: the SOAP envelope namespace is exempt, but another URL in the same body is still refused,
+    # and a look-alike host is not the exempt namespace.
+    "<soap:Envelope xmlns:soap='http://schemas.xmlsoap.org/soap/envelope/'><a href='http://10.0.0.1/'/></soap:Envelope>",
+    "xmlns='http://schemas.xmlsoap.org.evil.example/soap/envelope/'",
 ])
 def test_a_url_outside_the_scope_is_never_carried_by_a_probe(tmp_path, cls, value):
     sent = []
@@ -476,7 +528,9 @@ def test_a_url_outside_the_scope_is_never_carried_by_a_probe(tmp_path, cls, valu
                                    "javascript:alert(1)", "<script>alert(1)</script>", "plain text",
                                    "javascript://%0aalert(1)",
                                    "<svg xmlns='http://www.w3.org/2000/svg' onload=alert(1)>",
-                                   '<svg xmlns:xlink="http://www.w3.org/1999/xlink">'])
+                                   '<svg xmlns:xlink="http://www.w3.org/1999/xlink">',
+                                   # VER-088: a SOAP 1.1 envelope's fixed namespace is not a fetched URL
+                                   "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body/></soap:Envelope>"])
 def test_target_and_invalid_urls_and_non_urls_are_sent(tmp_path, value):
     sent = []
     tools = AgentTools(_probe_ctx(tmp_path, "xss", lambda m, u, h, **k: sent.append(u) or Resp()))

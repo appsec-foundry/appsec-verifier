@@ -1,5 +1,5 @@
 """The step contract every host-backed planner shares (VER-010, VER-011, VER-017, VER-019, VER-035, VER-043,
-VER-044, VER-057, VER-059, VER-060, VER-062, VER-067, VER-078, VER-079).
+VER-044, VER-057, VER-059, VER-060, VER-062, VER-067, VER-078, VER-079, VER-088, VER-089).
 
 A host (an agent CLI or a tool-less API) gets no tools of its own. Each call
 answers with one step, {"action": ..., "args_json": ..., "note": ...}, which is
@@ -23,7 +23,8 @@ from jsonschema import Draft202012Validator
 
 from ..auth.accounts import FIELDS_ACTION
 from ..auth.model_data import model_data, prompt_json
-from ..verification_context import bounded
+from ..graphql import concerns
+from ..verification_context import bounded, is_upload_finding, sendable_header_input
 from ..verify.presentation import PRESENTATION_HELP, PRESENTATION_SCHEMA
 from .experiments import normal_roles, observation_problem
 from .prompts import _seed, _system, _tool_defs
@@ -50,6 +51,7 @@ def _strict(schema: dict) -> dict:
 
 
 _ARG_VALIDATORS = {t["name"]: Draft202012Validator(_strict(t["input_schema"])) for t in _tool_defs()}
+ACTION_NAMES = frozenset(_ARG_VALIDATORS)
 _VERDICT_REQUIRED = frozenset(_ARG_VALIDATORS["submit_verdict"].schema["required"])
 
 
@@ -95,27 +97,31 @@ def _access_rule(rule: dict) -> bool:
     """The conditions on access-control plans in PLAN_SCHEMA (proof choice, change and records)."""
     condition = rule["if"]
     return (condition.get("properties", {}).get("kind", {}).get("const") == "access-control"
-            or condition.get("required") in (["change"], ["records"]))
+            or condition.get("required") in (["change"], ["records"], ["list_path"]))
 
 
-def _identity_plan_schema(schema: dict, cls: str, records: bool = False) -> dict:
+def _identity_plan_schema(schema: dict, cls: str, records: bool = False, graphql: bool = False) -> dict:
     """Only the fields of the access-control or session plan, without changing the shared validator. `records`
-    (VER-078) is offered where the run has the two normal accounts an existing-record plan needs."""
+    (VER-078) is offered where the run has the two normal accounts an existing-record plan needs, the input and JSON
+    fields only for a finding on a GraphQL endpoint (VER-086)."""
     fields = {"kind", "hypothesis", "variant", "note", "path", "method", "role", "resource"}
     if cls == "access-control":
         fields.update(("owner", "change", "reference", "signed_in", "existing", "fixed"))
+        if graphql and records:
+            fields.update(("input_location", "input_name"))
         if records:
-            fields.add("records")
+            fields.update(("records", "list_path"))
     properties = {k: v for k, v in schema["properties"].items() if k in fields}
     properties["kind"] = {"enum": [cls]}
     if "fixed" in properties:  # The comparison without credentials accepts query inputs only (VER-057).
         fixed = properties["fixed"]
-        properties["fixed"] = {**fixed, "properties": {"params": fixed["properties"]["params"]}}
+        properties["fixed"] = {**fixed, "properties": {
+            k: fixed["properties"][k] for k in (("params", "json") if graphql else ("params",))}}
     shown = {**schema, "properties": properties}
     rules = shown.pop("allOf", [])
     if cls == "access-control" and rules:
         shown["allOf"] = [rule for rule in rules if _access_rule(rule)
-                          and (records or rule["if"].get("required") != ["records"])]
+                          and (records or rule["if"].get("required") not in (["records"], ["list_path"]))]
     return shown
 
 
@@ -125,12 +131,31 @@ def _offered_schema(tool: dict, ctx=None) -> dict:
     comparison without credentials to an access-control finding only."""
     schema = tool["input_schema"]
     cls = getattr(getattr(ctx, "plan", None), "cls", None)
-    if tool["name"] == "http_request" and cls != "injection":
-        return {**schema, "properties": {k: v for k, v in schema["properties"].items() if k != "path_inputs"}}
+    if tool["name"] == "http_request":
+        intrusive = not (getattr(ctx, "safe", True) or getattr(ctx, "read_only", True))
+        variants = getattr(getattr(ctx, "plan", None), "verification_context", {}).get("variants", [])
+        drop = set()
+        if cls != "injection":
+            drop.add("path_inputs")            # an injection experiment's declared path sink only
+            drop.add("body_inputs")            # a raw-body injection experiment's declared input only (VER-088)
+        if not intrusive:
+            drop.add("files")                  # an upload is a write (VER-089); not offered in safe/read-only mode
+            drop.add("body_inputs")            # a raw-body experiment is a write (VER-088); not in safe/read-only mode
+        if is_upload_finding(getattr(ctx, "plan", None)):
+            drop.add("body_inputs")            # an upload finding sends a multipart file, not a raw body (VER-089)
+        else:
+            drop.add("files")                  # files is the upload mechanism, offered to an upload finding (VER-089)
+        if not any(i["location"] == "header" and sendable_header_input(i.get("name", ""))
+                   for v in variants for i in v["request"].get("inputs", [])):
+            drop.add("headers")
+        if drop:
+            return {**schema, "properties": {k: v for k, v in schema["properties"].items() if k not in drop}}
+        return schema
     if tool["name"] == "plan_test":
         if cls in ("access-control", "session"):
-            return _identity_plan_schema(schema, cls, len(normal_roles(getattr(ctx, "identities", None))) > 1)
-        hidden = {"strategy", "signed_in", "existing", "records"}
+            return _identity_plan_schema(schema, cls, len(normal_roles(getattr(ctx, "identities", None))) > 1,
+                                         concerns(ctx.plan))
+        hidden = {"strategy", "signed_in", "existing", "records", "list_path"}
         cwe = getattr(getattr(ctx, "plan", None), "cwe", None)
         if cwe != "CWE-943":
             hidden.add("js_predicate_template")
@@ -330,6 +355,19 @@ def parse_step(step) -> dict:
     except ValueError as error:
         fault = str(error)
     return _with_note(_validated(name, args, fault), step.get("note", ""), step.get("reasoning", ""))
+
+
+def called_step(name, args, schema: dict) -> dict | None:
+    """The wire step a model meant that called an action as a tool (VER-015), or None when the call is no valid step:
+    an action the call's schema does not offer, or arguments that break the action's own schema. The arguments may be
+    the action's, or the whole step as the prompt describes it."""
+    actions = schema.get("properties", {}).get("action", {}).get("enum", ())
+    if name not in actions or not isinstance(args, dict):
+        return None
+    step = ({"action": name, **args} if "args_json" in args
+            else {"action": name, "args_json": json.dumps(args), "note": ""})
+    parsed = parse_step(step) if step["action"] == name else {}
+    return step if "tool" in parsed or ("verdict" in parsed and not isinstance(parsed["verdict"], Unusable)) else None
 
 
 def _with_note(action: dict, note, reasoning="") -> dict:

@@ -101,7 +101,7 @@ A finding that runs out of steps ends `inconclusive`, and the run goes on. When 
 
 ### Write requests
 
-By default the Verifier sends only GET, HEAD and OPTIONS. Some findings, such as stored XSS or a change to another account's record, can only be shown with a write. `--allow-intrusive` allows POST, PUT and PATCH. DELETE is never sent. Each write carries a marker of its finding, and the Verifier refuses a write that would change an existing record.
+By default the Verifier sends only GET, HEAD and OPTIONS, and no GraphQL mutation by GET. A GraphQL query sent as POST counts as a write. Some findings, such as stored XSS or a change to another account's record, can only be shown with a write. `--allow-intrusive` allows POST, PUT and PATCH. DELETE is never sent. Each write carries a marker of its finding, and the Verifier refuses a write that would change an existing record.
 
 What a write creates stays on the target. Use intrusive mode only on a test instance you can reset, and check the target before you confirm: a `localhost` reached through `ssh -L` or `kubectl port-forward` is a remote system.
 
@@ -136,7 +136,7 @@ Each tested finding gets one verdict. The console and the report show it by whet
 
 What counts as proof depends on the weakness. An XSS counts only when a marker script actually runs in the proof browser. An access-control finding needs a comparison in which another account, or a request without login, gets what it must not. An injection needs answers that follow true and false conditions the Verifier generates, or a database error that only the broken input causes. Code that is evaluated but returns no result can be shown without exploit: names no code can know make it fail, names the language always knows do not. The README's table [What it verifies](../README.md#what-it-verifies) lists every class, and the [specification](specification.md#proof-per-class-ver-009-to-ver-013) has the exact rules.
 
-For access control the Verifier assumes the usual restrictions unless you declare others: a request without login must not get an account's data, one account must not read or change a record another account created, one that names that account or one that only that account's list shows, and a normal account must not get an admin's answer. The report says when a restriction was assumed. If some data is public on purpose, say so in the scope file's [`access_rules`](#scope-file), or run with `--declared-access-only` to rely on declared rules alone.
+For access control the Verifier assumes the usual restrictions unless you declare others: a request without login must not get an account's data, one account must not read or change a record another account created, one that names that account or one that only that account's list shows, the last also not without login, and a normal account must not get an admin's answer. The report says when a restriction was assumed. If some data is public on purpose, say so in the scope file's [`access_rules`](#scope-file), or run with `--declared-access-only` to rely on declared rules alone.
 
 The report shows a rating after verification next to the Analyzer's. A confirmed finding whose likelihood was below High gets likelihood High and a severity one level higher, and a finding blocked by a control is one level lower in both. Otherwise the rating stays as it was.
 
