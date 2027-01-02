@@ -1,6 +1,6 @@
 # Contributing
 
-The Verifier is developed in the [AppSec Analyzer repository](https://github.com/appsec-foundry/appsec-analyzer/tree/dev-0.3/verifier). Open issues and pull requests there, not here.
+The Verifier is developed in the [AppSec Analyzer repository](https://github.com/appsec-foundry/appsec-analyzer/tree/dev/verifier). Open issues and pull requests there, not here.
 
 Report failed runs as described in [Report a problem](README.md#report-a-problem) and vulnerabilities as described in [SECURITY.md](SECURITY.md).
 
