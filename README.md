@@ -8,7 +8,7 @@
 AppSec Verifier tests whether the weaknesses [AppSec Analyzer](https://github.com/appsec-foundry/appsec-analyzer) found in your source code can be reproduced in the running application. For each finding, a language model plans the requests and the Verifier sends them. A finding counts as confirmed only when the Verifier's own code finds the proof in the responses.
 
 > [!WARNING]
-> **AppSec Verifier has moved into the [AppSec Analyzer repository](https://github.com/appsec-foundry/appsec-analyzer/tree/dev-0.3/verifier).** It is developed there in the directory `verifier/`; this repository receives no further features. Report problems and open pull requests [there](https://github.com/appsec-foundry/appsec-analyzer). Until the first joint release, 0.3.0, the released version 0.1.2 is still installed from here as described below.
+> **AppSec Verifier has moved into the [AppSec Analyzer repository](https://github.com/appsec-foundry/appsec-analyzer/tree/dev/verifier).** It is developed there in the directory `verifier/`; this repository receives no further features. Report problems and open pull requests [there](https://github.com/appsec-foundry/appsec-analyzer). Until the first joint release, 0.3.0, the released version 0.1.2 is still installed from here as described below.
 
 > [!IMPORTANT]
 > **You need an assessment from [AppSec Analyzer](https://github.com/appsec-foundry/appsec-analyzer) first.** The Verifier reads its `appsec-assessment.yaml` and does not look for further weaknesses. Test only applications you are authorised to test.
